@@ -1,0 +1,473 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed index.html
+var indexHTML []byte
+
+type trade struct {
+	ID         string  `json:"id"`
+	Asset      string  `json:"asset"`
+	Market     string  `json:"market"`
+	OptionType string  `json:"optionType"`
+	Side       string  `json:"side"`
+	Date       string  `json:"date"`
+	Strike     float64 `json:"strike"`
+	Expiration string  `json:"expiration"`
+	Entry      float64 `json:"entry"`
+	Exit       float64 `json:"exit"`
+	Quantity   float64 `json:"quantity"`
+	Multiplier float64 `json:"multiplier"`
+	Fees       float64 `json:"fees"`
+	Note       string  `json:"note"`
+}
+
+type apiError struct {
+	Error string `json:"error"`
+}
+
+type service struct {
+	db *sql.DB
+}
+
+func main() {
+	dbPath := envOr("DB_PATH", "./data/trades.db")
+	db, err := openDatabase(dbPath)
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer db.Close()
+
+	app := &service{db: db}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/", app.handleAPI)
+	mux.HandleFunc("/", serveApp)
+
+	addr := envOr("LISTEN_ADDR", "127.0.0.1:8080")
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	log.Printf("回看交易日志已启动：http://%s（SQLite: %s）", addr, dbPath)
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("serve HTTP: %v", err)
+	}
+}
+
+func openDatabase(path string) (*sql.DB, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve database path: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(absolutePath), 0o700); err != nil {
+		return nil, fmt.Errorf("create database directory: %w", err)
+	}
+
+	dsn := url.URL{Scheme: "file", Path: absolutePath}
+	query := dsn.Query()
+	query.Add("_pragma", "busy_timeout(5000)")
+	query.Add("_pragma", "journal_mode(WAL)")
+	dsn.RawQuery = query.Encode()
+
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, fmt.Errorf("open SQLite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("connect to SQLite: %w", err)
+	}
+	const schema = `
+		CREATE TABLE IF NOT EXISTS trades (
+			id TEXT PRIMARY KEY NOT NULL,
+			asset TEXT NOT NULL,
+			market TEXT NOT NULL,
+			side TEXT NOT NULL CHECK (side IN ('long', 'short')),
+			trade_date TEXT NOT NULL,
+			entry REAL NOT NULL CHECK (entry > 0),
+			exit REAL NOT NULL CHECK (exit >= 0),
+			quantity REAL NOT NULL CHECK (quantity > 0),
+			fees REAL NOT NULL CHECK (fees >= 0),
+			note TEXT NOT NULL DEFAULT '',
+			option_type TEXT NOT NULL DEFAULT '',
+			strike REAL NOT NULL DEFAULT 0,
+			expiration TEXT NOT NULL DEFAULT '',
+			multiplier REAL NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("create schema: %w", err)
+	}
+	if err := addMissingOptionColumns(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate option columns: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ibkr_closings (
+		id TEXT PRIMARY KEY NOT NULL,
+		fingerprint TEXT NOT NULL
+	)`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("create IBKR import table: %w", err)
+	}
+	return db, nil
+}
+
+func addMissingOptionColumns(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, "PRAGMA table_info(trades)")
+	if err != nil {
+		return err
+	}
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	migrations := []struct {
+		name        string
+		declaration string
+	}{
+		{name: "option_type", declaration: "option_type TEXT NOT NULL DEFAULT ''"},
+		{name: "strike", declaration: "strike REAL NOT NULL DEFAULT 0"},
+		{name: "expiration", declaration: "expiration TEXT NOT NULL DEFAULT ''"},
+		{name: "multiplier", declaration: "multiplier REAL NOT NULL DEFAULT 1"},
+	}
+	for _, migration := range migrations {
+		if columns[migration.name] {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, "ALTER TABLE trades ADD COLUMN "+migration.declaration); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/api/health" {
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
+	if r.URL.Path == "/api/import/ibkr" {
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.importIBKR(w, r)
+		return
+	}
+	if r.URL.Path == "/api/trades" {
+		switch r.Method {
+		case http.MethodGet:
+			s.listTrades(w, r)
+		case http.MethodPost:
+			s.createTrade(w, r)
+		default:
+			methodNotAllowed(w, http.MethodGet, http.MethodPost)
+		}
+		return
+	}
+	if !strings.HasPrefix(r.URL.Path, "/api/trades/") {
+		writeError(w, http.StatusNotFound, "API 路径不存在")
+		return
+	}
+
+	id := strings.TrimPrefix(r.URL.Path, "/api/trades/")
+	if !validID(id) {
+		writeError(w, http.StatusBadRequest, "交易记录 ID 无效")
+		return
+	}
+	switch r.Method {
+	case http.MethodPut:
+		s.upsertTrade(w, r, id)
+	case http.MethodDelete:
+		s.deleteTrade(w, r, id)
+	default:
+		methodNotAllowed(w, http.MethodPut, http.MethodDelete)
+	}
+}
+
+func (s *service) listTrades(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.db.QueryContext(r.Context(), `
+		SELECT id, asset, market, option_type, side, trade_date, strike, expiration,
+			entry, exit, quantity, multiplier, fees, note
+		FROM trades
+		ORDER BY trade_date DESC, created_at DESC, id DESC`)
+	if err != nil {
+		log.Printf("list trades: %v", err)
+		writeError(w, http.StatusInternalServerError, "读取交易记录失败")
+		return
+	}
+	defer rows.Close()
+
+	trades := make([]trade, 0)
+	for rows.Next() {
+		var item trade
+		if err := rows.Scan(
+			&item.ID, &item.Asset, &item.Market, &item.OptionType, &item.Side, &item.Date,
+			&item.Strike, &item.Expiration, &item.Entry, &item.Exit, &item.Quantity,
+			&item.Multiplier, &item.Fees, &item.Note,
+		); err != nil {
+			log.Printf("scan trade: %v", err)
+			writeError(w, http.StatusInternalServerError, "读取交易记录失败")
+			return
+		}
+		trades = append(trades, item)
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("iterate trades: %v", err)
+		writeError(w, http.StatusInternalServerError, "读取交易记录失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, trades)
+}
+
+func insertTrade(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, item trade) (sql.Result, error) {
+	return db.ExecContext(ctx, `
+		INSERT INTO trades (id, asset, market, option_type, side, trade_date, strike, expiration,
+			entry, exit, quantity, multiplier, fees, note)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO NOTHING`,
+		item.ID, item.Asset, item.Market, item.OptionType, item.Side, item.Date,
+		item.Strike, item.Expiration, item.Entry, item.Exit, item.Quantity,
+		item.Multiplier, item.Fees, item.Note,
+	)
+}
+
+func (s *service) createTrade(w http.ResponseWriter, r *http.Request) {
+	var item trade
+	if !decodeTrade(w, r, &item) || !validateTrade(w, &item) {
+		return
+	}
+	result, err := insertTrade(r.Context(), s.db, item)
+	if err != nil {
+		log.Printf("create trade: %v", err)
+		writeError(w, http.StatusInternalServerError, "保存交易记录失败")
+		return
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		log.Printf("check created trade: %v", err)
+		writeError(w, http.StatusInternalServerError, "保存交易记录失败")
+		return
+	}
+	if changed == 0 {
+		writeError(w, http.StatusConflict, "交易记录 ID 已存在")
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (s *service) upsertTrade(w http.ResponseWriter, r *http.Request, id string) {
+	var item trade
+	if !decodeTrade(w, r, &item) {
+		return
+	}
+	item.ID = id
+	if !validateTrade(w, &item) {
+		return
+	}
+	_, err := s.db.ExecContext(r.Context(), `
+		INSERT INTO trades (id, asset, market, option_type, side, trade_date, strike, expiration,
+			entry, exit, quantity, multiplier, fees, note)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			asset = excluded.asset, market = excluded.market, option_type = excluded.option_type,
+			side = excluded.side, trade_date = excluded.trade_date, strike = excluded.strike,
+			expiration = excluded.expiration, entry = excluded.entry, exit = excluded.exit,
+			quantity = excluded.quantity, multiplier = excluded.multiplier,
+			fees = excluded.fees, note = excluded.note`,
+		item.ID, item.Asset, item.Market, item.OptionType, item.Side, item.Date,
+		item.Strike, item.Expiration, item.Entry, item.Exit, item.Quantity,
+		item.Multiplier, item.Fees, item.Note,
+	)
+	if err != nil {
+		log.Printf("upsert trade: %v", err)
+		writeError(w, http.StatusInternalServerError, "保存交易记录失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (s *service) deleteTrade(w http.ResponseWriter, r *http.Request, id string) {
+	result, err := s.db.ExecContext(r.Context(), "DELETE FROM trades WHERE id = ?", id)
+	if err != nil {
+		log.Printf("delete trade: %v", err)
+		writeError(w, http.StatusInternalServerError, "删除交易记录失败")
+		return
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		log.Printf("check deleted trade: %v", err)
+		writeError(w, http.StatusInternalServerError, "删除交易记录失败")
+		return
+	}
+	if deleted == 0 {
+		writeError(w, http.StatusNotFound, "交易记录不存在")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func decodeTrade(w http.ResponseWriter, r *http.Request, item *trade) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(item); err != nil {
+		writeError(w, http.StatusBadRequest, "请求内容不是有效的交易记录")
+		return false
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "请求只能包含一条交易记录")
+		return false
+	}
+	return true
+}
+
+func validateTrade(w http.ResponseWriter, item *trade) bool {
+	if err := checkTrade(item); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return false
+	}
+	return true
+}
+
+func checkTrade(item *trade) error {
+	item.Asset = strings.TrimSpace(item.Asset)
+	item.Market = strings.TrimSpace(item.Market)
+	item.Note = strings.TrimSpace(item.Note)
+	if item.Market == "" {
+		item.Market = "美股期权"
+	}
+	if !validID(item.ID) ||
+		utf8.RuneCountInString(item.Asset) < 1 || utf8.RuneCountInString(item.Asset) > 24 ||
+		utf8.RuneCountInString(item.Market) > 30 ||
+		utf8.RuneCountInString(item.Note) > 300 ||
+		(item.OptionType != "call" && item.OptionType != "put") ||
+		(item.Side != "long" && item.Side != "short") ||
+		!finite(item.Strike) || item.Strike <= 0 ||
+		!finite(item.Entry) || item.Entry <= 0 ||
+		!finite(item.Exit) || item.Exit < 0 ||
+		!finite(item.Quantity) || item.Quantity <= 0 || item.Quantity != math.Trunc(item.Quantity) ||
+		!finite(item.Multiplier) || item.Multiplier <= 0 || item.Multiplier != math.Trunc(item.Multiplier) ||
+		!finite(item.Fees) || item.Fees < 0 {
+		return errors.New("期权记录包含无效字段")
+	}
+	date, err := time.Parse("2006-01-02", item.Date)
+	if err != nil || date.Format("2006-01-02") != item.Date || item.Date > time.Now().Format("2006-01-02") {
+		return errors.New("平仓日期无效或晚于今天")
+	}
+	expiration, err := time.Parse("2006-01-02", item.Expiration)
+	if err != nil || expiration.Format("2006-01-02") != item.Expiration || item.Expiration < item.Date {
+		return errors.New("到期日无效或早于平仓日期")
+	}
+	return nil
+}
+
+func validID(id string) bool {
+	if len(id) == 0 || len(id) > 128 {
+		return false
+	}
+	for _, char := range id {
+		if !(char >= 'a' && char <= 'z') &&
+			!(char >= 'A' && char <= 'Z') &&
+			!(char >= '0' && char <= '9') &&
+			char != '-' && char != '_' && char != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func finite(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+func serveApp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		methodNotAllowed(w, http.MethodGet, http.MethodHead)
+		return
+	}
+	if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(indexHTML))
+}
+
+func methodNotAllowed(w http.ResponseWriter, allowed ...string) {
+	w.Header().Set("Allow", strings.Join(allowed, ", "))
+	writeError(w, http.StatusMethodNotAllowed, "请求方法不支持")
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("write JSON response: %v", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, apiError{Error: message})
+}
+
+func envOr(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
+}

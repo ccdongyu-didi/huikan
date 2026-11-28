@@ -1,0 +1,6 @@
+/data/
+/huikan
+/huikan.exe
+*.db
+*.db-shm
+*.db-wal

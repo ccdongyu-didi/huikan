@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f8">
+  <title>回看 · 交易复盘工作台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #202822;
+      --muted: #8a928d;
+      --line: #e9ece9;
+      --paper: #fff;
+      --canvas: #f5f6f4;
+      --green: #238567;
+      --green-soft: #e8f4ef;
+      --red: #d66e64;
+      --red-soft: #fbefed;
+      --yellow: #f2c46d;
+      --shadow: 0 8px 28px rgba(34, 48, 39, .045);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--canvas); color: var(--ink); }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .app-shell { display: flex; min-height: 100vh; }
+
+    .sidebar {
+      width: 224px; flex: 0 0 224px; padding: 27px 16px 20px;
+      border-right: 1px solid #eceeeb; background: #fbfcfa;
+      display: flex; flex-direction: column;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 11px; margin-bottom: 43px; }
+    .brand-mark {
+      display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px;
+      color: white; background: #286d56; font-family: Georgia, serif; font-size: 21px; font-weight: 700;
+    }
+    .brand-name { font-family: Georgia, "Noto Serif SC", serif; font-size: 19px; font-weight: 700; letter-spacing: .03em; }
+    .brand-sub { margin-top: 2px; color: var(--muted); font-size: 10px; letter-spacing: .13em; }
+    .nav-label { padding: 0 12px; margin: 0 0 10px; color: #a3aaa5; font-size: 10px; letter-spacing: .15em; }
+    .nav-list { display: grid; gap: 5px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px;
+      border: 0; border-radius: 9px; background: transparent; color: #747d77; text-align: left; font-size: 13px;
+    }
+    .nav-item:hover { background: #f1f4f1; }
+    .nav-item.active { background: var(--green-soft); color: #286d56; font-weight: 600; }
+    .nav-icon { display: grid; width: 18px; place-items: center; font-size: 16px; }
+    .sidebar-bottom { margin-top: auto; }
+    .quote-card { margin: 16px 4px; padding: 15px; border: 1px solid #edf0ed; border-radius: 12px; background: white; }
+    .quote-card .quote-label { margin-bottom: 8px; color: var(--muted); font-size: 11px; }
+    .quote-card p { margin: 0; color: #59635d; font-family: Georgia, serif; font-size: 13px; line-height: 1.65; }
+    .profile { display: flex; align-items: center; gap: 10px; padding: 16px 8px 2px; border-top: 1px solid var(--line); }
+    .avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #e9e9dc; color: #6b725b; font-size: 12px; }
+    .profile-name { font-size: 12px; font-weight: 600; }
+    .profile-note { margin-top: 3px; color: var(--muted); font-size: 10px; }
+
+    .main { width: min(1440px, 100%); margin: 0 auto; padding: 30px 42px 44px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
+    .eyebrow { margin-bottom: 8px; color: #89938c; font-size: 10px; letter-spacing: .18em; }
+    h1 { margin: 0; font-family: Georgia, "Noto Serif SC", serif; font-size: clamp(24px, 3vw, 31px); font-weight: 600; letter-spacing: .015em; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .date-chip { padding: 10px 13px; border: 1px solid #e6e9e6; border-radius: 9px; background: white; color: #68716b; font-size: 12px; white-space: nowrap; }
+    .button-primary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 39px;
+      padding: 0 15px; border: 1px solid #286d56; border-radius: 8px; background: #286d56;
+      color: white; font-size: 12px; font-weight: 600; transition: background .15s, transform .15s;
+    }
+    .button-primary:hover { transform: translateY(-1px); background: #205a47; }
+    .button-secondary { min-height: 36px; padding: 0 12px; border: 1px solid #e6e9e6; border-radius: 8px; background: white; color: #68716b; font-size: 11px; }
+    .button-secondary:hover { border-color: #b6c8be; color: #286d56; }
+    .plus { font-size: 18px; font-weight: 400; line-height: 1; }
+
+    .welcome {
+      position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      min-height: 135px; padding: 25px 31px; border-radius: 14px; margin-bottom: 19px;
+      background: #286d56; color: white;
+    }
+    .welcome:after { position: absolute; top: -93px; right: 107px; width: 272px; height: 272px; border: 1px solid rgba(255,255,255,.13); border-radius: 50%; content: ""; }
+    .welcome:before { position: absolute; top: -62px; right: 138px; width: 210px; height: 210px; border: 1px solid rgba(255,255,255,.13); border-radius: 50%; content: ""; }
+    .welcome-copy, .welcome-meta { position: relative; z-index: 1; }
+    .welcome-label { margin-bottom: 10px; color: #c4ddd2; font-size: 10px; letter-spacing: .17em; }
+    .welcome h2 { margin: 0; font-family: Georgia, "Noto Serif SC", serif; font-size: 21px; font-weight: 500; }
+    .welcome p { margin: 8px 0 0; color: #d3e4dc; font-size: 12px; }
+    .welcome-meta { padding-left: 25px; border-left: 1px solid rgba(255,255,255,.22); }
+    .welcome-meta span { display: block; color: #c4ddd2; font-size: 10px; letter-spacing: .1em; }
+    .welcome-meta strong { display: block; margin-top: 7px; font-family: Georgia, serif; font-size: 24px; font-weight: 500; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 16px; }
+    .stat-card, .panel { border: 1px solid #eaedea; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow); }
+    .stat-card { min-height: 111px; padding: 17px 18px; }
+    .stat-head { display: flex; align-items: center; justify-content: space-between; color: #7d8780; font-size: 11px; }
+    .stat-symbol { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 8px; background: #f3f5f3; color: #78827b; font-size: 13px; }
+    .stat-value { margin-top: 12px; font-family: Georgia, serif; font-size: 24px; font-weight: 600; letter-spacing: -.03em; }
+    .stat-caption { margin-top: 3px; color: #a0a7a2; font-size: 10px; }
+    .positive { color: var(--green) !important; }
+    .negative { color: var(--red) !important; }
+
+    .content-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(250px, .9fr); gap: 15px; margin-bottom: 16px; }
+    .panel { padding: 19px 21px; }
+    .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .panel-title { margin: 0; font-size: 13px; font-weight: 650; }
+    .panel-subtitle { margin: 5px 0 0; color: #9aa19c; font-size: 10px; }
+    .period-select { padding: 6px 9px; border: 1px solid #e9ece9; border-radius: 7px; background: white; color: #78817b; font-size: 10px; }
+    .chart-wrap { height: 180px; margin-top: 12px; }
+    .chart-wrap svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .chart-gridline { stroke: #edf0ed; stroke-dasharray: 3 5; stroke-width: 1; }
+    .chart-label { fill: #a1a8a3; font-family: inherit; font-size: 9px; }
+    .chart-area { fill: url(#areaFill); }
+    .chart-line { fill: none; stroke: #34886c; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.3; }
+    .chart-dot { fill: white; stroke: #34886c; stroke-width: 2; }
+
+    .discipline-card { display: flex; flex-direction: column; justify-content: space-between; min-height: 250px; overflow: hidden; position: relative; }
+    .discipline-card:after { content: "“"; position: absolute; right: 17px; bottom: -34px; color: #f2f4f0; font-family: Georgia, serif; font-size: 150px; line-height: 1; }
+    .discipline-top { position: relative; z-index: 1; }
+    .discipline-kicker { color: #a0a7a2; font-size: 10px; letter-spacing: .12em; }
+    .discipline-text { max-width: 270px; margin: 22px 0 0; font-family: Georgia, "Noto Serif SC", serif; font-size: 17px; line-height: 1.7; }
+    .discipline-text em { color: #34886c; font-style: normal; }
+    .discipline-footer { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding-top: 14px; border-top: 1px solid #eff1ef; color: #919992; font-size: 10px; }
+    .discipline-streak { color: #64736a; }
+
+    .trades-panel { padding: 0; overflow: hidden; }
+    .trades-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 21px 14px; }
+    .trade-filters { display: flex; align-items: center; gap: 8px; }
+    .search-input { width: 160px; min-height: 33px; padding: 0 10px; border: 1px solid #e8ebe8; border-radius: 7px; outline: none; font-size: 10px; }
+    .search-input:focus, .field input:focus, .field select:focus, .field textarea:focus { border-color: #8db4a2; box-shadow: 0 0 0 3px rgba(52,136,108,.1); }
+    .filter-select { min-height: 33px; padding: 0 9px; border: 1px solid #e8ebe8; border-radius: 7px; background: white; color: #68716b; font-size: 10px; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+    thead { background: #fafbfa; }
+    th { padding: 11px 16px; color: #9aa19c; font-size: 9px; font-weight: 500; letter-spacing: .05em; }
+    td { padding: 13px 16px; border-top: 1px solid #f0f2f0; color: #657069; font-size: 11px; }
+    tbody tr:hover { background: #fcfdfc; }
+    .asset-name { color: #303a33; font-size: 12px; font-weight: 650; }
+    .asset-market { display: block; margin-top: 4px; color: #a2aaa4; font-size: 9px; font-weight: 400; }
+    .side-pill { display: inline-block; padding: 4px 7px; border-radius: 5px; font-size: 9px; }
+    .side-pill.long { background: #e8f4ef; color: #34886c; }
+    .side-pill.short { background: #fbefed; color: #ca7168; }
+    .result-cell { font-family: Georgia, serif; font-size: 12px; font-weight: 600; }
+    .note-cell { max-width: 195px; overflow: hidden; text-overflow: ellipsis; color: #929b94; }
+    .row-action { padding: 4px 7px; border: 0; border-radius: 5px; background: transparent; color: #9ba39d; font-size: 10px; }
+    .row-action:hover { background: var(--red-soft); color: var(--red); }
+    .empty-state { padding: 38px 16px; color: #9aa19c; text-align: center; font-size: 11px; }
+    .table-footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 21px; border-top: 1px solid #f0f2f0; color: #a0a7a2; font-size: 10px; }
+    .mobile-nav { display: none; }
+
+    .modal-backdrop { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(25,34,29,.38); backdrop-filter: blur(3px); }
+    .modal-backdrop.open { display: flex; }
+    .modal { width: min(520px, 100%); max-height: min(780px, 94vh); overflow-y: auto; padding: 23px; border: 1px solid #edf0ed; border-radius: 14px; background: white; box-shadow: 0 24px 80px rgba(20,35,27,.2); }
+    .modal-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 20px; }
+    .modal-header h2 { margin: 0; font-family: Georgia, "Noto Serif SC", serif; font-size: 20px; font-weight: 600; }
+    .modal-header p { margin: 6px 0 0; color: #98a09a; font-size: 11px; }
+    .close-button { width: 30px; height: 30px; border: 0; border-radius: 8px; background: #f4f6f4; color: #7f8882; font-size: 18px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { color: #6e7871; font-size: 10px; }
+    .field input, .field select, .field textarea { width: 100%; min-height: 37px; padding: 8px 10px; border: 1px solid #e5e9e5; border-radius: 7px; outline: none; background: white; color: #374139; font-size: 11px; }
+    .field textarea { min-height: 74px; resize: vertical; }
+    .field-hint { color: #a0a7a2; font-size: 9px; }
+    .form-error { display: none; grid-column: 1 / -1; color: #bc594f; font-size: 10px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+    .toast { position: fixed; z-index: 20; right: 24px; bottom: 24px; padding: 12px 16px; border-radius: 9px; background: #263a30; box-shadow: 0 8px 24px #1a2c2333; color: white; font-size: 12px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 1000px) {
+      .sidebar { width: 190px; flex-basis: 190px; }
+      .main { padding: 25px 24px 36px; }
+      .content-grid { grid-template-columns: minmax(0, 1.4fr) minmax(225px, .8fr); }
+      .trades-header { align-items: flex-start; flex-direction: column; }
+      .trade-filters { width: 100%; }
+      .search-input { flex: 1; }
+    }
+    @media (max-width: 720px) {
+      .sidebar { display: none; }
+      .main { padding: 22px 16px 86px; }
+      .topbar { align-items: flex-start; margin-bottom: 21px; }
+      .top-actions { gap: 7px; }
+      .date-chip { display: none; }
+      .button-primary { padding: 0 11px; }
+      .welcome { min-height: 127px; padding: 21px; }
+      .welcome h2 { font-size: 18px; }
+      .welcome-meta { padding-left: 14px; }
+      .welcome-meta strong { font-size: 19px; }
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+      .stat-card { min-height: 100px; padding: 14px; }
+      .stat-value { font-size: 21px; }
+      .content-grid { grid-template-columns: 1fr; gap: 10px; }
+      .chart-wrap { height: 165px; }
+      .discipline-card { min-height: 180px; }
+      .discipline-text { margin-top: 14px; }
+      .trade-filters { flex-wrap: wrap; }
+      .search-input { min-width: 100%; }
+      .trades-header { padding: 16px; }
+      th, td { padding-right: 12px; padding-left: 12px; }
+      .mobile-nav { position: fixed; z-index: 5; right: 0; bottom: 0; left: 0; display: flex; justify-content: space-around; padding: 9px 5px calc(9px + env(safe-area-inset-bottom)); border-top: 1px solid #e8ebe8; background: rgba(255,255,255,.96); backdrop-filter: blur(12px); }
+      .mobile-nav button { display: grid; justify-items: center; gap: 4px; border: 0; background: none; color: #87918a; font-size: 9px; }
+      .mobile-nav button.active { color: #286d56; }
+      .mobile-nav .nav-icon { font-size: 17px; }
+    }
+    @media (max-width: 420px) {
+      .eyebrow { font-size: 9px; }
+      h1 { font-size: 23px; }
+      .welcome { padding: 18px 16px; }
+      .welcome-meta strong { font-size: 17px; }
+      .welcome-meta span { font-size: 9px; }
+      .panel { padding: 16px; }
+      .trades-header { padding: 15px 13px; }
+      .modal { padding: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">回</div>
+        <div><div class="brand-name">回看</div><div class="brand-sub">TRADE JOURNAL</div></div>
+      </div>
+      <div class="nav-label">工作台</div>
+      <nav class="nav-list" aria-label="主导航">
+        <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span>复盘总览</button>
+        <button class="nav-item" data-view="trades"><span class="nav-icon">↗</span>交易记录</button>
+        <button class="nav-item" data-view="insights"><span class="nav-icon">⌁</span>交易洞察</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="quote-card">
+          <div class="quote-label">今日一念</div>
+          <p>好的交易，不是预测对了市场，而是忠实执行了计划。</p>
+        </div>
+        <div class="profile">
+          <div class="avatar">我</div>
+          <div><div class="profile-name">我的交易空间</div><div class="profile-note">数据由 Go 服务端保存</div></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div><div class="eyebrow">YOUR TRADING JOURNAL · <span id="journal-year"></span></div><h1 id="page-title">复盘总览</h1></div>
+        <div class="top-actions">
+          <div class="date-chip" id="today-chip">—</div>
+          <button class="button-primary" id="new-trade"><span class="plus">+</span> 记录交易</button>
+        </div>
+      </header>
+
+      <section class="welcome">
+        <div class="welcome-copy">
+          <div class="welcome-label">TRADE WITH INTENTION</div>
+          <h2>每一笔交易，都是更了解自己的机会。</h2>
+          <p>记录合约、权利金与执行过程，让每次决策都有迹可循。</p>
+        </div>
+        <div class="welcome-meta"><span>本月复盘进度</span><strong id="month-progress">0 笔交易</strong></div>
+      </section>
+
+      <section class="stats-grid" id="stats-section" aria-label="交易统计">
+        <article class="stat-card">
+          <div class="stat-head"><span>累计净盈亏</span><span class="stat-symbol">↗</span></div>
+          <div class="stat-value" id="total-pnl">$0.00</div>
+          <div class="stat-caption" id="total-caption">美元计价 · 扣除手续费后的已平仓结果</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-head"><span>胜率</span><span class="stat-symbol">◎</span></div>
+          <div class="stat-value" id="win-rate">0%</div>
+          <div class="stat-caption" id="win-caption">盈利交易 / 已完成交易</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-head"><span>盈亏比</span><span class="stat-symbol">⇄</span></div>
+          <div class="stat-value" id="profit-factor">—</div>
+          <div class="stat-caption">平均盈利 ÷ 平均亏损</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-head"><span>已完成交易</span><span class="stat-symbol">⌁</span></div>
+          <div class="stat-value" id="trade-count">0</div>
+          <div class="stat-caption" id="streak-caption">开始记录你的交易</div>
+        </article>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel">
+          <div class="panel-heading">
+            <div><h2 class="panel-title">账户表现</h2><p class="panel-subtitle" id="chart-subtitle">已平仓交易的累计净盈亏</p></div>
+            <select class="period-select" id="chart-period" aria-label="图表时间范围">
+              <option value="all">全部时间</option><option value="30">近 30 天</option><option value="7">近 7 天</option>
+            </select>
+          </div>
+          <div class="chart-wrap" id="chart-wrap"></div>
+        </article>
+        <article class="panel discipline-card">
+          <div class="discipline-top">
+            <div class="discipline-kicker">复盘提醒 · DAILY NOTE</div>
+            <p class="discipline-text">复盘不是寻找<em>完美的交易</em>，而是理解每一个决定背后的自己。</p>
+          </div>
+          <div class="discipline-footer"><span>持续记录，积累交易优势</span><span class="discipline-streak" id="journal-days">✳ 记录从今天开始</span></div>
+        </article>
+      </section>
+
+      <section class="panel trades-panel" id="trades-section">
+        <div class="trades-header">
+          <div><h2 class="panel-title">最近交易</h2><p class="panel-subtitle">逐笔回看，找到值得保留的好习惯</p></div>
+          <div class="trade-filters">
+            <input id="trade-search" class="search-input" type="search" placeholder="搜索标的或复盘笔记…" aria-label="搜索交易">
+            <select id="side-filter" class="filter-select" aria-label="按持仓方向筛选"><option value="all">全部持仓</option><option value="long">买入期权</option><option value="short">卖出期权</option></select>
+            <select id="result-filter" class="filter-select" aria-label="按盈亏筛选"><option value="all">全部结果</option><option value="win">盈利</option><option value="loss">亏损</option><option value="flat">持平</option></select>
+            <button class="button-secondary" id="import-ibkr" type="button" title="批量上传 IBKR Activity Flex Query XML">导入 IBKR</button>
+            <input id="ibkr-files" type="file" accept=".xml,application/xml,text/xml" multiple hidden>
+            <button class="button-secondary" id="export-csv">导出 CSV</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>期权合约</th><th>持仓</th><th>平仓日期</th><th>权利金 / 单位</th><th>张数 × 乘数</th><th>净盈亏 USD</th><th>复盘笔记</th><th></th></tr></thead>
+            <tbody id="trade-rows"></tbody>
+          </table>
+          <div class="empty-state" id="empty-state" hidden>还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。</div>
+        </div>
+        <div class="table-footer"><span id="visible-count">显示 0 笔</span><span>记录持久化保存在 SQLite 数据库中</span></div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="mobile-nav" aria-label="移动导航">
+    <button class="active" data-view="overview"><span class="nav-icon">◫</span>总览</button>
+    <button data-view="trades"><span class="nav-icon">↗</span>记录</button>
+    <button data-view="insights"><span class="nav-icon">⌁</span>洞察</button>
+  </nav>
+
+  <div class="modal-backdrop" id="modal-backdrop" role="presentation">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <div><h2 id="modal-title">记录一笔期权交易</h2><p>记录已平仓的单腿美股期权，盈亏按美元计算。</p></div>
+        <button class="close-button" id="close-modal" type="button" aria-label="关闭">×</button>
+      </div>
+      <form id="trade-form">
+        <div class="form-grid">
+          <input id="market" name="market" type="hidden" value="美股期权">
+          <div class="field"><label for="asset">标的代码 *</label><input id="asset" name="asset" maxlength="24" placeholder="例如：AAPL / SPY" required></div>
+          <div class="field"><label for="option-type">期权类型 *</label><select id="option-type" name="optionType" required><option value="" selected disabled>请选择</option><option value="call">看涨 Call</option><option value="put">看跌 Put</option></select></div>
+          <div class="field"><label for="side">持仓方向 *</label><select id="side" name="side"><option value="long">买入期权 (Long)</option><option value="short">卖出期权 (Short)</option></select></div>
+          <div class="field"><label for="strike">行权价 (USD) *</label><input id="strike" name="strike" type="number" step="any" min="0.01" placeholder="例如：200" required></div>
+          <div class="field"><label for="expiration">到期日 *</label><input id="expiration" name="expiration" type="date" required></div>
+          <div class="field"><label for="trade-date">平仓日期 *</label><input id="trade-date" name="date" type="date" required></div>
+          <div class="field"><label for="entry">入场权利金 / 单位 (USD) *</label><input id="entry" name="entry" type="number" step="any" min="0.01" placeholder="例如：2.50" required></div>
+          <div class="field"><label for="exit">出场权利金 / 单位 (USD) *</label><input id="exit" name="exit" type="number" step="any" min="0" placeholder="例如：3.20" required></div>
+          <div class="field"><label for="quantity">合约张数 *</label><input id="quantity" name="quantity" type="number" step="1" min="1" placeholder="1" required></div>
+          <div class="field"><label for="multiplier">合约乘数 *</label><input id="multiplier" name="multiplier" type="number" step="1" min="1" value="100" required><span class="field-hint">标准美股期权通常为 100；请按合约规格调整。</span></div>
+          <div class="field"><label for="fees">手续费 (USD)</label><input id="fees" name="fees" type="number" step="any" min="0" value="0"></div>
+          <div class="field full"><label for="note">交易复盘</label><textarea id="note" name="note" maxlength="300" placeholder="入场依据是什么？执行中有什么感受？下次会如何调整？"></textarea><span class="field-hint">净盈亏 = 权利金变化 × 张数 × 乘数 − 手续费。仅计算已平仓单腿盈亏，不含行权、指派和保证金。</span></div>
+          <div class="form-error" id="form-error" role="alert"></div>
+        </div>
+        <div class="modal-actions"><button class="button-secondary" id="cancel-modal" type="button">取消</button><button class="button-primary" type="submit">保存交易</button></div>
+      </form>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = "huikan.trade-journal.v1";
+      const $ = (selector) => document.querySelector(selector);
+      const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+      const money = (value) => `${value < 0 ? "−" : ""}$${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const formatUSD = (value) => `$${Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const hasOptionDetails = (trade) => ["call", "put"].includes(trade.optionType) &&
+        Number.isFinite(trade.strike) && trade.strike > 0 &&
+        typeof trade.expiration === "string" && trade.expiration !== "" &&
+        Number.isFinite(trade.multiplier) && trade.multiplier > 0;
+      const calcPnl = (trade) => {
+        if (!hasOptionDetails(trade)) return null;
+        const premiumChange = trade.side === "long" ? trade.exit - trade.entry : trade.entry - trade.exit;
+        return premiumChange * trade.quantity * trade.multiplier - trade.fees;
+      };
+      const localDateString = () => {
+        const now = new Date();
+        return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      };
+      let trades = [];
+      let editingTradeId = null;
+      let serverError = "";
+      let toastTimer;
+
+      async function apiRequest(path, options = {}) {
+        let response;
+        try {
+          response = await fetch(path, {
+            ...options,
+            headers: { Accept: "application/json", ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }), ...options.headers }
+          });
+        } catch (error) {
+          throw new Error("无法连接 Go 服务端。请先在项目目录运行 go run .，然后刷新页面。", { cause: error });
+        }
+        const payload = response.status === 204 ? null : await response.json().catch(() => null);
+        if (!response.ok) throw new Error(payload?.error || `服务端请求失败（${response.status}）`);
+        return payload;
+      }
+
+      async function migrateLegacyRecords() {
+        let stored;
+        try {
+          stored = localStorage.getItem(STORAGE_KEY);
+        } catch (error) {
+          console.error("读取旧版本地记录失败：", error);
+          showToast("无法读取旧版浏览器数据，原数据未更改。");
+          return;
+        }
+        if (stored === null) return;
+        try {
+          const legacyTrades = JSON.parse(stored);
+          if (!Array.isArray(legacyTrades)) throw new Error("本地记录格式不正确");
+          if (legacyTrades.some((trade) => !hasOptionDetails(trade))) {
+            throw new Error("旧版记录缺少期权类型、行权价、到期日或合约乘数，原数据已保留且未导入");
+          }
+          const currentTrades = await apiRequest("/api/trades");
+          const existingIds = new Set(currentTrades.map((trade) => trade.id));
+          for (const trade of legacyTrades) {
+            if (!trade || typeof trade.id !== "string") throw new Error("旧记录缺少有效 ID");
+            if (existingIds.has(trade.id)) continue;
+            await apiRequest(`/api/trades/${encodeURIComponent(trade.id)}`, {
+              method: "PUT",
+              body: JSON.stringify(trade)
+            });
+            existingIds.add(trade.id);
+          }
+          localStorage.removeItem(STORAGE_KEY);
+          if (legacyTrades.length) showToast(`已将 ${legacyTrades.length} 笔旧记录迁移到 SQLite。`);
+        } catch (error) {
+          console.error("迁移旧版本地记录失败：", error);
+          showToast(`旧版记录未能全部迁移，原数据已保留：${error.message}`);
+        }
+      }
+
+      async function initialize() {
+        try {
+          await migrateLegacyRecords();
+          trades = await apiRequest("/api/trades");
+          serverError = "";
+          render();
+        } catch (error) {
+          console.error("加载交易记录失败：", error);
+          serverError = "无法连接 Go 服务端。请先在项目目录运行 go run .，然后刷新页面。";
+          render();
+          showToast(serverError);
+        }
+      }
+
+      function showToast(message) {
+        const toast = $("#toast");
+        toast.textContent = message;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+      }
+
+      function formatDate(dateString) {
+        const date = new Date(`${dateString}T00:00:00`);
+        return new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit" }).format(date);
+      }
+
+      function renderStats() {
+        const sorted = [...trades].sort((a, b) => a.date.localeCompare(b.date));
+        const optionTrades = sorted.filter(hasOptionDetails);
+        const legacyCount = trades.length - optionTrades.length;
+        const pnls = optionTrades.map(calcPnl);
+        const total = pnls.reduce((sum, pnl) => sum + pnl, 0);
+        const winners = pnls.filter((pnl) => pnl > 0);
+        const losers = pnls.filter((pnl) => pnl < 0);
+        const grossWin = winners.reduce((sum, pnl) => sum + pnl, 0);
+        const grossLoss = Math.abs(losers.reduce((sum, pnl) => sum + pnl, 0));
+        $("#total-pnl").textContent = money(total);
+        $("#total-pnl").className = `stat-value ${total > 0 ? "positive" : total < 0 ? "negative" : ""}`;
+        $("#total-caption").textContent = optionTrades.length
+          ? `${winners.length} 盈利 · ${losers.length} 亏损 · 美元计价，已扣手续费${legacyCount ? ` · ${legacyCount} 笔旧版记录未计入` : ""}`
+          : legacyCount ? `${legacyCount} 笔旧版记录未计入期权统计` : "美元计价 · 扣除手续费后的已平仓结果";
+        const winRate = optionTrades.length ? winners.length / optionTrades.length * 100 : 0;
+        $("#win-rate").textContent = `${Math.round(winRate)}%`;
+        $("#win-caption").textContent = `${winners.length} 笔盈利 / ${optionTrades.length} 笔已完成期权`;
+        const averageWin = winners.length ? grossWin / winners.length : 0;
+        const averageLoss = losers.length ? grossLoss / losers.length : 0;
+        $("#profit-factor").textContent = averageLoss ? (averageWin / averageLoss).toFixed(2) : averageWin ? "∞" : "—";
+        $("#trade-count").textContent = String(optionTrades.length);
+        $("#streak-caption").textContent = optionTrades.length ? `${winners.length} 笔盈利交易` : "开始记录你的交易";
+        const today = new Date();
+        const thisMonth = optionTrades.filter((trade) => {
+          const date = new Date(`${trade.date}T00:00:00`);
+          return date.getMonth() === today.getMonth() && date.getFullYear() === today.getFullYear();
+        }).length;
+        $("#month-progress").textContent = `${thisMonth} 笔交易`;
+        const uniqueDays = new Set(optionTrades.map((trade) => trade.date)).size;
+        $("#journal-days").textContent = uniqueDays ? `✳ ${uniqueDays} 个记录日` : "✳ 记录从今天开始";
+        renderChart(optionTrades);
+      }
+
+      function renderChart(sorted) {
+        const period = $("#chart-period").value;
+        const now = new Date();
+        const filtered = sorted.filter((trade) => {
+          if (period === "all") return true;
+          const age = (now - new Date(`${trade.date}T00:00:00`)) / 86400000;
+          return age >= 0 && age <= Number(period);
+        });
+        const chartTrades = filtered.slice(-30);
+        const width = 620, height = 180, left = 43, right = 12, top = 14, bottom = 27;
+        const plotWidth = width - left - right, plotHeight = height - top - bottom;
+        let cumulative = 0;
+        const values = chartTrades.map((trade) => (cumulative += calcPnl(trade)));
+        $("#chart-subtitle").textContent = chartTrades.length
+          ? `${chartTrades.length} 笔交易 · 累计净盈亏 ${money(cumulative)}`
+          : "已平仓交易的累计净盈亏";
+        if (!values.length) {
+          $("#chart-wrap").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="暂无交易数据">
+            <line x1="${left}" y1="${top + plotHeight / 2}" x2="${width - right}" y2="${top + plotHeight / 2}" class="chart-gridline"/>
+            <text x="${width / 2}" y="${top + plotHeight / 2 - 5}" text-anchor="middle" class="chart-label">记录交易后，账户表现将在这里呈现</text>
+            <text x="${left}" y="${height - 5}" class="chart-label">—</text></svg>`;
+          return;
+        }
+        const minValue = Math.min(0, ...values), maxValue = Math.max(0, ...values);
+        const range = maxValue - minValue || Math.max(Math.abs(maxValue) * .2, 1);
+        const pad = range * .15;
+        const low = minValue - pad, high = maxValue + pad;
+        const y = (value) => top + (high - value) / (high - low) * plotHeight;
+        const x = (index) => left + (chartTrades.length === 1 ? plotWidth / 2 : index / (chartTrades.length - 1) * plotWidth);
+        const points = values.map((value, index) => `${x(index)},${y(value)}`);
+        const line = points.join(" ");
+        const area = `${x(0)},${y(0)} ${line} ${x(values.length - 1)},${y(0)}`;
+        const grid = [0, .5, 1].map((fraction) => {
+          const value = high - fraction * (high - low);
+          const label = `${value < 0 ? "−" : ""}$${Math.abs(value) >= 1000 ? (Math.abs(value) / 1000).toFixed(1) + "k" : Math.round(Math.abs(value))}`;
+          return `<line x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}" class="chart-gridline"/>
+            <text x="${left - 7}" y="${y(value) + 3}" text-anchor="end" class="chart-label">${label}</text>`;
+        }).join("");
+        const dates = chartTrades.length > 1
+          ? `<text x="${left}" y="${height - 5}" class="chart-label">${escapeHTML(formatDate(chartTrades[0].date))}</text>
+             <text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(formatDate(chartTrades[chartTrades.length - 1].date))}</text>`
+          : `<text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(formatDate(chartTrades[0].date))}</text>`;
+        $("#chart-wrap").innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="累计净盈亏曲线">
+          <defs><linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#34886c" stop-opacity=".16"/><stop offset="100%" stop-color="#34886c" stop-opacity=".01"/></linearGradient></defs>
+          ${grid}<polygon points="${area}" class="chart-area"/><polyline points="${line}" class="chart-line"/>
+          ${points.map((point) => `<circle cx="${point.split(",")[0]}" cy="${point.split(",")[1]}" r="3.3" class="chart-dot"/>`).join("")}${dates}</svg>`;
+      }
+
+      function filteredTrades() {
+        const query = $("#trade-search").value.trim().toLocaleLowerCase();
+        const side = $("#side-filter").value;
+        const result = $("#result-filter").value;
+        return [...trades]
+          .filter((trade) => side === "all" || trade.side === side)
+          .filter((trade) => {
+            const pnl = calcPnl(trade);
+            return result === "all" || (pnl !== null && result === "win" && pnl > 0) ||
+              (pnl !== null && result === "loss" && pnl < 0) || (pnl !== null && result === "flat" && pnl === 0);
+          })
+          .filter((trade) => !query || `${trade.asset} ${trade.market} ${trade.optionType} ${trade.strike} ${trade.expiration} ${trade.note}`.toLocaleLowerCase().includes(query))
+          .sort((a, b) => b.date.localeCompare(a.date));
+      }
+
+      function renderTrades() {
+        const filtered = filteredTrades();
+        $("#visible-count").textContent = `显示 ${filtered.length} / ${trades.length} 笔`;
+        $("#empty-state").hidden = filtered.length !== 0;
+        $("#empty-state").innerHTML = serverError
+          ? escapeHTML(serverError)
+          : "还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。";
+        $("#trade-rows").innerHTML = filtered.map((trade) => {
+          const pnl = calcPnl(trade);
+          const optionLabel = hasOptionDetails(trade)
+            ? trade.optionType === "call" ? "看涨 Call" : "看跌 Put"
+            : "";
+          const directionLabel = optionLabel
+            ? trade.side === "long" ? "买入期权" : "卖出期权"
+            : trade.side === "long" ? "旧版做多" : "旧版做空";
+          return `<tr>
+            <td><span class="asset-name">${escapeHTML(trade.asset)}</span><span class="asset-market">${optionLabel ? `${optionLabel} · 行权 ${escapeHTML(formatUSD(trade.strike))} · 到期 ${escapeHTML(trade.expiration)}` : "旧版记录 · 缺少期权信息，币种未知"}</span></td>
+            <td><span class="side-pill ${trade.side}">${directionLabel}</span></td>
+            <td>${escapeHTML(formatDate(trade.date))}</td>
+            <td>${optionLabel ? `${formatUSD(trade.entry)} → ${formatUSD(trade.exit)}` : `${Number(trade.entry).toLocaleString()} → ${Number(trade.exit).toLocaleString()}`}</td>
+            <td>${optionLabel ? `${Number(trade.quantity).toLocaleString("en-US")} × ${Number(trade.multiplier).toLocaleString("en-US")}` : Number(trade.quantity).toLocaleString()}</td>
+            <td class="result-cell ${pnl > 0 ? "positive" : pnl < 0 ? "negative" : ""}">${pnl === null ? "—" : `${pnl > 0 ? "+" : ""}${money(pnl)}`}</td>
+            <td class="note-cell" title="${escapeHTML(trade.note || "")}">${escapeHTML(trade.note || "—")}</td>
+            <td><button class="row-action" type="button" data-edit="${escapeHTML(trade.id)}" aria-label="编辑 ${escapeHTML(trade.asset)} 交易">${optionLabel ? "编辑" : "补全"}</button><button class="row-action" type="button" data-delete="${escapeHTML(trade.id)}" aria-label="删除 ${escapeHTML(trade.asset)} 交易">删除</button></td>
+          </tr>`;
+        }).join("");
+      }
+
+      function render() { renderStats(); renderTrades(); }
+
+      function openModal(trade = null) {
+        editingTradeId = trade?.id || null;
+        $("#trade-form").reset();
+        $("#modal-title").textContent = editingTradeId ? "补全期权交易" : "记录一笔期权交易";
+        $("#trade-form button[type='submit']").textContent = editingTradeId ? "保存修改" : "保存交易";
+        $("#asset").value = trade?.asset || "";
+        $("#market").value = "美股期权";
+        $("#option-type").value = ["call", "put"].includes(trade?.optionType) ? trade.optionType : "";
+        $("#side").value = trade?.side || "long";
+        $("#trade-date").value = trade?.date || localDateString();
+        $("#strike").value = trade?.strike > 0 ? trade.strike : "";
+        $("#expiration").value = trade?.expiration || "";
+        $("#entry").value = trade?.entry ?? "";
+        $("#exit").value = trade?.exit ?? "";
+        $("#quantity").value = trade?.quantity > 0 ? trade.quantity : "";
+        $("#multiplier").value = hasOptionDetails(trade || {}) ? trade.multiplier : 100;
+        $("#fees").value = trade?.fees ?? 0;
+        $("#note").value = trade?.note || "";
+        $("#form-error").style.display = "none";
+        $("#modal-backdrop").classList.add("open");
+        $("#asset").focus();
+      }
+
+      function closeModal() {
+        $("#modal-backdrop").classList.remove("open");
+        editingTradeId = null;
+        $("#modal-title").textContent = "记录一笔期权交易";
+        $("#trade-form button[type='submit']").textContent = "保存交易";
+        $("#new-trade").focus();
+      }
+
+      function escapeCSV(value) {
+        let text = String(value ?? "");
+        if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+      }
+
+      function exportCSV() {
+        const headers = ["标的", "记录类型", "期权类型", "行权价 USD", "到期日", "持仓方向", "平仓日期", "入场权利金", "出场权利金", "合约张数", "合约乘数", "手续费", "净盈亏 USD", "复盘笔记"];
+        const rows = [...trades].sort((a, b) => b.date.localeCompare(a.date)).map((trade) => [
+          trade.asset, hasOptionDetails(trade) ? "单腿美股期权" : "旧版记录（币种未知）",
+          trade.optionType === "put" ? "看跌 Put" : trade.optionType === "call" ? "看涨 Call" : "",
+          trade.strike || "", trade.expiration || "",
+          trade.side === "long" ? "买入期权" : "卖出期权",
+          trade.date, trade.entry, trade.exit, trade.quantity, trade.multiplier || "",
+          trade.fees, calcPnl(trade) ?? "", trade.note || ""
+        ]);
+        const csv = "\uFEFF" + [headers, ...rows].map((row) => row.map(escapeCSV).join(",")).join("\r\n");
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `回看-交易记录-${new Date().toISOString().slice(0, 10)}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+        showToast("CSV 已导出。");
+      }
+
+      $("#journal-year").textContent = String(new Date().getFullYear());
+      $("#today-chip").textContent = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(new Date());
+      $("#new-trade").addEventListener("click", openModal);
+      $("#close-modal").addEventListener("click", closeModal);
+      $("#cancel-modal").addEventListener("click", closeModal);
+      $("#modal-backdrop").addEventListener("click", (event) => {
+        if (event.target === $("#modal-backdrop")) closeModal();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && $("#modal-backdrop").classList.contains("open")) closeModal();
+      });
+      $("#trade-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const trade = {
+          id: editingTradeId || globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          asset: String(formData.get("asset")).trim().toUpperCase(),
+          market: String(formData.get("market")),
+          optionType: String(formData.get("optionType")),
+          side: String(formData.get("side")),
+          date: String(formData.get("date")),
+          strike: Number(formData.get("strike")),
+          expiration: String(formData.get("expiration")),
+          entry: Number(formData.get("entry")),
+          exit: Number(formData.get("exit")),
+          quantity: Number(formData.get("quantity")),
+          multiplier: Number(formData.get("multiplier")),
+          fees: Number(formData.get("fees") || 0),
+          note: String(formData.get("note")).trim()
+        };
+        const error = $("#form-error");
+        const today = localDateString();
+        if (!trade.asset || !trade.date || trade.date > today || !["long", "short"].includes(trade.side) ||
+            !["call", "put"].includes(trade.optionType) || !trade.expiration || trade.expiration < trade.date ||
+            !Number.isFinite(trade.strike) || trade.strike <= 0 ||
+            !Number.isFinite(trade.entry) || trade.entry <= 0 || !Number.isFinite(trade.exit) || trade.exit < 0 ||
+            !Number.isInteger(trade.quantity) || trade.quantity <= 0 ||
+            !Number.isInteger(trade.multiplier) || trade.multiplier <= 0 || !Number.isFinite(trade.fees) || trade.fees < 0) {
+          error.textContent = "请检查期权信息：行权价、张数和乘数需有效，到期日不能早于平仓日，手续费不能为负。";
+          error.style.display = "block";
+          return;
+        }
+        const submitButton = $("#trade-form button[type='submit']");
+        submitButton.disabled = true;
+        try {
+          const savedTrade = await apiRequest(
+            editingTradeId ? `/api/trades/${encodeURIComponent(editingTradeId)}` : "/api/trades",
+            {
+            method: editingTradeId ? "PUT" : "POST",
+            body: JSON.stringify(trade)
+          });
+          if (editingTradeId) {
+            trades = trades.map((item) => item.id === editingTradeId ? savedTrade : item);
+          } else {
+            trades.push(savedTrade);
+          }
+          render();
+          closeModal();
+          const pnl = calcPnl(savedTrade);
+          showToast(pnl === null
+            ? `已保存 ${savedTrade.asset} 记录，请补全期权信息后纳入统计。`
+            : `已保存 ${savedTrade.asset} 期权，净盈亏 ${money(pnl)}`);
+        } catch (requestError) {
+          console.error("保存交易记录失败：", requestError);
+          error.textContent = requestError.message;
+          error.style.display = "block";
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+      $("#trade-rows").addEventListener("click", async (event) => {
+        const editButton = event.target.closest("[data-edit]");
+        if (editButton) {
+          const trade = trades.find((item) => item.id === editButton.dataset.edit);
+          if (trade) openModal(trade);
+          return;
+        }
+        const button = event.target.closest("[data-delete]");
+        if (!button) return;
+        const tradeId = button.dataset.delete;
+        button.disabled = true;
+        try {
+          await apiRequest(`/api/trades/${encodeURIComponent(tradeId)}`, { method: "DELETE" });
+          trades = trades.filter((trade) => trade.id !== tradeId);
+          render();
+          showToast("交易记录已删除。");
+        } catch (error) {
+          console.error("删除交易记录失败：", error);
+          showToast(`删除失败：${error.message}`);
+          button.disabled = false;
+        }
+      });
+      ["trade-search", "side-filter", "result-filter"].forEach((selector) => {
+        $(`#${selector}`).addEventListener(selector === "trade-search" ? "input" : "change", renderTrades);
+      });
+      $("#chart-period").addEventListener("change", () => renderChart([...trades].sort((a, b) => a.date.localeCompare(b.date))));
+      $("#import-ibkr").addEventListener("click", () => $("#ibkr-files").click());
+      $("#ibkr-files").addEventListener("change", async (event) => {
+        const input = event.target;
+        if (!input.files.length) return;
+        const button = $("#import-ibkr");
+        const form = new FormData();
+        for (const file of input.files) form.append("files", file);
+        button.disabled = true;
+        button.textContent = "导入中…";
+        try {
+          const result = await apiRequest("/api/import/ibkr", {
+            method: "POST",
+            headers: { "X-IBKR-Import": "1" },
+            body: form
+          });
+          const summary = `新增 ${result.imported} 笔，已有 ${result.duplicates} 笔，忽略 ${result.skipped} 行，未平仓 ${result.openContracts} 张。`;
+          try {
+            trades = await apiRequest("/api/trades");
+            serverError = "";
+            render();
+            showToast(summary);
+          } catch {
+            showToast(`${summary}请刷新页面查看导入记录。`);
+          }
+        } catch (error) {
+          showToast(`IBKR 导入失败：${error.message}`);
+        } finally {
+          input.value = "";
+          button.disabled = false;
+          button.textContent = "导入 IBKR";
+        }
+      });
+      $("#export-csv").addEventListener("click", exportCSV);
+      document.querySelectorAll("[data-view]").forEach((button) => {
+        button.addEventListener("click", () => {
+          document.querySelectorAll("[data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === button.dataset.view));
+          const titles = { overview: "复盘总览", trades: "交易记录", insights: "交易洞察" };
+          $("#page-title").textContent = titles[button.dataset.view];
+          if (button.dataset.view === "trades") $("#trades-section").scrollIntoView({ behavior: "smooth", block: "start" });
+          else if (button.dataset.view === "insights") $("#stats-section").scrollIntoView({ behavior: "smooth", block: "start" });
+          else window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      });
+      initialize();
+    })();
+  </script>
+</body>
+</html>
