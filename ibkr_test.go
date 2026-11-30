@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -57,26 +58,44 @@ func TestIBKRBatchImport(t *testing.T) {
 		}
 	}
 
-	expect(http.StatusBadRequest, upload(report(close)))
+	response := upload(report(close))
+	expect(http.StatusOK, response)
+	var pending ibkrImportResult
+	if err := json.Unmarshal(response.Body.Bytes(), &pending); err != nil || len(pending.Pending) != 1 || pending.Imported != 0 {
+		t.Fatalf("unexpected pending import: %s", response.Body.String())
+	}
+	withRealized := strings.Replace(close, "/>", ` fifoPnlRealized="0"/>`, 1)
+	expect(http.StatusOK, upload(report(withRealized)))
+	fallback := serveAPI(t, app, http.MethodGet, "/api/trades", "")
+	if !strings.Contains(fallback.Body.String(), `"ibkrRealized":0`) || strings.Contains(fallback.Body.String(), `"entry"`) {
+		t.Fatalf("unexpected broker P/L record: %s", fallback.Body.String())
+	}
 	for attempt := 0; attempt < 2; attempt++ {
+		if attempt == 1 {
+			// Simulate a record imported before opening dates were stored.
+			if _, err := db.Exec("UPDATE trades SET open_date = ''"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		response := upload(report(close), report(open), report(open+close))
 		expect(http.StatusOK, response)
 		var result ibkrImportResult
 		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 			t.Fatal(err)
 		}
-		if result.Imported != 1-attempt || result.Duplicates != attempt || result.OpenContracts != 1 {
+		if result.Imported != 1-attempt || result.Duplicates != attempt || result.OpenContracts != 1 || result.Upgraded != 1-attempt {
 			t.Fatalf("attempt %d: unexpected result %+v", attempt, result)
 		}
 	}
 	expect(http.StatusConflict, upload(report(earlier+open+close)))
+	expect(http.StatusOK, upload(report(withRealized)))
 	listed := serveAPI(t, app, http.MethodGet, "/api/trades", "")
 	var trades []trade
 	if err := json.Unmarshal(listed.Body.Bytes(), &trades); err != nil {
 		t.Fatal(err)
 	}
 	if len(trades) != 1 || trades[0].Entry != 2 || trades[0].Exit != 3 || trades[0].Quantity != 2 ||
-		trades[0].Side != "long" || math.Abs(trades[0].Fees-3.2) > 1e-9 {
+		trades[0].Side != "long" || trades[0].OpenDate != "2024-01-02" || math.Abs(trades[0].Fees-3.2) > 1e-9 {
 		t.Fatalf("unexpected trades: %+v", trades)
 	}
 }

@@ -26,20 +26,22 @@ import (
 var indexHTML []byte
 
 type trade struct {
-	ID         string  `json:"id"`
-	Asset      string  `json:"asset"`
-	Market     string  `json:"market"`
-	OptionType string  `json:"optionType"`
-	Side       string  `json:"side"`
-	Date       string  `json:"date"`
-	Strike     float64 `json:"strike"`
-	Expiration string  `json:"expiration"`
-	Entry      float64 `json:"entry"`
-	Exit       float64 `json:"exit"`
-	Quantity   float64 `json:"quantity"`
-	Multiplier float64 `json:"multiplier"`
-	Fees       float64 `json:"fees"`
-	Note       string  `json:"note"`
+	ID           string   `json:"id"`
+	Asset        string   `json:"asset"`
+	Market       string   `json:"market"`
+	OptionType   string   `json:"optionType"`
+	Side         string   `json:"side"`
+	Date         string   `json:"date"`
+	Strike       float64  `json:"strike"`
+	Expiration   string   `json:"expiration"`
+	Entry        float64  `json:"entry,omitempty"`
+	Exit         float64  `json:"exit"`
+	Quantity     float64  `json:"quantity"`
+	Multiplier   float64  `json:"multiplier"`
+	Fees         float64  `json:"fees"`
+	Note         string   `json:"note"`
+	IBKRRealized *float64 `json:"ibkrRealized,omitempty"`
+	OpenDate     string   `json:"openDate,omitempty"`
 }
 
 type apiError struct {
@@ -173,6 +175,8 @@ func addMissingOptionColumns(ctx context.Context, db *sql.DB) error {
 		{name: "strike", declaration: "strike REAL NOT NULL DEFAULT 0"},
 		{name: "expiration", declaration: "expiration TEXT NOT NULL DEFAULT ''"},
 		{name: "multiplier", declaration: "multiplier REAL NOT NULL DEFAULT 1"},
+		{name: "ibkr_realized", declaration: "ibkr_realized REAL"},
+		{name: "open_date", declaration: "open_date TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, migration := range migrations {
 		if columns[migration.name] {
@@ -193,6 +197,14 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
+	if r.URL.Path == "/api/review" {
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		s.reviewTrades(w, r)
 		return
 	}
 	if r.URL.Path == "/api/import/ibkr" {
@@ -237,7 +249,7 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 func (s *service) listTrades(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT id, asset, market, option_type, side, trade_date, strike, expiration,
-			entry, exit, quantity, multiplier, fees, note
+			CASE WHEN ibkr_realized IS NULL THEN entry ELSE 0 END, exit, quantity, multiplier, fees, note, ibkr_realized, open_date
 		FROM trades
 		ORDER BY trade_date DESC, created_at DESC, id DESC`)
 	if err != nil {
@@ -253,7 +265,7 @@ func (s *service) listTrades(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(
 			&item.ID, &item.Asset, &item.Market, &item.OptionType, &item.Side, &item.Date,
 			&item.Strike, &item.Expiration, &item.Entry, &item.Exit, &item.Quantity,
-			&item.Multiplier, &item.Fees, &item.Note,
+			&item.Multiplier, &item.Fees, &item.Note, &item.IBKRRealized, &item.OpenDate,
 		); err != nil {
 			log.Printf("scan trade: %v", err)
 			writeError(w, http.StatusInternalServerError, "读取交易记录失败")
@@ -272,14 +284,19 @@ func (s *service) listTrades(w http.ResponseWriter, r *http.Request) {
 func insertTrade(ctx context.Context, db interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }, item trade) (sql.Result, error) {
+	entry := item.Entry
+	if item.IBKRRealized != nil {
+		// The legacy schema requires a positive entry. Reads omit it for broker-P/L records.
+		entry = 1
+	}
 	return db.ExecContext(ctx, `
 		INSERT INTO trades (id, asset, market, option_type, side, trade_date, strike, expiration,
-			entry, exit, quantity, multiplier, fees, note)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			entry, exit, quantity, multiplier, fees, note, ibkr_realized, open_date)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO NOTHING`,
 		item.ID, item.Asset, item.Market, item.OptionType, item.Side, item.Date,
-		item.Strike, item.Expiration, item.Entry, item.Exit, item.Quantity,
-		item.Multiplier, item.Fees, item.Note,
+		item.Strike, item.Expiration, entry, item.Exit, item.Quantity,
+		item.Multiplier, item.Fees, item.Note, item.IBKRRealized, item.OpenDate,
 	)
 }
 
@@ -316,23 +333,28 @@ func (s *service) upsertTrade(w http.ResponseWriter, r *http.Request, id string)
 	if !validateTrade(w, &item) {
 		return
 	}
-	_, err := s.db.ExecContext(r.Context(), `
+	result, err := s.db.ExecContext(r.Context(), `
 		INSERT INTO trades (id, asset, market, option_type, side, trade_date, strike, expiration,
-			entry, exit, quantity, multiplier, fees, note)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			entry, exit, quantity, multiplier, fees, note, open_date)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			asset = excluded.asset, market = excluded.market, option_type = excluded.option_type,
 			side = excluded.side, trade_date = excluded.trade_date, strike = excluded.strike,
 			expiration = excluded.expiration, entry = excluded.entry, exit = excluded.exit,
 			quantity = excluded.quantity, multiplier = excluded.multiplier,
-			fees = excluded.fees, note = excluded.note`,
+			fees = excluded.fees, note = excluded.note, open_date = excluded.open_date
+		WHERE trades.ibkr_realized IS NULL`,
 		item.ID, item.Asset, item.Market, item.OptionType, item.Side, item.Date,
 		item.Strike, item.Expiration, item.Entry, item.Exit, item.Quantity,
-		item.Multiplier, item.Fees, item.Note,
+		item.Multiplier, item.Fees, item.Note, item.OpenDate,
 	)
 	if err != nil {
 		log.Printf("upsert trade: %v", err)
 		writeError(w, http.StatusInternalServerError, "保存交易记录失败")
+		return
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
+		writeError(w, http.StatusConflict, "请重新导入含开仓的 IBKR 报表以补全该记录")
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
@@ -375,6 +397,10 @@ func decodeTrade(w http.ResponseWriter, r *http.Request, item *trade) bool {
 }
 
 func validateTrade(w http.ResponseWriter, item *trade) bool {
+	if item.IBKRRealized != nil {
+		writeError(w, http.StatusBadRequest, "券商已实现盈亏仅支持通过 IBKR 导入")
+		return false
+	}
 	if err := checkTrade(item); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return false
@@ -396,7 +422,7 @@ func checkTrade(item *trade) error {
 		(item.OptionType != "call" && item.OptionType != "put") ||
 		(item.Side != "long" && item.Side != "short") ||
 		!finite(item.Strike) || item.Strike <= 0 ||
-		!finite(item.Entry) || item.Entry <= 0 ||
+		(item.IBKRRealized == nil && (!finite(item.Entry) || item.Entry <= 0)) ||
 		!finite(item.Exit) || item.Exit < 0 ||
 		!finite(item.Quantity) || item.Quantity <= 0 || item.Quantity != math.Trunc(item.Quantity) ||
 		!finite(item.Multiplier) || item.Multiplier <= 0 || item.Multiplier != math.Trunc(item.Multiplier) ||
@@ -406,6 +432,12 @@ func checkTrade(item *trade) error {
 	date, err := time.Parse("2006-01-02", item.Date)
 	if err != nil || date.Format("2006-01-02") != item.Date || item.Date > time.Now().Format("2006-01-02") {
 		return errors.New("平仓日期无效或晚于今天")
+	}
+	if item.OpenDate != "" {
+		open, err := time.Parse(time.DateOnly, item.OpenDate)
+		if err != nil || open.After(date) {
+			return errors.New("开仓日期无效或晚于平仓日期")
+		}
 	}
 	expiration, err := time.Parse("2006-01-02", item.Expiration)
 	if err != nil || expiration.Format("2006-01-02") != item.Expiration || item.Expiration < item.Date {

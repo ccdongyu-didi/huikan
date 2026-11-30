@@ -40,6 +40,7 @@ type ibkrExecution struct {
 	Price              string `xml:"tradePrice,attr"`
 	Commission         string `xml:"ibCommission,attr"`
 	Taxes              string `xml:"taxes,attr"`
+	Realized           string `xml:"fifoPnlRealized,attr"`
 	Notes              string `xml:"notes,attr"`
 }
 
@@ -67,11 +68,21 @@ type ibkrClosedTrade struct {
 
 var errIBKRConflictingMatch = errors.New("平仓成交与上次导入的配对结果不同，请使用包含相同开仓历史的报表")
 
+type ibkrPendingTrade struct {
+	TradeID  string  `json:"tradeId"`
+	Asset    string  `json:"asset"`
+	Date     string  `json:"date"`
+	Quantity float64 `json:"quantity"`
+}
+
 type ibkrImportResult struct {
-	Imported      int     `json:"imported"`
-	Duplicates    int     `json:"duplicates"`
-	Skipped       int     `json:"skipped"`
-	OpenContracts float64 `json:"openContracts"`
+	Realized      int                `json:"realized"`
+	Upgraded      int                `json:"upgraded"`
+	Pending       []ibkrPendingTrade `json:"pending"`
+	Imported      int                `json:"imported"`
+	Duplicates    int                `json:"duplicates"`
+	Skipped       int                `json:"skipped"`
+	OpenContracts float64            `json:"openContracts"`
 }
 
 func (s *service) importIBKR(w http.ResponseWriter, r *http.Request) {
@@ -120,12 +131,16 @@ func (s *service) importIBKR(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "未找到可导入的美元期权成交明细，请检查 Flex Query 的字段和 Executions 设置")
 		return
 	}
-	items, open, err := matchIBKR(fills)
+	for i := range fills {
+		fills[i].source = seen[[2]string{fills[i].source.Account, fills[i].id}]
+	}
+	items, open, pending, err := matchIBKR(fills)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	result.OpenContracts = open
+	result.Pending = pending
 	if err := s.saveIBKR(r, items, &result); err != nil {
 		if errors.Is(err, errIBKRConflictingMatch) {
 			writeError(w, http.StatusConflict, err.Error())
@@ -160,6 +175,14 @@ func parseIBKR(data []byte, seen map[[2]string]ibkrExecution) ([]ibkrFill, int, 
 			}
 			key := [2]string{source.Account, fill.id}
 			if previous, ok := seen[key]; ok {
+				// Overlapping reports may differ only in whether the optional P/L field was selected.
+				if source.Realized == "" {
+					source.Realized = previous.Realized
+				}
+				if previous.Realized == "" && source.Realized != "" {
+					previous.Realized = source.Realized
+					seen[key] = previous
+				}
 				if source != previous {
 					return nil, 0, fmt.Errorf("成交 %s 在不同文件中的数据不一致", source.ID)
 				}
@@ -240,7 +263,7 @@ func parseIBKRFill(source ibkrExecution) (ibkrFill, error) {
 		id: id, at: at, item: item, feePerContract: -(commission + taxes) / item.Quantity}, nil
 }
 
-func matchIBKR(fills []ibkrFill) ([]ibkrClosedTrade, float64, error) {
+func matchIBKR(fills []ibkrFill) ([]ibkrClosedTrade, float64, []ibkrPendingTrade, error) {
 	sort.Slice(fills, func(i, j int) bool {
 		a, b := fills[i], fills[j]
 		if !a.at.Equal(b.at) {
@@ -262,6 +285,7 @@ func matchIBKR(fills []ibkrFill) ([]ibkrClosedTrade, float64, error) {
 	}
 	positions := make(map[positionKey][]lot)
 	var items []ibkrClosedTrade
+	pending := make([]ibkrPendingTrade, 0)
 	var openContracts float64
 	for _, fill := range fills {
 		key := positionKey{fill.key, fill.item.Side}
@@ -272,28 +296,47 @@ func matchIBKR(fills []ibkrFill) ([]ibkrClosedTrade, float64, error) {
 			continue
 		}
 		queue := positions[key]
+		start := len(items)
+		closeHash := sha256.Sum256([]byte(fill.source.Account + "\x00" + fill.id))
+		closeID := fmt.Sprintf("%x", closeHash)
 		for remaining > 0 {
 			if len(queue) == 0 {
-				return nil, 0, fmt.Errorf("%s %s 的平仓成交 %s 缺少对应开仓，请将覆盖开仓日期的报表一起上传", fill.item.Asset, fill.item.Date, fill.id)
+				// IBKR P/L covers the entire execution, including any locally matched shares.
+				items = items[:start]
+				pnl, err := strconv.ParseFloat(fill.source.Realized, 64)
+				if err != nil || !finite(pnl) {
+					pending = append(pending, ibkrPendingTrade{fill.id, fill.item.Asset, fill.item.Date, fill.item.Quantity})
+					break
+				}
+				item := fill.item
+				item.ID = "ibkr-realized-" + closeID
+				item.Exit, _ = strconv.ParseFloat(fill.source.Price, 64)
+				item.IBKRRealized = &pnl
+				item.Note = "IBKR 已实现盈亏 · 缺开仓明细"
+				if err := checkTrade(&item); err != nil {
+					return nil, 0, nil, fmt.Errorf("平仓成交 %s：%w", fill.id, err)
+				}
+				items = append(items, ibkrClosedTrade{item, closeID})
+				break
 			}
 			open := &queue[0]
 			if open.fill.item.Multiplier != fill.item.Multiplier || open.fill.item.Strike != fill.item.Strike ||
 				open.fill.item.Expiration != fill.item.Expiration || open.fill.item.OptionType != fill.item.OptionType {
-				return nil, 0, fmt.Errorf("平仓成交 %s 的合约信息与开仓不一致", fill.id)
+				return nil, 0, nil, fmt.Errorf("平仓成交 %s 的合约信息与开仓不一致", fill.id)
 			}
 			item := fill.item
 			hash := sha256.Sum256([]byte(strings.Join([]string{fill.source.Account, open.fill.id, fill.id}, "\x00")))
 			item.ID = fmt.Sprintf("ibkr-%x", hash)
+			item.OpenDate = open.fill.item.Date
 			item.Entry, _ = strconv.ParseFloat(open.fill.source.Price, 64)
 			item.Exit, _ = strconv.ParseFloat(fill.source.Price, 64)
 			item.Quantity = math.Min(remaining, open.remaining)
 			item.Fees = (open.fill.feePerContract + fill.feePerContract) * item.Quantity
 			item.Note = "IBKR 导入"
 			if err := checkTrade(&item); err != nil {
-				return nil, 0, fmt.Errorf("平仓成交 %s：%w", fill.id, err)
+				return nil, 0, nil, fmt.Errorf("平仓成交 %s：%w", fill.id, err)
 			}
-			closeHash := sha256.Sum256([]byte(fill.source.Account + "\x00" + fill.id))
-			items = append(items, ibkrClosedTrade{item, fmt.Sprintf("%x", closeHash)})
+			items = append(items, ibkrClosedTrade{item, closeID})
 			open.remaining -= item.Quantity
 			remaining -= item.Quantity
 			openContracts -= item.Quantity
@@ -303,7 +346,7 @@ func matchIBKR(fills []ibkrFill) ([]ibkrClosedTrade, float64, error) {
 		}
 		positions[key] = queue
 	}
-	return items, openContracts, nil
+	return items, openContracts, pending, nil
 }
 
 func (s *service) saveIBKR(r *http.Request, items []ibkrClosedTrade, result *ibkrImportResult) error {
@@ -319,12 +362,22 @@ func (s *service) saveIBKR(r *http.Request, items []ibkrClosedTrade, result *ibk
 		for end < len(items) && items[end].closeID == closeID {
 			end++
 		}
-		data, err := json.Marshal(items[start:end])
-		if err != nil {
-			return err
+		group := items[start:end]
+		fallback := group[0].IBKRRealized != nil
+		fingerprint := "realized"
+		if !fallback {
+			// Keep prior fingerprints compatible when reimporting to fill opening dates.
+			pairs := append([]ibkrClosedTrade(nil), group...)
+			for i := range pairs {
+				pairs[i].OpenDate = ""
+			}
+			data, err := json.Marshal(pairs)
+			if err != nil {
+				return err
+			}
+			fingerprint = fmt.Sprintf("%x", sha256.Sum256(data))
 		}
-		fingerprint := fmt.Sprintf("%x", sha256.Sum256(data))
-		_, err = tx.ExecContext(ctx, "INSERT INTO ibkr_closings VALUES (?, ?) ON CONFLICT(id) DO NOTHING", closeID, fingerprint)
+		_, err := tx.ExecContext(ctx, "INSERT INTO ibkr_closings VALUES (?, ?) ON CONFLICT(id) DO NOTHING", closeID, fingerprint)
 		if err != nil {
 			return err
 		}
@@ -332,22 +385,43 @@ func (s *service) saveIBKR(r *http.Request, items []ibkrClosedTrade, result *ibk
 		if err := tx.QueryRowContext(ctx, "SELECT fingerprint FROM ibkr_closings WHERE id = ?", closeID).Scan(&stored); err != nil {
 			return err
 		}
-		if stored != fingerprint {
+		start = end
+		switch {
+		case fallback && stored != "realized":
+			result.Duplicates++
+			continue
+		case !fallback && stored == "realized":
+			if _, err := tx.ExecContext(ctx, "DELETE FROM trades WHERE id = ?", "ibkr-realized-"+closeID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE ibkr_closings SET fingerprint = ? WHERE id = ?", fingerprint, closeID); err != nil {
+				return err
+			}
+			result.Upgraded++
+		case stored != fingerprint:
 			return errIBKRConflictingMatch
 		}
-		start = end
-	}
-	for _, item := range items {
-		saved, err := insertTrade(ctx, tx, item.trade)
-		if err != nil {
-			return err
+		for _, item := range group {
+			saved, err := insertTrade(ctx, tx, item.trade)
+			if err != nil {
+				return err
+			}
+			count, err := saved.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if count == 0 && item.OpenDate != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE trades SET open_date = ?
+					WHERE id = ? AND open_date = '' AND trade_date >= ?`, item.OpenDate, item.ID, item.OpenDate); err != nil {
+					return err
+				}
+			}
+			result.Imported += int(count)
+			result.Duplicates += 1 - int(count)
+			if fallback {
+				result.Realized += int(count)
+			}
 		}
-		count, err := saved.RowsAffected()
-		if err != nil {
-			return err
-		}
-		result.Imported += int(count)
-		result.Duplicates += 1 - int(count)
 	}
 	return tx.Commit()
 }

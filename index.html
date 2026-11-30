@@ -13,9 +13,9 @@
       --line: #e9ece9;
       --paper: #fff;
       --canvas: #f5f6f4;
-      --green: #238567;
+      --green: #216f56;
       --green-soft: #e8f4ef;
-      --red: #d66e64;
+      --red: #a84339;
       --red-soft: #fbefed;
       --yellow: #f2c46d;
       --shadow: 0 8px 28px rgba(34, 48, 39, .045);
@@ -96,8 +96,16 @@
     .stat-card { min-height: 111px; padding: 17px 18px; }
     .stat-head { display: flex; align-items: center; justify-content: space-between; color: #7d8780; font-size: 11px; }
     .stat-symbol { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 8px; background: #f3f5f3; color: #78827b; font-size: 13px; }
-    .stat-value { margin-top: 12px; font-family: Georgia, serif; font-size: 24px; font-weight: 600; letter-spacing: -.03em; }
-    .stat-caption { margin-top: 3px; color: #a0a7a2; font-size: 10px; }
+    .stat-value, .calendar-day, .chart-label, .trade-number, .review-feedback, .welcome-meta strong {
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    .stat-value { margin-top: 12px; font-size: clamp(23px, 2.5vw, 30px); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+    .stat-caption { margin-top: 3px; color: #68746c; font-size: 11px; }
+    .review-panel { margin-bottom: 16px; }
+    .review-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
+    .review-form label { display: grid; gap: 5px; font-size: 11px; }
+    .review-feedback { font-size: 12px; }
+    .review-report { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.75; }
     .calendar-panel { margin-bottom: 16px; }
     .calendar-panel .panel-heading { flex-wrap: wrap; }
     .calendar-toolbar { display: flex; align-items: center; gap: 8px; }
@@ -114,7 +122,7 @@
     .calendar-day.is-loss { background: var(--red-soft); }
     .calendar-day[aria-current="date"] { border-color: var(--green); }
     .calendar-day small, .calendar-day:not(.has-trades) strong { color: var(--muted); }
-    .calendar-day strong { font: 600 15px/1.25 Georgia, serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .calendar-day strong { font-size: 16px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
     .positive { color: var(--green) !important; }
     .negative { color: var(--red) !important; }
 
@@ -123,11 +131,21 @@
     .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
     .panel-title { margin: 0; font-size: 13px; font-weight: 650; }
     .panel-subtitle { margin: 5px 0 0; color: #9aa19c; font-size: 10px; }
+    .performance-panel { min-width: 0; }
+    .performance-panel .panel-heading { flex-wrap: wrap; }
+    .performance-summary { margin-top: 13px; }
+    .performance-summary .stat-value { display: block; margin-top: 3px; }
+    .chart-detail { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .chart-detail input { width: 100%; margin: 0; accent-color: var(--green); }
+    .chart-detail output { display: block; margin-top: 4px; font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.5; }
+    .chart-zero { stroke: #a8b4ac; stroke-width: 1; }
+    .chart-dot.is-selected { fill: var(--green); stroke: var(--paper); }
+    .chart-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
     .period-select { padding: 6px 9px; border: 1px solid #e9ece9; border-radius: 7px; background: white; color: #78817b; font-size: 10px; }
     .chart-wrap { height: 180px; margin-top: 12px; }
     .chart-wrap svg { display: block; width: 100%; height: 100%; overflow: visible; }
     .chart-gridline { stroke: #edf0ed; stroke-dasharray: 3 5; stroke-width: 1; }
-    .chart-label { fill: #a1a8a3; font-family: inherit; font-size: 9px; }
+    .chart-label { fill: #59665e; font-family: inherit; font-size: 12px; }
     .chart-area { fill: url(#areaFill); }
     .chart-line { fill: none; stroke: #34886c; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.3; }
     .chart-dot { fill: white; stroke: #34886c; stroke-width: 2; }
@@ -150,20 +168,30 @@
     .table-scroll { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
     thead { background: #fafbfa; }
-    th { padding: 11px 16px; color: #9aa19c; font-size: 9px; font-weight: 500; letter-spacing: .05em; }
+    th { padding: 11px 16px; color: #647168; font-size: 11px; font-weight: 600; letter-spacing: .05em; }
     td { padding: 13px 16px; border-top: 1px solid #f0f2f0; color: #657069; font-size: 11px; }
+    .trade-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+    .trade-sort:hover, th[aria-sort] .trade-sort { color: var(--green); }
+    .trade-sort::after { content: "↕" / ""; margin-left: 4px; }
+    th[aria-sort="ascending"] .trade-sort::after { content: "↑" / ""; }
+    th[aria-sort="descending"] .trade-sort::after { content: "↓" / ""; }
     tbody tr:hover { background: #fcfdfc; }
     .asset-name { color: #303a33; font-size: 12px; font-weight: 650; }
     .asset-market { display: block; margin-top: 4px; color: #a2aaa4; font-size: 9px; font-weight: 400; }
     .side-pill { display: inline-block; padding: 4px 7px; border-radius: 5px; font-size: 9px; }
     .side-pill.long { background: #e8f4ef; color: #34886c; }
     .side-pill.short { background: #fbefed; color: #ca7168; }
-    .result-cell { font-family: Georgia, serif; font-size: 12px; font-weight: 600; }
+    .trade-number { text-align: right; white-space: nowrap; }
+    td.trade-number { color: var(--ink); font-size: 13px; }
+    .trade-number.result-cell { font-size: 14px; font-weight: 700; }
     .note-cell { max-width: 195px; overflow: hidden; text-overflow: ellipsis; color: #929b94; }
     .row-action { padding: 4px 7px; border: 0; border-radius: 5px; background: transparent; color: #9ba39d; font-size: 10px; }
     .row-action:hover { background: var(--red-soft); color: var(--red); }
     .empty-state { padding: 38px 16px; color: #9aa19c; text-align: center; font-size: 11px; }
-    .table-footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 21px; border-top: 1px solid #f0f2f0; color: #a0a7a2; font-size: 10px; }
+    .table-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 21px; border-top: 1px solid var(--line); color: #647168; font-size: 11px; }
+    .trade-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .trade-pagination button:disabled { opacity: .45; cursor: default; }
+    #trade-page-status, #visible-count { font-variant-numeric: tabular-nums; }
     .mobile-nav { display: none; }
 
     .modal-backdrop { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(25,34,29,.38); backdrop-filter: blur(3px); }
@@ -212,7 +240,7 @@
       .calendar-panel { padding: 16px 12px; }
       .calendar-grid { gap: 3px; }
       .calendar-day { padding: 5px 2px; }
-      .calendar-day strong { font-size: 11px; }
+      .calendar-day strong { font-size: 12px; }
       .discipline-card { min-height: 180px; }
       .discipline-text { margin-top: 14px; }
       .trade-filters { flex-wrap: wrap; }
@@ -245,8 +273,9 @@
       </div>
       <div class="nav-label">工作台</div>
       <nav class="nav-list" aria-label="主导航">
-        <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span>复盘总览</button>
+        <button class="nav-item active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>复盘总览</button>
         <button class="nav-item" data-view="trades"><span class="nav-icon">↗</span>交易记录</button>
+        <button class="nav-item" data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>盈亏日历</button>
         <button class="nav-item" data-view="insights"><span class="nav-icon">⌁</span>交易洞察</button>
       </nav>
       <div class="sidebar-bottom">
@@ -270,58 +299,132 @@
         </div>
       </header>
 
-      <section class="welcome">
-        <div class="welcome-copy">
-          <div class="welcome-label">TRADE WITH INTENTION</div>
-          <h2>每一笔交易，都是更了解自己的机会。</h2>
-          <p>记录合约、权利金与执行过程，让每次决策都有迹可循。</p>
-        </div>
-        <div class="welcome-meta"><span>本月复盘进度</span><strong id="month-progress">0 笔交易</strong></div>
-      </section>
-
-      <section class="stats-grid" id="stats-section" aria-label="交易统计">
-        <article class="stat-card">
-          <div class="stat-head"><span>累计净盈亏</span><span class="stat-symbol">↗</span></div>
-          <div class="stat-value" id="total-pnl">$0.00</div>
-          <div class="stat-caption" id="total-caption">美元计价 · 扣除手续费后的已平仓结果</div>
-        </article>
-        <article class="stat-card">
-          <div class="stat-head"><span>胜率</span><span class="stat-symbol">◎</span></div>
-          <div class="stat-value" id="win-rate">0%</div>
-          <div class="stat-caption" id="win-caption">盈利交易 / 已完成交易</div>
-        </article>
-        <article class="stat-card">
-          <div class="stat-head"><span>盈亏比</span><span class="stat-symbol">⇄</span></div>
-          <div class="stat-value" id="profit-factor">—</div>
-          <div class="stat-caption">平均盈利 ÷ 平均亏损</div>
-        </article>
-        <article class="stat-card">
-          <div class="stat-head"><span>已完成交易</span><span class="stat-symbol">⌁</span></div>
-          <div class="stat-value" id="trade-count">0</div>
-          <div class="stat-caption" id="streak-caption">开始记录你的交易</div>
-        </article>
-      </section>
-
-      <section class="content-grid">
-        <article class="panel">
-          <div class="panel-heading">
-            <div><h2 class="panel-title">账户表现</h2><p class="panel-subtitle" id="chart-subtitle">已平仓交易的累计净盈亏</p></div>
-            <select class="period-select" id="chart-period" aria-label="图表时间范围">
-              <option value="all">全部时间</option><option value="30">近 30 天</option><option value="7">近 7 天</option>
-            </select>
+      <div id="journal-view">
+        <section class="welcome">
+          <div class="welcome-copy">
+            <div class="welcome-label">TRADE WITH INTENTION</div>
+            <h2>每一笔交易，都是更了解自己的机会。</h2>
+            <p>记录合约、权利金与执行过程，让每次决策都有迹可循。</p>
           </div>
-          <div class="chart-wrap" id="chart-wrap"></div>
-        </article>
-        <article class="panel discipline-card">
-          <div class="discipline-top">
-            <div class="discipline-kicker">复盘提醒 · DAILY NOTE</div>
-            <p class="discipline-text">复盘不是寻找<em>完美的交易</em>，而是理解每一个决定背后的自己。</p>
-          </div>
-          <div class="discipline-footer"><span>持续记录，积累交易优势</span><span class="discipline-streak" id="journal-days">✳ 记录从今天开始</span></div>
-        </article>
-      </section>
+          <div class="welcome-meta"><span>本月复盘进度</span><strong id="month-progress">0 笔交易</strong></div>
+        </section>
 
-      <section class="panel calendar-panel" aria-labelledby="calendar-title">
+        <section class="stats-grid" id="stats-section" aria-label="交易统计">
+          <article class="stat-card">
+            <div class="stat-head"><span>累计净盈亏</span><span class="stat-symbol">↗</span></div>
+            <div class="stat-value" id="total-pnl">$0.00</div>
+            <div class="stat-caption" id="total-caption">美元计价 · 扣除手续费后的已平仓结果</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>胜率</span><span class="stat-symbol">◎</span></div>
+            <div class="stat-value" id="win-rate">0%</div>
+            <div class="stat-caption" id="win-caption">盈利交易 / 已完成交易</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>盈亏比</span><span class="stat-symbol">⇄</span></div>
+            <div class="stat-value" id="profit-factor">—</div>
+            <div class="stat-caption">平均盈利 ÷ 平均亏损</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>已完成交易</span><span class="stat-symbol">⌁</span></div>
+            <div class="stat-value" id="trade-count">0</div>
+            <div class="stat-caption" id="streak-caption">开始记录你的交易</div>
+          </article>
+        </section>
+
+        <section class="content-grid">
+          <article class="panel performance-panel">
+            <div class="panel-heading">
+              <div><h2 class="panel-title">账户表现</h2><p class="panel-subtitle" id="chart-subtitle">已平仓交易的累计净盈亏</p></div>
+              <div class="chart-controls">
+                <select class="period-select" id="chart-group" aria-label="盈亏统计粒度">
+                  <option value="day">按日</option><option value="week">按周</option><option value="month">按月</option>
+                </select>
+                <select class="period-select" id="chart-period" aria-label="图表时间范围">
+                  <option value="all">全部时间</option><option value="30">近 30 天</option><option value="7">近 7 天</option>
+                </select>
+              </div>
+            </div>
+            <div class="performance-summary" id="chart-summary" hidden>
+              <span class="stat-head">区间净盈亏（USD）</span>
+              <strong class="stat-value" id="chart-total"></strong>
+            </div>
+            <div class="chart-wrap" id="chart-wrap"></div>
+            <div class="chart-detail" id="chart-detail" hidden>
+              <input id="chart-point" type="range" min="0" max="0" aria-label="选择统计周期">
+              <output id="chart-point-detail" for="chart-point"></output>
+            </div>
+          </article>
+          <article class="panel discipline-card">
+            <div class="discipline-top">
+              <div class="discipline-kicker">复盘提醒 · DAILY NOTE</div>
+              <p class="discipline-text">复盘不是寻找<em>完美的交易</em>，而是理解每一个决定背后的自己。</p>
+            </div>
+            <div class="discipline-footer"><span>持续记录，积累交易优势</span><span class="discipline-streak" id="journal-days">✳ 记录从今天开始</span></div>
+          </article>
+        </section>
+
+        <section class="panel review-panel" aria-labelledby="review-title">
+          <h2 class="panel-title" id="review-title">DeepSeek 交易复盘</h2>
+          <p class="panel-subtitle">按平仓日选择范围。生成报告时会将所选期权成交字段发送给 DeepSeek。</p>
+          <form class="review-form" id="review-form">
+            <label>开始日期<input class="period-select" id="review-from" type="date" required></label>
+            <label>结束日期<input class="period-select" id="review-to" type="date" required></label>
+            <button class="button-primary" type="submit">生成复盘</button>
+          </form>
+          <p class="review-feedback" id="review-feedback" role="status"></p>
+          <div class="review-report" id="review-report" hidden></div>
+        </section>
+
+        <section class="panel trades-panel" id="trades-section">
+          <div class="trades-header">
+            <div><h2 class="panel-title">交易记录</h2><p class="panel-subtitle">逐笔回看，找到值得保留的好习惯</p></div>
+            <div class="trade-filters">
+              <input id="trade-search" class="search-input" type="search" placeholder="搜索标的或复盘笔记…" aria-label="搜索交易">
+              <select id="side-filter" class="filter-select" aria-label="按持仓方向筛选"><option value="all">全部持仓</option><option value="long">买入期权</option><option value="short">卖出期权</option></select>
+              <select id="result-filter" class="filter-select" aria-label="按盈亏筛选"><option value="all">全部结果</option><option value="win">盈利</option><option value="loss">亏损</option><option value="flat">持平</option></select>
+              <button class="button-secondary" id="import-ibkr" type="button" title="批量上传 IBKR Activity Flex Query XML">导入 IBKR</button>
+              <input id="ibkr-files" type="file" accept=".xml,application/xml,text/xml" multiple hidden>
+              <button class="button-secondary" id="export-csv">导出 CSV</button>
+            </div>
+          </div>
+          <div class="review-feedback" id="ibkr-feedback" style="padding: 0 21px" role="status" hidden></div>
+          <div class="table-scroll">
+            <table>
+              <thead id="trade-head"><tr>
+                <th><button type="button" class="trade-sort" data-sort="asset">期权合约</button></th>
+                <th><button type="button" class="trade-sort" data-sort="side">持仓</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="openDate">开仓日期</button></th>
+                <th class="trade-number" aria-sort="descending"><button type="button" class="trade-sort" data-sort="date">平仓日期</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="holdingDays" title="平仓日期减去开仓日期，按自然日计算">持有时间</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="entry" title="按开仓权利金排序">权利金 / 单位</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="quantity">张数</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="pnl">净盈亏 USD</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="ratio" title="净盈亏 ÷ 开仓权利金总额">盈亏比例</button></th>
+                <th><button type="button" class="trade-sort" data-sort="note">复盘笔记</button></th>
+                <th scope="col" aria-label="操作"></th>
+              </tr></thead>
+              <tbody id="trade-rows"></tbody>
+            </table>
+            <div class="empty-state" id="empty-state" hidden>还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。</div>
+          </div>
+          <div class="table-footer">
+            <span id="visible-count" role="status">显示 0 笔</span>
+            <nav class="trade-pagination" aria-label="交易记录分页">
+              <select id="trade-page-size" class="filter-select" aria-label="每页显示笔数">
+                <option value="10">每页 10 笔</option>
+                <option value="20" selected>每页 20 笔</option>
+                <option value="50">每页 50 笔</option>
+              </select>
+              <button class="button-secondary" id="trade-prev-page" type="button" disabled>上一页</button>
+              <span id="trade-page-status" aria-live="polite"></span>
+              <button class="button-secondary" id="trade-next-page" type="button" disabled>下一页</button>
+            </nav>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel calendar-panel" id="calendar-view" hidden aria-labelledby="calendar-title">
         <div class="panel-heading">
           <div>
             <h2 class="panel-title" id="calendar-title">盈亏日历</h2>
@@ -336,34 +439,13 @@
         </div>
         <div class="calendar-grid" id="calendar-grid"></div>
       </section>
-
-      <section class="panel trades-panel" id="trades-section">
-        <div class="trades-header">
-          <div><h2 class="panel-title">最近交易</h2><p class="panel-subtitle">逐笔回看，找到值得保留的好习惯</p></div>
-          <div class="trade-filters">
-            <input id="trade-search" class="search-input" type="search" placeholder="搜索标的或复盘笔记…" aria-label="搜索交易">
-            <select id="side-filter" class="filter-select" aria-label="按持仓方向筛选"><option value="all">全部持仓</option><option value="long">买入期权</option><option value="short">卖出期权</option></select>
-            <select id="result-filter" class="filter-select" aria-label="按盈亏筛选"><option value="all">全部结果</option><option value="win">盈利</option><option value="loss">亏损</option><option value="flat">持平</option></select>
-            <button class="button-secondary" id="import-ibkr" type="button" title="批量上传 IBKR Activity Flex Query XML">导入 IBKR</button>
-            <input id="ibkr-files" type="file" accept=".xml,application/xml,text/xml" multiple hidden>
-            <button class="button-secondary" id="export-csv">导出 CSV</button>
-          </div>
-        </div>
-        <div class="table-scroll">
-          <table>
-            <thead><tr><th>期权合约</th><th>持仓</th><th>平仓日期</th><th>权利金 / 单位</th><th>张数 × 乘数</th><th>净盈亏 USD</th><th>复盘笔记</th><th></th></tr></thead>
-            <tbody id="trade-rows"></tbody>
-          </table>
-          <div class="empty-state" id="empty-state" hidden>还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。</div>
-        </div>
-        <div class="table-footer"><span id="visible-count">显示 0 笔</span><span>记录持久化保存在 SQLite 数据库中</span></div>
-      </section>
     </main>
   </div>
 
   <nav class="mobile-nav" aria-label="移动导航">
-    <button class="active" data-view="overview"><span class="nav-icon">◫</span>总览</button>
+    <button class="active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>总览</button>
     <button data-view="trades"><span class="nav-icon">↗</span>记录</button>
+    <button data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>日历</button>
     <button data-view="insights"><span class="nav-icon">⌁</span>洞察</button>
   </nav>
 
@@ -381,6 +463,7 @@
           <div class="field"><label for="side">持仓方向 *</label><select id="side" name="side"><option value="long">买入期权 (Long)</option><option value="short">卖出期权 (Short)</option></select></div>
           <div class="field"><label for="strike">行权价 (USD) *</label><input id="strike" name="strike" type="number" step="any" min="0.01" placeholder="例如：200" required></div>
           <div class="field"><label for="expiration">到期日 *</label><input id="expiration" name="expiration" type="date" required></div>
+          <div class="field"><label for="trade-open-date">开仓日期</label><input id="trade-open-date" name="openDate" type="date"></div>
           <div class="field"><label for="trade-date">平仓日期 *</label><input id="trade-date" name="date" type="date" required></div>
           <div class="field"><label for="entry">入场权利金 / 单位 (USD) *</label><input id="entry" name="entry" type="number" step="any" min="0.01" placeholder="例如：2.50" required></div>
           <div class="field"><label for="exit">出场权利金 / 单位 (USD) *</label><input id="exit" name="exit" type="number" step="any" min="0" placeholder="例如：3.20" required></div>
@@ -404,6 +487,7 @@
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
       })[char]);
       const money = (value) => `${value < 0 ? "−" : ""}$${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const pnlPercent = new Intl.NumberFormat("zh-CN", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" });
       const formatUSD = (value) => `$${Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       const hasOptionDetails = (trade) => ["call", "put"].includes(trade.optionType) &&
         Number.isFinite(trade.strike) && trade.strike > 0 &&
@@ -411,6 +495,7 @@
         Number.isFinite(trade.multiplier) && trade.multiplier > 0;
       const calcPnl = (trade) => {
         if (!hasOptionDetails(trade)) return null;
+        if (Number.isFinite(trade.ibkrRealized)) return trade.ibkrRealized;
         const premiumChange = trade.side === "long" ? trade.exit - trade.entry : trade.entry - trade.exit;
         return premiumChange * trade.quantity * trade.multiplier - trade.fees;
       };
@@ -420,6 +505,8 @@
       };
       let calendarMonth = new Date();
       let trades = [];
+      let tradePage = 1;
+      let tradeSort = { field: "date", descending: true };
       let editingTradeId = null;
       let serverError = "";
       let toastTimer;
@@ -535,22 +622,49 @@
         renderChart(optionTrades);
       }
 
-      function renderChart(sorted) {
+      function groupChartTrades(records, granularity, period, today) {
+        const firstDay = new Date(`${today}T00:00:00Z`);
+        if (period !== "all") firstDay.setUTCDate(firstDay.getUTCDate() - Number(period) + 1);
+        const cutoff = period === "all" ? "" : firstDay.toISOString().slice(0, 10);
+        const groups = new Map();
+        for (const trade of records) {
+          if (trade.date < cutoff || trade.date > today) continue;
+          const pnl = calcPnl(trade);
+          if (pnl === null) continue;
+          let key = trade.date;
+          if (granularity === "month") key = trade.date.slice(0, 7);
+          if (granularity === "week") {
+            const monday = new Date(`${trade.date}T00:00:00Z`);
+            monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+            key = monday.toISOString().slice(0, 10);
+          }
+          const group = groups.get(key) || { key, pnl: 0, count: 0 };
+          group.pnl += pnl;
+          group.count++;
+          groups.set(key, group);
+        }
+        return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
+      }
+
+      function renderChart(records = trades) {
         const period = $("#chart-period").value;
-        const now = new Date();
-        const filtered = sorted.filter((trade) => {
-          if (period === "all") return true;
-          const age = (now - new Date(`${trade.date}T00:00:00`)) / 86400000;
-          return age >= 0 && age <= Number(period);
-        });
-        const chartTrades = filtered.slice(-30);
-        const width = 620, height = 180, left = 43, right = 12, top = 14, bottom = 27;
+        const granularity = $("#chart-group").value;
+        const groups = groupChartTrades(records, granularity, period, localDateString());
+        const width = 620, height = 180, left = 61, right = 12, top = 14, bottom = 27;
         const plotWidth = width - left - right, plotHeight = height - top - bottom;
         let cumulative = 0;
-        const values = chartTrades.map((trade) => (cumulative += calcPnl(trade)));
-        $("#chart-subtitle").textContent = chartTrades.length
-          ? `${chartTrades.length} 笔交易 · 累计净盈亏 ${money(cumulative)}`
-          : "已平仓交易的累计净盈亏";
+        const values = groups.map((group) => (cumulative += group.pnl));
+        const tradeCount = groups.reduce((count, group) => count + group.count, 0);
+        const groupLabel = { day: "日", week: "周", month: "月" }[granularity];
+        $("#chart-subtitle").textContent = tradeCount
+          ? tradeCount + " 笔平仓 · " + groups.length + " 个交易" + groupLabel + " · 累计净盈亏曲线"
+          : "所选范围内暂无已平仓交易";
+        $("#chart-summary").hidden = groups.length === 0;
+        $("#chart-detail").hidden = groups.length === 0;
+        const total = $("#chart-total");
+        const roundedTotal = Math.abs(cumulative) < 0.005 ? 0 : cumulative;
+        total.textContent = (roundedTotal > 0 ? "+" : "") + money(roundedTotal);
+        total.className = "stat-value " + (roundedTotal > 0 ? "positive" : roundedTotal < 0 ? "negative" : "");
         if (!values.length) {
           $("#chart-wrap").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="暂无交易数据">
             <line x1="${left}" y1="${top + plotHeight / 2}" x2="${width - right}" y2="${top + plotHeight / 2}" class="chart-gridline"/>
@@ -558,12 +672,13 @@
             <text x="${left}" y="${height - 5}" class="chart-label">—</text></svg>`;
           return;
         }
-        const minValue = Math.min(0, ...values), maxValue = Math.max(0, ...values);
+        const minValue = values.reduce((min, value) => Math.min(min, value), 0);
+        const maxValue = values.reduce((max, value) => Math.max(max, value), 0);
         const range = maxValue - minValue || Math.max(Math.abs(maxValue) * .2, 1);
         const pad = range * .15;
         const low = minValue - pad, high = maxValue + pad;
         const y = (value) => top + (high - value) / (high - low) * plotHeight;
-        const x = (index) => left + (chartTrades.length === 1 ? plotWidth / 2 : index / (chartTrades.length - 1) * plotWidth);
+        const x = (index) => left + (groups.length === 1 ? plotWidth / 2 : index / (groups.length - 1) * plotWidth);
         const points = values.map((value, index) => `${x(index)},${y(value)}`);
         const line = points.join(" ");
         const area = `${x(0)},${y(0)} ${line} ${x(values.length - 1)},${y(0)}`;
@@ -573,40 +688,120 @@
           return `<line x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}" class="chart-gridline"/>
             <text x="${left - 7}" y="${y(value) + 3}" text-anchor="end" class="chart-label">${label}</text>`;
         }).join("");
-        const dates = chartTrades.length > 1
-          ? `<text x="${left}" y="${height - 5}" class="chart-label">${escapeHTML(formatDate(chartTrades[0].date))}</text>
-             <text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(formatDate(chartTrades[chartTrades.length - 1].date))}</text>`
-          : `<text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(formatDate(chartTrades[0].date))}</text>`;
+        const dates = groups.length > 1
+          ? `<text x="${left}" y="${height - 5}" class="chart-label">${escapeHTML(groups[0].key)}</text>
+             <text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(groups[groups.length - 1].key)}</text>`
+          : `<text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(groups[0].key)}</text>`;
         $("#chart-wrap").innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="累计净盈亏曲线">
           <defs><linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#34886c" stop-opacity=".16"/><stop offset="100%" stop-color="#34886c" stop-opacity=".01"/></linearGradient></defs>
-          ${grid}<polygon points="${area}" class="chart-area"/><polyline points="${line}" class="chart-line"/>
-          ${points.map((point) => `<circle cx="${point.split(",")[0]}" cy="${point.split(",")[1]}" r="3.3" class="chart-dot"/>`).join("")}${dates}</svg>`;
+          ${grid}<line x1="${left}" y1="${y(0)}" x2="${width - right}" y2="${y(0)}" class="chart-zero"/><polygon points="${area}" class="chart-area"/><polyline points="${line}" class="chart-line"/>
+          ${groups.map((group, index) => {
+            const label = `${group.key}${granularity === "week" ? " 当周（周一开始）" : ""} · ${group.count} 笔 · 净盈亏 ${money(group.pnl)} · 累计 ${money(values[index])}`;
+            return `<circle cx="${x(index)}" cy="${y(values[index])}" r="3.3" data-chart-index="${index}" class="chart-dot"><title>${escapeHTML(label)}</title></circle>`;
+          }).join("")}${dates}</svg>`;
+        const input = $("#chart-point");
+        const detail = $("#chart-point-detail");
+        const svg = $("#chart-wrap svg");
+        const dots = svg.querySelectorAll("[data-chart-index]");
+        let selected;
+        const selectPoint = (index) => {
+          const group = groups[index];
+          const date = group.key + (granularity === "week" ? " 当周（周一开始）" : "");
+          const label = date + " · " + group.count + " 笔 · 净盈亏 " + money(group.pnl) + " · 累计 " + money(values[index]);
+          input.value = String(index);
+          input.setAttribute("aria-valuetext", label);
+          detail.textContent = label;
+          if (selected) {
+            selected.classList.remove("is-selected");
+            selected.setAttribute("r", "3.3");
+          }
+          selected = dots[index];
+          selected.classList.add("is-selected");
+          selected.setAttribute("r", "5");
+        };
+        input.max = String(groups.length - 1);
+        input.hidden = groups.length === 1;
+        input.oninput = () => selectPoint(Number(input.value));
+        svg.addEventListener("click", (event) => {
+          const point = event.target.closest("[data-chart-index]");
+          if (point) selectPoint(Number(point.dataset.chartIndex));
+        });
+        selectPoint(groups.length - 1);
+      }
+
+      function tradePnLRatio(trade, pnl = calcPnl(trade)) {
+        const premium = trade.entry * trade.quantity * trade.multiplier;
+        if (pnl === null || !Number.isFinite(premium) || premium <= 0) return null;
+        const ratio = pnl / premium;
+        return Number.isFinite(ratio) ? ratio : null;
+      }
+
+      function holdingDays(trade) {
+        if (!trade.openDate || !trade.date) return null;
+        const days = (Date.parse(trade.date) - Date.parse(trade.openDate)) / 86400000;
+        return Number.isInteger(days) && days >= 0 ? days : null;
+      }
+
+      const tradeSortValues = {
+        asset: (trade) => trade.asset,
+        side: (trade) => trade.side,
+        openDate: (trade) => trade.openDate || null,
+        date: (trade) => trade.date,
+        holdingDays,
+        entry: (trade) => trade.entry ?? null,
+        quantity: (trade) => trade.quantity,
+        pnl: calcPnl,
+        ratio: tradePnLRatio,
+        note: (trade) => trade.note || null
+      };
+
+      function sortTrades(records, { field, descending }) {
+        const valueFor = tradeSortValues[field];
+        return records.map((trade) => ({ trade, value: valueFor(trade) })).sort((a, b) => {
+          if (a.value === null && b.value !== null) return 1;
+          if (b.value === null && a.value !== null) return -1;
+          const comparison = typeof a.value === "number" ? a.value - b.value
+            : (a.value ?? "").localeCompare(b.value ?? "", "zh-CN");
+          return comparison * (descending ? -1 : 1) || b.trade.date.localeCompare(a.trade.date);
+        }).map(({ trade }) => trade);
       }
 
       function filteredTrades() {
         const query = $("#trade-search").value.trim().toLocaleLowerCase();
         const side = $("#side-filter").value;
         const result = $("#result-filter").value;
-        return [...trades]
+        const filtered = trades
           .filter((trade) => side === "all" || trade.side === side)
           .filter((trade) => {
             const pnl = calcPnl(trade);
             return result === "all" || (pnl !== null && result === "win" && pnl > 0) ||
               (pnl !== null && result === "loss" && pnl < 0) || (pnl !== null && result === "flat" && pnl === 0);
           })
-          .filter((trade) => !query || `${trade.asset} ${trade.market} ${trade.optionType} ${trade.strike} ${trade.expiration} ${trade.note}`.toLocaleLowerCase().includes(query))
-          .sort((a, b) => b.date.localeCompare(a.date));
+          .filter((trade) => !query || `${trade.asset} ${trade.market} ${trade.optionType} ${trade.strike} ${trade.expiration} ${trade.note}`.toLocaleLowerCase().includes(query));
+        return sortTrades(filtered, tradeSort);
       }
 
       function renderTrades() {
         const filtered = filteredTrades();
-        $("#visible-count").textContent = `显示 ${filtered.length} / ${trades.length} 笔`;
+        const pageSize = Number($("#trade-page-size").value);
+        const pageCount = Math.ceil(filtered.length / pageSize);
+        tradePage = Math.max(1, Math.min(tradePage, pageCount));
+        const start = (tradePage - 1) * pageSize;
+        const page = filtered.slice(start, start + pageSize);
+        $("#visible-count").textContent = page.length
+          ? `显示第 ${start + 1}–${start + page.length} 笔，共 ${filtered.length} 笔`
+          : "显示 0 笔";
+        $("#trade-page-status").textContent = pageCount ? `第 ${tradePage} / ${pageCount} 页` : "0 页";
+        $("#trade-prev-page").disabled = tradePage === 1;
+        $("#trade-next-page").disabled = tradePage >= pageCount;
         $("#empty-state").hidden = filtered.length !== 0;
         $("#empty-state").innerHTML = serverError
           ? escapeHTML(serverError)
           : "还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。";
-        $("#trade-rows").innerHTML = filtered.map((trade) => {
+        $("#trade-rows").innerHTML = page.map((trade) => {
           const pnl = calcPnl(trade);
+          const ratio = tradePnLRatio(trade, pnl);
+          const days = holdingDays(trade);
           const optionLabel = hasOptionDetails(trade)
             ? trade.optionType === "call" ? "看涨 Call" : "看跌 Put"
             : "";
@@ -616,12 +811,15 @@
           return `<tr>
             <td><span class="asset-name">${escapeHTML(trade.asset)}</span><span class="asset-market">${optionLabel ? `${optionLabel} · 行权 ${escapeHTML(formatUSD(trade.strike))} · 到期 ${escapeHTML(trade.expiration)}` : "旧版记录 · 缺少期权信息，币种未知"}</span></td>
             <td><span class="side-pill ${trade.side}">${directionLabel}</span></td>
-            <td>${escapeHTML(formatDate(trade.date))}</td>
-            <td>${optionLabel ? `${formatUSD(trade.entry)} → ${formatUSD(trade.exit)}` : `${Number(trade.entry).toLocaleString()} → ${Number(trade.exit).toLocaleString()}`}</td>
-            <td>${optionLabel ? `${Number(trade.quantity).toLocaleString("en-US")} × ${Number(trade.multiplier).toLocaleString("en-US")}` : Number(trade.quantity).toLocaleString()}</td>
-            <td class="result-cell ${pnl > 0 ? "positive" : pnl < 0 ? "negative" : ""}">${pnl === null ? "—" : `${pnl > 0 ? "+" : ""}${money(pnl)}`}</td>
+            <td class="trade-number">${escapeHTML(trade.openDate || "—")}</td>
+            <td class="trade-number">${escapeHTML(trade.date)}</td>
+            <td class="trade-number">${days === null ? "—" : days.toLocaleString("zh-CN") + " 天"}</td>
+            <td class="trade-number">${Number.isFinite(trade.ibkrRealized) ? `— → ${formatUSD(trade.exit)}` : optionLabel ? `${formatUSD(trade.entry)} → ${formatUSD(trade.exit)}` : `${Number(trade.entry).toLocaleString()} → ${Number(trade.exit).toLocaleString()}`}</td>
+            <td class="trade-number">${Number(trade.quantity).toLocaleString("en-US")}</td>
+            <td class="trade-number result-cell ${pnl > 0 ? "positive" : pnl < 0 ? "negative" : ""}">${pnl === null ? "—" : `${pnl > 0 ? "+" : ""}${money(pnl)}`}</td>
+            <td class="trade-number ${ratio > 0 ? "positive" : ratio < 0 ? "negative" : ""}">${ratio === null ? "—" : pnlPercent.format(ratio)}</td>
             <td class="note-cell" title="${escapeHTML(trade.note || "")}">${escapeHTML(trade.note || "—")}</td>
-            <td><button class="row-action" type="button" data-edit="${escapeHTML(trade.id)}" aria-label="编辑 ${escapeHTML(trade.asset)} 交易">${optionLabel ? "编辑" : "补全"}</button><button class="row-action" type="button" data-delete="${escapeHTML(trade.id)}" aria-label="删除 ${escapeHTML(trade.asset)} 交易">删除</button></td>
+            <td>${Number.isFinite(trade.ibkrRealized) ? "" : `<button class="row-action" type="button" data-edit="${escapeHTML(trade.id)}" aria-label="编辑 ${escapeHTML(trade.asset)} 交易">${optionLabel ? "编辑" : "补全"}</button>`}<button class="row-action" type="button" data-delete="${escapeHTML(trade.id)}" aria-label="删除 ${escapeHTML(trade.asset)} 交易">删除</button></td>
           </tr>`;
         }).join("");
       }
@@ -663,7 +861,8 @@
           dateLabel.textContent = String(day);
           const total = document.createElement("strong");
           const summary = daily.get(date);
-          total.textContent = summary ? money(Math.abs(summary.pnl) < 0.005 ? 0 : summary.pnl) : "—";
+          const roundedPnL = Math.abs(summary?.pnl ?? 0) < 0.005 ? 0 : summary.pnl;
+          total.textContent = summary ? `${roundedPnL > 0 ? "+" : ""}${money(roundedPnL)}` : "—";
           if (summary?.pnl >= 0.005) {
             cell.classList.add("is-profit");
             total.className = "positive";
@@ -701,6 +900,7 @@
         $("#market").value = "美股期权";
         $("#option-type").value = ["call", "put"].includes(trade?.optionType) ? trade.optionType : "";
         $("#side").value = trade?.side || "long";
+        $("#trade-open-date").value = trade?.openDate || "";
         $("#trade-date").value = trade?.date || localDateString();
         $("#strike").value = trade?.strike > 0 ? trade.strike : "";
         $("#expiration").value = trade?.expiration || "";
@@ -730,13 +930,13 @@
       }
 
       function exportCSV() {
-        const headers = ["标的", "记录类型", "期权类型", "行权价 USD", "到期日", "持仓方向", "平仓日期", "入场权利金", "出场权利金", "合约张数", "合约乘数", "手续费", "净盈亏 USD", "复盘笔记"];
+        const headers = ["标的", "记录类型", "期权类型", "行权价 USD", "到期日", "持仓方向", "开仓日期", "平仓日期", "持有天数", "入场权利金", "出场权利金", "合约张数", "合约乘数", "手续费", "净盈亏 USD", "复盘笔记"];
         const rows = [...trades].sort((a, b) => b.date.localeCompare(a.date)).map((trade) => [
           trade.asset, hasOptionDetails(trade) ? "单腿美股期权" : "旧版记录（币种未知）",
           trade.optionType === "put" ? "看跌 Put" : trade.optionType === "call" ? "看涨 Call" : "",
           trade.strike || "", trade.expiration || "",
           trade.side === "long" ? "买入期权" : "卖出期权",
-          trade.date, trade.entry, trade.exit, trade.quantity, trade.multiplier || "",
+          trade.openDate || "", trade.date, holdingDays(trade) ?? "", trade.entry, trade.exit, trade.quantity, trade.multiplier || "",
           trade.fees, calcPnl(trade) ?? "", trade.note || ""
         ]);
         const csv = "\uFEFF" + [headers, ...rows].map((row) => row.map(escapeCSV).join(",")).join("\r\n");
@@ -770,6 +970,7 @@
           optionType: String(formData.get("optionType")),
           side: String(formData.get("side")),
           date: String(formData.get("date")),
+          openDate: String(formData.get("openDate")),
           strike: Number(formData.get("strike")),
           expiration: String(formData.get("expiration")),
           entry: Number(formData.get("entry")),
@@ -781,13 +982,13 @@
         };
         const error = $("#form-error");
         const today = localDateString();
-        if (!trade.asset || !trade.date || trade.date > today || !["long", "short"].includes(trade.side) ||
+        if (!trade.asset || !trade.date || trade.date > today || (trade.openDate && trade.openDate > trade.date) || !["long", "short"].includes(trade.side) ||
             !["call", "put"].includes(trade.optionType) || !trade.expiration || trade.expiration < trade.date ||
             !Number.isFinite(trade.strike) || trade.strike <= 0 ||
             !Number.isFinite(trade.entry) || trade.entry <= 0 || !Number.isFinite(trade.exit) || trade.exit < 0 ||
             !Number.isInteger(trade.quantity) || trade.quantity <= 0 ||
             !Number.isInteger(trade.multiplier) || trade.multiplier <= 0 || !Number.isFinite(trade.fees) || trade.fees < 0) {
-          error.textContent = "请检查期权信息：行权价、张数和乘数需有效，到期日不能早于平仓日，手续费不能为负。";
+          error.textContent = "请检查期权信息：开仓日不能晚于平仓日，到期日不能早于平仓日，价格、张数、乘数和手续费需有效。";
           error.style.display = "block";
           return;
         }
@@ -841,10 +1042,35 @@
           button.disabled = false;
         }
       });
-      ["trade-search", "side-filter", "result-filter"].forEach((selector) => {
-        $(`#${selector}`).addEventListener(selector === "trade-search" ? "input" : "change", renderTrades);
+      ["trade-search", "side-filter", "result-filter", "trade-page-size"].forEach((selector) => {
+        $(`#${selector}`).addEventListener(selector === "trade-search" ? "input" : "change", () => {
+          tradePage = 1;
+          renderTrades();
+        });
       });
-      $("#chart-period").addEventListener("change", () => renderChart([...trades].sort((a, b) => a.date.localeCompare(b.date))));
+      $("#trade-head").addEventListener("click", (event) => {
+        const button = event.target.closest("button[data-sort]");
+        if (!button) return;
+        const field = button.dataset.sort;
+        const descending = field === tradeSort.field
+          ? !tradeSort.descending
+          : ["date", "openDate", "holdingDays", "entry", "quantity", "pnl", "ratio"].includes(field);
+        tradeSort = { field, descending };
+        $("#trade-head th[aria-sort]")?.removeAttribute("aria-sort");
+        button.parentElement.setAttribute("aria-sort", descending ? "descending" : "ascending");
+        tradePage = 1;
+        renderTrades();
+      });
+      $("#trade-prev-page").addEventListener("click", () => {
+        tradePage--;
+        renderTrades();
+      });
+      $("#trade-next-page").addEventListener("click", () => {
+        tradePage++;
+        renderTrades();
+      });
+      $("#chart-period").addEventListener("change", () => renderChart());
+      $("#chart-group").addEventListener("change", () => renderChart());
       $("#import-ibkr").addEventListener("click", () => $("#ibkr-files").click());
       $("#ibkr-files").addEventListener("change", async (event) => {
         const input = event.target;
@@ -860,7 +1086,23 @@
             headers: { "X-IBKR-Import": "1" },
             body: form
           });
-          const summary = `新增 ${result.imported} 笔，已有 ${result.duplicates} 笔，忽略 ${result.skipped} 行，未平仓 ${result.openContracts} 张。`;
+          const summary = `写入 ${result.imported} 笔（券商盈亏 ${result.realized} 笔），补全 ${result.upgraded} 笔平仓，已有 ${result.duplicates} 笔，忽略 ${result.skipped} 行，待补 ${result.pending.length} 笔，未平仓 ${result.openContracts} 张。`;
+          const feedback = $("#ibkr-feedback");
+          feedback.textContent = summary;
+          feedback.hidden = false;
+          if (result.pending.length) {
+            const details = document.createElement("details");
+            const label = document.createElement("summary");
+            label.textContent = "查看待补清单";
+            const list = document.createElement("ul");
+            for (const item of result.pending) {
+              const row = document.createElement("li");
+              row.textContent = `${item.date} · ${item.asset} · ${item.quantity} 张 · 成交 ${item.tradeId}`;
+              list.append(row);
+            }
+            details.append(label, list);
+            feedback.append(details);
+          }
           try {
             trades = await apiRequest("/api/trades");
             serverError = "";
@@ -877,6 +1119,38 @@
           button.textContent = "导入 IBKR";
         }
       });
+      const reviewToday = localDateString();
+      $("#review-from").value = `${reviewToday.slice(0, 7)}-01`;
+      $("#review-to").value = reviewToday;
+      $("#review-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = event.currentTarget.querySelector("button");
+        const feedback = $("#review-feedback");
+        const report = $("#review-report");
+        const from = $("#review-from").value;
+        const to = $("#review-to").value;
+        report.hidden = true;
+        if (from > to) {
+          feedback.textContent = "结束日期应等于或晚于开始日期。";
+          return;
+        }
+        button.disabled = true;
+        feedback.textContent = "正在生成复盘…";
+        try {
+          const result = await apiRequest("/api/review", {
+            method: "POST",
+            headers: { "X-Trade-Review": "1" },
+            body: JSON.stringify({ from, to })
+          });
+          feedback.textContent = `${from} 至 ${to} · ${result.count} 笔 · 净盈亏 ${money(result.netPnLUSD)} · ${result.model}`;
+          report.textContent = result.report;
+          report.hidden = false;
+        } catch (error) {
+          feedback.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
       $("#calendar-prev").addEventListener("click", () => changeCalendarMonth(-1));
       $("#calendar-next").addEventListener("click", () => changeCalendarMonth(1));
       $("#calendar-today").addEventListener("click", () => {
@@ -884,15 +1158,25 @@
         renderCalendar();
       });
       $("#export-csv").addEventListener("click", exportCSV);
-      document.querySelectorAll("[data-view]").forEach((button) => {
-        button.addEventListener("click", () => {
-          document.querySelectorAll("[data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === button.dataset.view));
-          const titles = { overview: "复盘总览", trades: "交易记录", insights: "交易洞察" };
-          $("#page-title").textContent = titles[button.dataset.view];
-          if (button.dataset.view === "trades") $("#trades-section").scrollIntoView({ behavior: "smooth", block: "start" });
-          else if (button.dataset.view === "insights") $("#stats-section").scrollIntoView({ behavior: "smooth", block: "start" });
-          else window.scrollTo({ top: 0, behavior: "smooth" });
+      function showView(view) {
+        const calendar = view === "calendar";
+        $("#journal-view").hidden = calendar;
+        $("#calendar-view").hidden = !calendar;
+        document.querySelectorAll("[data-view]").forEach((item) => {
+          const active = item.dataset.view === view;
+          item.classList.toggle("active", active);
+          if (active) item.setAttribute("aria-current", "true");
+          else item.removeAttribute("aria-current");
         });
+        const titles = { overview: "复盘总览", trades: "交易记录", insights: "交易洞察", calendar: "盈亏日历" };
+        $("#page-title").textContent = titles[view];
+        if (view === "trades") $("#trades-section").scrollIntoView({ behavior: "smooth", block: "start" });
+        else if (view === "insights") $("#stats-section").scrollIntoView({ behavior: "smooth", block: "start" });
+        else window.scrollTo({ top: 0, behavior: "instant" });
+      }
+
+      document.querySelectorAll("[data-view]").forEach((button) => {
+        button.addEventListener("click", () => showView(button.dataset.view));
       });
       initialize();
     })();

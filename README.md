@@ -36,10 +36,10 @@ LISTEN_ADDR=127.0.0.1:8080 DB_PATH=./data/trades.db go run .
 ## 批量导入 IBKR 成交
 
 1. 在 IBKR 客户端门户建立 Activity Flex Query，输出选择 XML，在 Trades 区块选择 Executions。参见 [IBKR Flex 成交字段说明](https://www.ibkrguides.com/reportingreference/reportguide/tradesfq.htm)。
-2. 导出时选择 Account ID、Conid、Trade ID、Asset Category、Currency、Level of Detail、Underlying Symbol、Expiry、Strike、Put/Call、Multiplier、Date/Time、Trade Date、Buy/Sell、Open/Close Indicator、Quantity、Trade Price、IB Commission、IB Commission Currency、Taxes 和 Notes/Codes。日期选 `yyyyMMdd`，时间选 `HHmmss`，日期与时间以分号分隔。
+2. 导出时选择 Account ID、Conid、Trade ID、Asset Category、Currency、Level of Detail、Underlying Symbol、Expiry、Strike、Put/Call、Multiplier、Date/Time、Trade Date、Buy/Sell、Open/Close Indicator、Quantity、Trade Price、IB Commission、IB Commission Currency、Taxes、FIFO Realized P/L（XML 字段 `fifoPnlRealized`）和 Notes/Codes。日期选 `yyyyMMdd`，时间选 `HHmmss`，日期与时间以分号分隔。
 3. 在「交易记录」点击「导入 IBKR」，一次选择覆盖开仓和平仓的 XML 文件。上传请求总大小上限为 20 MiB。导入后页面会显示新增笔数、已有笔数、忽略的行数和报表范围内的未平仓张数。
 
-导入按账户、合约和交易方向做 FIFO 配对，支持分批开仓、分批平仓和空头交易。每组开平仓配对生成一条独立复盘记录，按配对张数分摊佣金和交易税。FIFO 结果可能与 IBKR 采用指定税务批次时的报表不同。仅处理美元普通期权成交，适用范围为单腿买卖平仓。检测到行权、指派、到期、复杂头寸、取消或更正的成交代码时，整批取消写入。批次内的重复成交会合并，相同配对重复导入会跳过已有记录。缺少对应开仓或已有平仓的配对结果发生变化时，整批取消写入。
+导入按账户、合约和交易方向做 FIFO 配对，支持分批开仓、分批平仓和空头交易。每组开平仓配对生成一条独立复盘记录，按配对张数分摊佣金和交易税。FIFO 结果可能与 IBKR 采用指定税务批次时的报表不同。仅处理美元普通期权成交，适用范围为单腿买卖平仓。检测到行权、指派、到期、复杂头寸、取消或更正的成交代码时，整批取消写入。批次内的重复成交会合并，相同配对重复导入会跳过已有记录。缺少对应开仓时，使用 IBKR 报表的已实现盈亏入账，手续费已包含在券商结果中。缺少开仓且没有可用盈亏的成交进入本次待补清单，其余成交继续导入。后续补齐开仓后，完整配对会替换同一笔券商盈亏记录；已有完整配对发生冲突时，整批取消写入。
 
 `POST /api/import/ibkr` 接收 multipart 表单，可重复提交 `files` 字段，请求需带有 `X-IBKR-Import: 1`。
 
@@ -52,3 +52,15 @@ python3 dev.py
 ```
 
 保存 Go 源文件、`index.html`、`go.mod` 或 `go.sum` 后，脚本会自动构建并重启服务。构建失败时继续运行上一个成功版本。浏览器刷新后即可查看新页面。可沿用 `LISTEN_ADDR` 和 `DB_PATH`，也可通过 `GO_BIN` 指定 Go 可执行文件路径。
+
+## DeepSeek 交易复盘
+
+如果已在 zsh 中设置 `DEEPSEEK_API_KEY`，在项目目录执行一次：
+
+```zsh
+[[ -n "${DEEPSEEK_API_KEY:-}" ]] && (umask 077; printf '%s\n' "$DEEPSEEK_API_KEY" > data/deepseek.key)
+```
+
+服务会在生成复盘时读取密钥文件，保存后即可使用。该文件位于 Git 忽略的 `data/` 目录。如果服务启动时已设置 `DEEPSEEK_API_KEY`，环境变量优先。可通过 `DEEPSEEK_MODEL` 更换模型，默认使用 `deepseek-flash`。参见 [DeepSeek Chat Completions 文档](https://api-docs.deepseek.com/api/create-chat-completion/)。
+
+在复盘总览的「DeepSeek 交易复盘」面板选择平仓日期范围，点击「生成复盘」。服务从 SQLite 读取区间内已平仓期权，计算净盈亏，再将合约、日期、成交价格、张数、乘数、手续费和盈亏发送给 DeepSeek。账户标识、内部交易 ID 和备注保留在本地。单次上限为 500 笔，超过时可缩小日期范围。报告在当前页面显示。
