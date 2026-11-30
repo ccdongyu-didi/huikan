@@ -98,6 +98,23 @@
     .stat-symbol { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 8px; background: #f3f5f3; color: #78827b; font-size: 13px; }
     .stat-value { margin-top: 12px; font-family: Georgia, serif; font-size: 24px; font-weight: 600; letter-spacing: -.03em; }
     .stat-caption { margin-top: 3px; color: #a0a7a2; font-size: 10px; }
+    .calendar-panel { margin-bottom: 16px; }
+    .calendar-panel .panel-heading { flex-wrap: wrap; }
+    .calendar-toolbar { display: flex; align-items: center; gap: 8px; }
+    .calendar-toolbar button:disabled { opacity: .45; cursor: default; }
+    .calendar-month { min-width: 86px; text-align: center; font-size: 12px; font-weight: 650; }
+    .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+    .calendar-weekday { padding: 4px 0; text-align: center; color: var(--muted); font-size: 11px; }
+    .calendar-day {
+      display: grid; align-content: start; gap: 4px; min-height: 72px; padding: 8px;
+      border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); font-size: 11px;
+    }
+    .calendar-day.has-trades { background: var(--paper); }
+    .calendar-day.is-profit { background: var(--green-soft); }
+    .calendar-day.is-loss { background: var(--red-soft); }
+    .calendar-day[aria-current="date"] { border-color: var(--green); }
+    .calendar-day small, .calendar-day:not(.has-trades) strong { color: var(--muted); }
+    .calendar-day strong { font: 600 15px/1.25 Georgia, serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
     .positive { color: var(--green) !important; }
     .negative { color: var(--red) !important; }
 
@@ -192,6 +209,10 @@
       .stat-value { font-size: 21px; }
       .content-grid { grid-template-columns: 1fr; gap: 10px; }
       .chart-wrap { height: 165px; }
+      .calendar-panel { padding: 16px 12px; }
+      .calendar-grid { gap: 3px; }
+      .calendar-day { padding: 5px 2px; }
+      .calendar-day strong { font-size: 11px; }
       .discipline-card { min-height: 180px; }
       .discipline-text { margin-top: 14px; }
       .trade-filters { flex-wrap: wrap; }
@@ -300,6 +321,22 @@
         </article>
       </section>
 
+      <section class="panel calendar-panel" aria-labelledby="calendar-title">
+        <div class="panel-heading">
+          <div>
+            <h2 class="panel-title" id="calendar-title">盈亏日历</h2>
+            <p class="panel-subtitle">按平仓日统计净盈亏，美元计价</p>
+          </div>
+          <div class="calendar-toolbar">
+            <button class="button-secondary" id="calendar-prev" type="button" aria-label="上个月">‹</button>
+            <strong class="calendar-month" id="calendar-month" aria-live="polite"></strong>
+            <button class="button-secondary" id="calendar-next" type="button" aria-label="下个月">›</button>
+            <button class="button-secondary" id="calendar-today" type="button">本月</button>
+          </div>
+        </div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+      </section>
+
       <section class="panel trades-panel" id="trades-section">
         <div class="trades-header">
           <div><h2 class="panel-title">最近交易</h2><p class="panel-subtitle">逐笔回看，找到值得保留的好习惯</p></div>
@@ -381,6 +418,7 @@
         const now = new Date();
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
       };
+      let calendarMonth = new Date();
       let trades = [];
       let editingTradeId = null;
       let serverError = "";
@@ -588,7 +626,71 @@
         }).join("");
       }
 
-      function render() { renderStats(); renderTrades(); }
+      function renderCalendar() {
+        const year = calendarMonth.getFullYear();
+        const month = calendarMonth.getMonth();
+        const today = localDateString();
+        const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
+        const daily = new Map();
+        for (const trade of trades) {
+          if (!trade.date.startsWith(`${monthKey}-`)) continue;
+          const pnl = calcPnl(trade);
+          if (pnl === null) continue;
+          const day = daily.get(trade.date) || { pnl: 0, count: 0 };
+          day.pnl += pnl;
+          day.count++;
+          daily.set(trade.date, day);
+        }
+
+        const grid = $("#calendar-grid");
+        const cells = document.createDocumentFragment();
+        for (const weekday of ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]) {
+          const label = document.createElement("div");
+          label.className = "calendar-weekday";
+          label.textContent = weekday;
+          cells.append(label);
+        }
+        const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        for (let day = 1; day <= daysInMonth; day++) {
+          const date = `${monthKey}-${String(day).padStart(2, "0")}`;
+          const cell = document.createElement("div");
+          cell.className = "calendar-day";
+          if (day === 1) cell.style.gridColumnStart = String(firstWeekday + 1);
+          if (date === today) cell.setAttribute("aria-current", "date");
+          const dateLabel = document.createElement("time");
+          dateLabel.dateTime = date;
+          dateLabel.textContent = String(day);
+          const total = document.createElement("strong");
+          const summary = daily.get(date);
+          total.textContent = summary ? money(Math.abs(summary.pnl) < 0.005 ? 0 : summary.pnl) : "—";
+          if (summary?.pnl >= 0.005) {
+            cell.classList.add("is-profit");
+            total.className = "positive";
+          } else if (summary?.pnl <= -0.005) {
+            cell.classList.add("is-loss");
+            total.className = "negative";
+          }
+          cell.append(dateLabel, total);
+          if (summary) {
+            cell.classList.add("has-trades");
+            const count = document.createElement("small");
+            count.textContent = `${summary.count} 笔`;
+            cell.append(count);
+          }
+          cells.append(cell);
+        }
+        $("#calendar-month").textContent = `${year} 年 ${month + 1} 月`;
+        $("#calendar-next").disabled = monthKey >= today.slice(0, 7);
+        grid.replaceChildren(cells);
+      }
+
+      function changeCalendarMonth(offset) {
+        calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
+        renderCalendar();
+      }
+
+      function render() { renderStats(); renderCalendar(); renderTrades(); }
 
       function openModal(trade = null) {
         editingTradeId = trade?.id || null;
@@ -774,6 +876,12 @@
           button.disabled = false;
           button.textContent = "导入 IBKR";
         }
+      });
+      $("#calendar-prev").addEventListener("click", () => changeCalendarMonth(-1));
+      $("#calendar-next").addEventListener("click", () => changeCalendarMonth(1));
+      $("#calendar-today").addEventListener("click", () => {
+        calendarMonth = new Date();
+        renderCalendar();
       });
       $("#export-csv").addEventListener("click", exportCSV);
       document.querySelectorAll("[data-view]").forEach((button) => {
