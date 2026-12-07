@@ -53,12 +53,13 @@ type ibkrReport struct {
 }
 
 type ibkrFill struct {
-	source         ibkrExecution
-	key            [2]string
-	id             string
-	at             time.Time
-	item           trade
-	feePerContract float64
+	source           ibkrExecution
+	key              [2]string
+	id               string
+	at               time.Time
+	item             trade
+	feePerContract   float64
+	brokerSettlement bool
 }
 
 type ibkrClosedTrade struct {
@@ -200,15 +201,23 @@ func parseIBKRFill(source ibkrExecution) (ibkrFill, error) {
 	if id == "" {
 		return ibkrFill{}, errors.New("缺少 Trade ID")
 	}
+	brokerSettlement := false
 	for _, code := range strings.Split(source.Notes, ";") {
 		switch strings.TrimSpace(code) {
-		case "A", "AEx", "Ex", "Ep", "GEA", "CP", "Ca", "Co":
+		case "A", "AEx", "Ex", "GEA":
+			brokerSettlement = true
+			fallthrough
+		case "Ep":
+			if source.Position != "C" {
+				return ibkrFill{}, fmt.Errorf("成交代码 %s 缺少有效平仓标记", code)
+			}
+		case "CP", "Ca", "Co":
 			return ibkrFill{}, fmt.Errorf("成交代码 %s 需要手工复核，无法自动配对", code)
 		}
 	}
 	if source.Account == "" || source.Contract == "" ||
 		(source.Action != "BUY" && source.Action != "SELL") ||
-		(source.Position != "O" && source.Position != "C") ||
+		(source.Position != "O" && source.Position != "C" && source.Position != "C;O") ||
 		(source.Right != "C" && source.Right != "P") ||
 		(source.CommissionCurrency != "" && source.CommissionCurrency != "USD") {
 		return ibkrFill{}, errors.New("账户、合约、方向、开平仓标记、期权类型或佣金币种无效")
@@ -242,7 +251,7 @@ func parseIBKRFill(source ibkrExecution) (ibkrFill, error) {
 	if priceErr != nil || commissionErr != nil || taxErr != nil ||
 		!finite(commission) || !finite(taxes) || !finite(quantity) ||
 		quantity == 0 || math.Abs(quantity) > 1<<53 || quantity != math.Trunc(quantity) ||
-		!finite(price) || price < 0 || (source.Position == "O" && price == 0) {
+		!finite(price) || price < 0 || (source.Position != "C" && price == 0) {
 		return ibkrFill{}, errors.New("张数、成交价、佣金或交易税无效")
 	}
 	optionType := "call"
@@ -260,7 +269,7 @@ func parseIBKRFill(source ibkrExecution) (ibkrFill, error) {
 	}
 	// IBKR reports charges as negative cash flows and rebates as positive cash flows.
 	return ibkrFill{source: source, key: [2]string{source.Account, source.Contract},
-		id: id, at: at, item: item, feePerContract: -(commission + taxes) / item.Quantity}, nil
+		id: id, at: at, item: item, feePerContract: -(commission + taxes) / item.Quantity, brokerSettlement: brokerSettlement}, nil
 }
 
 func matchIBKR(fills []ibkrFill) ([]ibkrClosedTrade, float64, []ibkrPendingTrade, error) {
@@ -296,55 +305,91 @@ func matchIBKR(fills []ibkrFill) ([]ibkrClosedTrade, float64, []ibkrPendingTrade
 			continue
 		}
 		queue := positions[key]
+		var reversingOpen float64
+		if fill.source.Position == "C;O" {
+			var closingQuantity float64
+			for _, open := range queue {
+				closingQuantity += open.remaining
+			}
+			if closingQuantity <= 0 || closingQuantity >= remaining {
+				// The execution contains both legs, but the report does not split their quantities.
+				pending = append(pending, ibkrPendingTrade{fill.id, fill.item.Asset, fill.item.Date, fill.item.Quantity})
+				delete(positions, key)
+				openContracts -= closingQuantity
+				continue
+			}
+			reversingOpen = remaining - closingQuantity
+			remaining = closingQuantity
+			fill.item.Quantity = closingQuantity
+		}
 		start := len(items)
 		closeHash := sha256.Sum256([]byte(fill.source.Account + "\x00" + fill.id))
 		closeID := fmt.Sprintf("%x", closeHash)
-		for remaining > 0 {
-			if len(queue) == 0 {
-				// IBKR P/L covers the entire execution, including any locally matched shares.
-				items = items[:start]
-				pnl, err := strconv.ParseFloat(fill.source.Realized, 64)
-				if err != nil || !finite(pnl) {
-					pending = append(pending, ibkrPendingTrade{fill.id, fill.item.Asset, fill.item.Date, fill.item.Quantity})
-					break
-				}
-				item := fill.item
-				item.ID = "ibkr-realized-" + closeID
-				item.Exit, _ = strconv.ParseFloat(fill.source.Price, 64)
-				item.IBKRRealized = &pnl
-				item.Note = "IBKR 已实现盈亏 · 缺开仓明细"
-				if err := checkTrade(&item); err != nil {
-					return nil, 0, nil, fmt.Errorf("平仓成交 %s：%w", fill.id, err)
-				}
-				items = append(items, ibkrClosedTrade{item, closeID})
-				break
-			}
+		for remaining > 0 && len(queue) > 0 {
 			open := &queue[0]
 			if open.fill.item.Multiplier != fill.item.Multiplier || open.fill.item.Strike != fill.item.Strike ||
 				open.fill.item.Expiration != fill.item.Expiration || open.fill.item.OptionType != fill.item.OptionType {
 				return nil, 0, nil, fmt.Errorf("平仓成交 %s 的合约信息与开仓不一致", fill.id)
 			}
-			item := fill.item
-			hash := sha256.Sum256([]byte(strings.Join([]string{fill.source.Account, open.fill.id, fill.id}, "\x00")))
-			item.ID = fmt.Sprintf("ibkr-%x", hash)
-			item.OpenDate = open.fill.item.Date
-			item.Entry, _ = strconv.ParseFloat(open.fill.source.Price, 64)
-			item.Exit, _ = strconv.ParseFloat(fill.source.Price, 64)
-			item.Quantity = math.Min(remaining, open.remaining)
-			item.Fees = (open.fill.feePerContract + fill.feePerContract) * item.Quantity
-			item.Note = "IBKR 导入"
-			if err := checkTrade(&item); err != nil {
-				return nil, 0, nil, fmt.Errorf("平仓成交 %s：%w", fill.id, err)
+			matched := math.Min(remaining, open.remaining)
+			if !fill.brokerSettlement {
+				item := fill.item
+				hash := sha256.Sum256([]byte(strings.Join([]string{fill.source.Account, open.fill.id, fill.id}, "\x00")))
+				item.ID = fmt.Sprintf("ibkr-%x", hash)
+				item.OpenDate = open.fill.item.Date
+				openHash := sha256.Sum256([]byte(open.fill.source.Account + "\x00" + open.fill.id))
+				item.IBKROpenID = fmt.Sprintf("%x", openHash)
+				item.OpenedAt = open.fill.at.Format("2006-01-02T15:04:05")
+				item.Entry, _ = strconv.ParseFloat(open.fill.source.Price, 64)
+				item.Exit, _ = strconv.ParseFloat(fill.source.Price, 64)
+				item.Quantity = matched
+				item.Fees = (open.fill.feePerContract + fill.feePerContract) * matched
+				item.Note = "IBKR 导入"
+				if err := checkTrade(&item); err != nil {
+					return nil, 0, nil, fmt.Errorf("平仓成交 %s：%w", fill.id, err)
+				}
+				items = append(items, ibkrClosedTrade{item, closeID})
 			}
-			items = append(items, ibkrClosedTrade{item, closeID})
-			open.remaining -= item.Quantity
-			remaining -= item.Quantity
-			openContracts -= item.Quantity
+			open.remaining -= matched
+			remaining -= matched
+			openContracts -= matched
 			if open.remaining == 0 {
 				queue = queue[1:]
 			}
 		}
 		positions[key] = queue
+		if reversingOpen > 0 {
+			// Remaining contracts open a new position on the other side at the same price.
+			fill.item.Side = "long"
+			if fill.source.Action == "SELL" {
+				fill.item.Side = "short"
+			}
+			openKey := positionKey{fill.key, fill.item.Side}
+			positions[openKey] = append(positions[openKey], lot{fill, reversingOpen})
+			openContracts += reversingOpen
+		}
+		if fill.brokerSettlement || remaining > 0 {
+			// The broker P/L applies to the whole close; for exercise/assignment it may
+			// transfer the option premium into the underlying rather than realizing it here.
+			items = items[:start]
+			pnl, err := strconv.ParseFloat(fill.source.Realized, 64)
+			if err != nil || !finite(pnl) {
+				pending = append(pending, ibkrPendingTrade{fill.id, fill.item.Asset, fill.item.Date, fill.item.Quantity})
+				continue
+			}
+			item := fill.item
+			item.ID = "ibkr-realized-" + closeID
+			item.Exit, _ = strconv.ParseFloat(fill.source.Price, 64)
+			item.IBKRRealized = &pnl
+			item.Note = "IBKR 已实现盈亏 · 缺开仓明细"
+			if fill.brokerSettlement {
+				item.Note = "IBKR 已实现盈亏 · 行权或指派"
+			}
+			if err := checkTrade(&item); err != nil {
+				return nil, 0, nil, fmt.Errorf("平仓成交 %s：%w", fill.id, err)
+			}
+			items = append(items, ibkrClosedTrade{item, closeID})
+		}
 	}
 	return items, openContracts, pending, nil
 }
@@ -370,6 +415,8 @@ func (s *service) saveIBKR(r *http.Request, items []ibkrClosedTrade, result *ibk
 			pairs := append([]ibkrClosedTrade(nil), group...)
 			for i := range pairs {
 				pairs[i].OpenDate = ""
+				pairs[i].OpenedAt = ""
+				pairs[i].IBKROpenID = ""
 			}
 			data, err := json.Marshal(pairs)
 			if err != nil {
@@ -402,6 +449,7 @@ func (s *service) saveIBKR(r *http.Request, items []ibkrClosedTrade, result *ibk
 			return errIBKRConflictingMatch
 		}
 		for _, item := range group {
+			item.IBKRCloseID = closeID
 			saved, err := insertTrade(ctx, tx, item.trade)
 			if err != nil {
 				return err
@@ -410,9 +458,27 @@ func (s *service) saveIBKR(r *http.Request, items []ibkrClosedTrade, result *ibk
 			if err != nil {
 				return err
 			}
+			if count == 0 {
+				if _, err := tx.ExecContext(ctx, `UPDATE trades SET ibkr_close_id = ?
+					WHERE id = ? AND ibkr_close_id = ''`, closeID, item.ID); err != nil {
+					return err
+				}
+			}
 			if count == 0 && item.OpenDate != "" {
 				if _, err := tx.ExecContext(ctx, `UPDATE trades SET open_date = ?
 					WHERE id = ? AND open_date = '' AND trade_date >= ?`, item.OpenDate, item.ID, item.OpenDate); err != nil {
+					return err
+				}
+			}
+			if count == 0 && item.OpenedAt != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE trades SET opened_at = ?
+					WHERE id = ? AND opened_at = '' AND open_date = ?`, item.OpenedAt, item.ID, item.OpenDate); err != nil {
+					return err
+				}
+			}
+			if count == 0 && item.IBKROpenID != "" {
+				if _, err := tx.ExecContext(ctx, `UPDATE trades SET ibkr_open_id = ?
+					WHERE id = ? AND ibkr_open_id = '' AND open_date = ?`, item.IBKROpenID, item.ID, item.OpenDate); err != nil {
 					return err
 				}
 			}

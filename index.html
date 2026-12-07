@@ -34,6 +34,8 @@
       width: 224px; flex: 0 0 224px; padding: 27px 16px 20px;
       border-right: 1px solid #eceeeb; background: #fbfcfa;
       display: flex; flex-direction: column;
+      position: sticky; top: 0; align-self: flex-start;
+      height: 100vh; height: 100dvh; overflow-y: auto;
     }
     .brand { display: flex; align-items: center; gap: 11px; padding: 0 11px; margin-bottom: 43px; }
     .brand-mark {
@@ -60,7 +62,7 @@
     .profile-name { font-size: 12px; font-weight: 600; }
     .profile-note { margin-top: 3px; color: var(--muted); font-size: 10px; }
 
-    .main { width: min(1440px, 100%); margin: 0 auto; padding: 30px 42px 44px; }
+    .main { min-width: 0; width: min(1440px, 100%); margin: 0 auto; padding: 30px 42px 44px; }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
     .eyebrow { margin-bottom: 8px; color: #89938c; font-size: 10px; letter-spacing: .18em; }
     h1 { margin: 0; font-family: Georgia, "Noto Serif SC", serif; font-size: clamp(24px, 3vw, 31px); font-weight: 600; letter-spacing: .015em; }
@@ -91,7 +93,7 @@
     .welcome-meta span { display: block; color: #c4ddd2; font-size: 10px; letter-spacing: .1em; }
     .welcome-meta strong { display: block; margin-top: 7px; font-family: Georgia, serif; font-size: 24px; font-weight: 500; }
 
-    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 16px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 13px; margin-bottom: 16px; }
     .stat-card, .panel { border: 1px solid #eaedea; border-radius: 12px; background: var(--paper); box-shadow: var(--shadow); }
     .stat-card { min-height: 111px; padding: 17px 18px; }
     .stat-head { display: flex; align-items: center; justify-content: space-between; color: #7d8780; font-size: 11px; }
@@ -102,10 +104,109 @@
     .stat-value { margin-top: 12px; font-size: clamp(23px, 2.5vw, 30px); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
     .stat-caption { margin-top: 3px; color: #68746c; font-size: 11px; }
     .review-panel { margin-bottom: 16px; }
+    .review-query-details ul { margin: 6px 0; padding-left: 20px; }
+    .review-query-details { margin-top: 10px; color: var(--muted); font-size: 12px; }
+    .review-query-details summary { cursor: pointer; }
+    .review-debug { margin-top: 10px; font-size: 12px; }
+    .review-debug summary { cursor: pointer; }
+    .review-debug details { margin: 8px 0 0 12px; }
+    .review-debug pre { max-height: 280px; overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .review-preferences { width: min(540px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); }
+    .review-preferences::backdrop { background: rgb(32 40 34 / 24%); }
+    .review-preference-header, .review-rule-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .review-rule-list { margin: 8px 0; padding: 0; list-style: none; }
+    .review-rule-row { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+    .review-rule-row p { margin: 3px 0 0; }
+    .review-rule-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: end; flex-shrink: 0; }
+    .review-rule-section, .review-defaults { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+    .review-rule-editor { margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+    .review-rule-editor textarea { width: 100%; resize: vertical; }
+    .review-preferences summary { font-size: 12px; cursor: pointer; }
+    .review-preferences .review-checkbox { display: flex; align-items: center; align-self: center; }
     .review-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
     .review-form label { display: grid; gap: 5px; font-size: 11px; }
     .review-feedback { font-size: 12px; }
+    .review-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0; }
+    .review-tag-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .review-tag { max-width: 100%; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--canvas); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .review-tag[aria-pressed="true"] { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+    .review-tag[aria-pressed="false"] { border-color: #d4d7d4; background: var(--canvas); color: #59615c; }
+    .review-tag[data-pending] { border-style: dashed; }
+    .review-tag:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+    .review-chat { display: grid; gap: 10px; margin: 14px 0; }
+    .review-chat[hidden] { display: none; }
+    .review-message { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--canvas); }
+    .review-message[data-role="user"] { background: var(--green-soft); margin-left: min(8%, 48px); }
+    .review-evidence { border: 0; padding: 0 2px; background: none; color: var(--green); text-decoration: underline; }
+    tr[data-review-row]:focus { outline: 2px solid var(--green); outline-offset: -2px; }
+    .review-message > strong { display: block; margin-bottom: 4px; font-size: 11px; }
+    .review-markdown h3, .review-markdown h4 { margin: 14px 0 5px; font-size: 14px; }
+    .review-markdown h4 { font-size: 13px; }
+    .review-markdown p, .review-markdown ul, .review-markdown ol { margin: 6px 0; }
+    .review-markdown p { white-space: pre-line; }
+    .review-markdown ul, .review-markdown ol { padding-left: 22px; }
+    .review-markdown > :first-child { margin-top: 0; }
+    .review-markdown > :last-child { margin-bottom: 0; }
+    .review-report.review-markdown { white-space: normal; }
+    .review-table { overflow-x: auto; margin: 8px 0; }
+    .review-table table { width: 100%; white-space: normal; }
+    .review-table th, .review-table td { padding: 6px 9px; border: 1px solid var(--line); font-size: inherit; }
+    .review-question { flex: 1 1 240px; }
+    .review-question textarea { width: 100%; min-height: 70px; resize: vertical; padding: 8px; border: 1px solid var(--line); border-radius: 7px; }
     .review-report { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.75; }
+    .market-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 12px; margin-top: 14px; }
+    .market-card { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); }
+    .market-card strong { display: block; margin: 8px 0 4px; font-size: 22px; font-variant-numeric: tabular-nums; }
+    .market-card a { display: inline-block; margin-top: 9px; color: var(--green); font-size: 12px; }
+    .market-card p { margin: 0; line-height: 1.55; }
+    .market-card p + p { margin-top: 4px; }
+    .market-events { margin: 16px 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+    .market-events .market-grid { margin-top: 10px; }
+    .market-event-heading { margin: 7px 0 5px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+    .market-event-heading a { display: inline; margin: 0; font-size: inherit; }
+    .market-event-type { color: var(--green); }
+    .market-event-type[data-kind="unconfirmed"] { color: var(--red); }
+
+    .spy-price-readout { margin: 10px 0 0; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+    #spy-custom-dates[hidden] { display: none; }
+    .spy-filters { margin-top: 12px; }
+    .spy-filters summary { cursor: pointer; font-size: 12px; }
+    .spy-symbol-options, .spy-symbol-tabs { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0; }
+    .spy-symbol-options label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+    .spy-symbol-tabs .button-secondary[aria-pressed="true"] { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+    .spy-candle-hit { fill: transparent; stroke: none; cursor: pointer; }
+    .spy-cash-bar { cursor: pointer; opacity: .72; }
+    .spy-cash-bar.is-selected, .spy-cash-bar:hover { opacity: 1; }
+    .spy-chart { overflow-x: auto; max-width: 100%; margin-top: 12px; overscroll-behavior-x: contain; }
+    .spy-pan { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+    .spy-pan[hidden] { display: none; }
+    .spy-pan input { flex: 1; min-width: 0; accent-color: var(--green); }
+    .spy-date-range { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+    .chart-date-tick { stroke: var(--line); stroke-dasharray: 3 4; }
+    .chart-date-tick.is-key-month { stroke: #a5b4aa; }
+    .chart-date-month.is-key-month { fill: #35483c; font-weight: 700; }
+    .spy-review-open-band { fill: var(--yellow); fill-opacity: .25; pointer-events: none; }
+    .spy-review-open-line { stroke: #9b6b12; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+    .spy-date-guide { stroke: var(--green); stroke-width: 1; stroke-dasharray: 4 3; }
+    .spy-date-selected { fill: var(--green); font-weight: 700; }
+    .spy-chart svg { display: block; max-width: none; height: auto; }
+    .spy-up { color: var(--green); }
+    .spy-down { color: var(--red); }
+    .spy-candle { fill: currentColor; stroke: currentColor; }
+    .spy-marker { cursor: pointer; --marker-color: var(--green); --marker-fill: var(--green); }
+    .spy-marker.spy-sell { --marker-color: var(--red); --marker-fill: var(--red); }
+    .spy-marker.spy-short { --marker-fill: var(--green-soft); }
+    .spy-marker.spy-short.spy-sell { --marker-fill: var(--red-soft); }
+    .spy-marker line { stroke: var(--marker-color); stroke-width: 1; }
+    .spy-marker-shape { fill: var(--marker-fill); stroke: var(--marker-color); }
+    .spy-marker.is-selected .spy-marker-shape { stroke-width: 2; }
+    .spy-marker text { fill: white; font-weight: 750; font-variant-numeric: tabular-nums; pointer-events: none; }
+    .spy-marker.spy-short text { fill: var(--ink); }
+    .spy-details { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .spy-details ul { padding-left: 20px; font-size: 12px; line-height: 1.7; }
+    .spy-details .period-select { margin-left: 6px; }
+    .spy-day-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .spy-day-controls button:disabled { opacity: .45; cursor: default; }
     .calendar-panel { margin-bottom: 16px; }
     .calendar-panel .panel-heading { flex-wrap: wrap; }
     .calendar-toolbar { display: flex; align-items: center; gap: 8px; }
@@ -139,6 +240,8 @@
     .chart-detail input { width: 100%; margin: 0; accent-color: var(--green); }
     .chart-detail output { display: block; margin-top: 4px; font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.5; }
     .chart-zero { stroke: #a8b4ac; stroke-width: 1; }
+    .performance-zero { stroke: #53665a; stroke-width: 1.6; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; }
+    .performance-zero-label { fill: #35483c; font-weight: 750; }
     .chart-dot.is-selected { fill: var(--green); stroke: var(--paper); }
     .chart-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
     .period-select { padding: 6px 9px; border: 1px solid #e9ece9; border-radius: 7px; background: white; color: #78817b; font-size: 10px; }
@@ -159,13 +262,15 @@
     .discipline-footer { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding-top: 14px; border-top: 1px solid #eff1ef; color: #919992; font-size: 10px; }
     .discipline-streak { color: #64736a; }
 
-    .trades-panel { padding: 0; overflow: hidden; }
-    .trades-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 21px 14px; }
+    .trades-panel { padding: 0; }
+    .trades-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 21px 14px; position: sticky; top: 0; z-index: 4; background: var(--paper); border-radius: 12px 12px 0 0; }
     .trade-filters { display: flex; align-items: center; gap: 8px; }
     .search-input { width: 160px; min-height: 33px; padding: 0 10px; border: 1px solid #e8ebe8; border-radius: 7px; outline: none; font-size: 10px; }
     .search-input:focus, .field input:focus, .field select:focus, .field textarea:focus { border-color: #8db4a2; box-shadow: 0 0 0 3px rgba(52,136,108,.1); }
     .filter-select { min-height: 33px; padding: 0 9px; border: 1px solid #e8ebe8; border-radius: 7px; background: white; color: #68716b; font-size: 10px; }
-    .table-scroll { overflow-x: auto; }
+    .table-scroll { max-height: 60vh; max-height: 60dvh; overflow: auto; scroll-padding-top: 42px; }
+    .table-scroll table { border-collapse: separate; border-spacing: 0; }
+    .table-scroll th { position: sticky; top: 0; z-index: 2; background: #fafbfa; box-shadow: 0 1px 0 var(--line); }
     table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
     thead { background: #fafbfa; }
     th { padding: 11px 16px; color: #647168; font-size: 11px; font-weight: 600; letter-spacing: .05em; }
@@ -175,6 +280,11 @@
     .trade-sort::after { content: "↕" / ""; margin-left: 4px; }
     th[aria-sort="ascending"] .trade-sort::after { content: "↑" / ""; }
     th[aria-sort="descending"] .trade-sort::after { content: "↓" / ""; }
+    .trade-lot { background: #f7faf8; }
+    .trade-lot td:first-child { padding-left: 28px; }
+    .trade-summary { cursor: pointer; }
+    tbody .trade-summary:hover, .trade-summary:focus-within { background: var(--green-soft); }
+    .trade-expand { color: var(--green); font-size: 11px; }
     tbody tr:hover { background: #fcfdfc; }
     .asset-name { color: #303a33; font-size: 12px; font-weight: 650; }
     .asset-market { display: block; margin-top: 4px; color: #a2aaa4; font-size: 9px; font-weight: 400; }
@@ -246,6 +356,7 @@
       .trade-filters { flex-wrap: wrap; }
       .search-input { min-width: 100%; }
       .trades-header { padding: 16px; }
+      .table-scroll { max-height: 52vh; max-height: 52dvh; }
       th, td { padding-right: 12px; padding-left: 12px; }
       .mobile-nav { position: fixed; z-index: 5; right: 0; bottom: 0; left: 0; display: flex; justify-content: space-around; padding: 9px 5px calc(9px + env(safe-area-inset-bottom)); border-top: 1px solid #e8ebe8; background: rgba(255,255,255,.96); backdrop-filter: blur(12px); }
       .mobile-nav button { display: grid; justify-items: center; gap: 4px; border: 0; background: none; color: #87918a; font-size: 9px; }
@@ -274,9 +385,11 @@
       <div class="nav-label">工作台</div>
       <nav class="nav-list" aria-label="主导航">
         <button class="nav-item active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>复盘总览</button>
+        <button class="nav-item" data-view="review"><span class="nav-icon" aria-hidden="true">◇</span>复盘助手</button>
         <button class="nav-item" data-view="trades"><span class="nav-icon">↗</span>交易记录</button>
         <button class="nav-item" data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>盈亏日历</button>
-        <button class="nav-item" data-view="insights"><span class="nav-icon">⌁</span>交易洞察</button>
+        <button class="nav-item" data-view="market"><span class="nav-icon" aria-hidden="true">◎</span>市场温度</button>
+        <button class="nav-item" data-view="spy"><span class="nav-icon" aria-hidden="true">⌇</span>买卖点</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="quote-card">
@@ -298,6 +411,73 @@
           <button class="button-primary" id="new-trade"><span class="plus">+</span> 记录交易</button>
         </div>
       </header>
+
+      <section class="panel review-panel" id="review-view" hidden aria-labelledby="review-title">
+        <h2 class="panel-title" id="review-title">DeepSeek 交易复盘助手</h2>
+        <p class="panel-subtitle">选择平仓日期开始复盘。所选成交字段和本次对话会发送给 DeepSeek。</p>
+        <form class="review-form" id="review-form">
+          <label>开始日期<input class="period-select" id="review-from" type="date" required></label>
+          <label>结束日期<input class="period-select" id="review-to" type="date" required></label>
+          <label class="review-checkbox"><input id="review-skip-preferences" type="checkbox" aria-describedby="review-preference-mode">本次不使用已保存偏好</label>
+          <label class="review-checkbox"><input id="review-debug" type="checkbox" aria-describedby="review-debug-note">调试模式</label>
+          <button class="button-primary" type="submit">开始复盘</button>
+        </form>
+        <p class="panel-subtitle" id="review-preference-mode" hidden>此设置会沿用到该会话的追问。已手动选择的日期会保留。</p>
+        <p class="panel-subtitle" id="review-debug-note" hidden>调试记录包含发送给模型的交易数据和对话，仅在当前页面查看。</p>
+        <p class="review-feedback" id="review-feedback" role="status"></p>
+        <p class="review-feedback" id="review-scope" hidden></p>
+        <div class="review-tags">
+          <div class="review-tag-list" id="review-preference-tags" role="group" aria-label="复盘偏好标签"></div>
+          <button class="button-secondary" id="review-manage-preferences" type="button" aria-haspopup="dialog">管理偏好</button>
+        </div>
+        <dialog class="review-preferences" id="review-preferences" aria-labelledby="review-preference-title">
+          <div class="review-preference-header">
+            <h3 class="panel-title" id="review-preference-title">管理偏好</h3>
+            <button class="button-secondary" id="review-close-preferences" type="button">关闭</button>
+          </div>
+          <ul class="review-rule-list review-feedback" id="review-rules"></ul>
+          <button class="button-secondary" id="review-add-rule" type="button">新增偏好</button>
+          <form id="review-rule-editor" class="review-rule-editor" hidden>
+            <strong id="review-rule-title">新增偏好</strong>
+            <div class="review-form">
+              <label class="review-question">偏好内容<textarea id="review-rule-text" maxlength="500" required placeholder="例如：先给结论，再解释原因"></textarea></label>
+            </div>
+            <details class="review-defaults" id="review-rule-options">
+              <summary>适用场景与类型</summary>
+              <div class="review-form">
+                <label>适用场景<input class="period-select" id="review-rule-scope" maxlength="120" placeholder="留空适用于所有复盘"></label>
+                <label>类型<select class="period-select" id="review-rule-kind">
+                  <option value="style">表达偏好</option><option value="data">数据规则（仅记录）</option>
+                </select></label>
+              </div>
+            </details>
+            <div class="review-form">
+              <button class="button-primary" type="submit">保存</button>
+              <button class="button-secondary" type="button" id="review-cancel-rule">取消</button>
+            </div>
+          </form>
+          <p class="review-feedback" id="review-rules-status" role="status"></p>
+          <details class="review-defaults">
+            <summary>默认复盘设置</summary>
+            <form class="review-form" id="review-preferences-form">
+              <label>日期范围<select class="period-select" id="review-default-range">
+                <option value="ytd">今年以来</option><option value="30">近 30 天</option><option value="90">近 90 天</option>
+              </select></label>
+              <label>关注标的<input id="review-watch-symbols" class="period-select" type="text" maxlength="200" placeholder="SPY, QQQ"></label>
+              <button class="button-secondary" type="submit">保存默认设置</button>
+            </form>
+            <p class="review-feedback" id="review-preferences-status" role="status"></p>
+          </details>
+        </dialog>
+        <p class="review-feedback" id="review-tags-status" role="status" hidden></p>
+        <div class="review-chat" id="review-chat" role="log" aria-label="交易复盘对话" hidden></div>
+        <div id="review-followup">
+          <form class="review-form" id="review-question-form">
+            <label class="review-question">追问或设置偏好<textarea id="review-question" maxlength="2000" required placeholder="例如：这次先给结论，或者以后都先给结论"></textarea></label>
+            <button class="button-primary" type="submit">发送</button>
+          </form>
+        </div>
+      </section>
 
       <div id="journal-view">
         <section class="welcome">
@@ -330,6 +510,11 @@
             <div class="stat-value" id="trade-count">0</div>
             <div class="stat-caption" id="streak-caption">开始记录你的交易</div>
           </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>净手续费</span><span class="stat-symbol" aria-hidden="true">$</span></div>
+            <div class="stat-value" id="total-fees">—</div>
+            <div class="stat-caption" id="fees-caption">已平仓期权 · 扣减返佣</div>
+          </article>
         </section>
 
         <section class="content-grid">
@@ -338,7 +523,7 @@
               <div><h2 class="panel-title">账户表现</h2><p class="panel-subtitle" id="chart-subtitle">已平仓交易的累计净盈亏</p></div>
               <div class="chart-controls">
                 <select class="period-select" id="chart-group" aria-label="盈亏统计粒度">
-                  <option value="day">按日</option><option value="week">按周</option><option value="month">按月</option>
+                  <option value="auto" selected>自动粒度</option><option value="day">按日</option><option value="week">按周</option><option value="month">按月</option>
                 </select>
                 <select class="period-select" id="chart-period" aria-label="图表时间范围">
                   <option value="all">全部时间</option><option value="30">近 30 天</option><option value="7">近 7 天</option>
@@ -364,18 +549,6 @@
           </article>
         </section>
 
-        <section class="panel review-panel" aria-labelledby="review-title">
-          <h2 class="panel-title" id="review-title">DeepSeek 交易复盘</h2>
-          <p class="panel-subtitle">按平仓日选择范围。生成报告时会将所选期权成交字段发送给 DeepSeek。</p>
-          <form class="review-form" id="review-form">
-            <label>开始日期<input class="period-select" id="review-from" type="date" required></label>
-            <label>结束日期<input class="period-select" id="review-to" type="date" required></label>
-            <button class="button-primary" type="submit">生成复盘</button>
-          </form>
-          <p class="review-feedback" id="review-feedback" role="status"></p>
-          <div class="review-report" id="review-report" hidden></div>
-        </section>
-
         <section class="panel trades-panel" id="trades-section">
           <div class="trades-header">
             <div><h2 class="panel-title">交易记录</h2><p class="panel-subtitle">逐笔回看，找到值得保留的好习惯</p></div>
@@ -389,7 +562,7 @@
             </div>
           </div>
           <div class="review-feedback" id="ibkr-feedback" style="padding: 0 21px" role="status" hidden></div>
-          <div class="table-scroll">
+          <div class="table-scroll" id="trade-scroll" tabindex="0" role="region" aria-label="可滚动的交易记录表格">
             <table>
               <thead id="trade-head"><tr>
                 <th><button type="button" class="trade-sort" data-sort="asset">期权合约</button></th>
@@ -439,14 +612,111 @@
         </div>
         <div class="calendar-grid" id="calendar-grid"></div>
       </section>
+      <section class="panel" id="spy-view" hidden aria-labelledby="spy-title">
+        <div class="panel-heading">
+          <div>
+            <h2 class="panel-title" id="spy-title">日 K 与期权买卖点</h2>
+            <p class="panel-subtitle">深色圆点为 Long，浅色圆点为 Short。下方绿色为买入，上方红色为卖出。数字为合约张数。</p>
+          </div>
+          <div class="chart-controls">
+            <select class="period-select" id="spy-range" aria-label="日线时间范围">
+              <option value="1">近 1 个月</option><option value="3">近 3 个月</option>
+              <option value="6" selected>近半年</option><option value="12">近 1 年</option><option value="custom">自定义日期</option>
+            </select>
+            <select class="period-select" id="spy-position" aria-label="交易持仓方向">
+              <option value="all">全部</option><option value="long">Long</option><option value="short">Short</option>
+            </select>
+            <select class="period-select" id="spy-scale" aria-label="图表显示方式">
+              <option value="detail" selected>逐日明细</option><option value="fit">全景</option>
+            </select>
+            <button type="button" class="button-secondary" id="spy-back-review" hidden>返回复盘</button>
+            <button type="button" class="button-secondary" id="spy-retry" hidden>重试行情</button>
+          </div>
+        </div>
+        <details class="spy-filters">
+          <summary>筛选标的</summary>
+          <div class="spy-symbol-options" id="spy-symbol-options"></div>
+        </details>
+        <div class="spy-symbol-tabs" id="spy-symbol-tabs" role="group" aria-label="已选标的"></div>
+        <form class="review-form" id="spy-custom-dates" hidden>
+          <label>开始日期<input class="period-select" id="spy-from" type="date" required></label>
+          <label>结束日期<input class="period-select" id="spy-to" type="date" required></label>
+          <button class="button-secondary" type="submit">应用日期</button>
+        </form>
+        <p class="review-feedback" id="spy-status" role="status"></p>
+        <p class="spy-price-readout" id="spy-price-readout" aria-live="polite" hidden>
+          <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
+        </p>
+        <p class="panel-subtitle">净额 = 卖出回笼 − 买入支出（USD，未扣手续费）。开仓仅计已匹配且有开仓明细的张数。</p>
+        <p class="review-feedback" id="spy-batch-status" role="status" hidden></p>
+        <div class="spy-chart" id="spy-chart" tabindex="0" role="region" aria-label="可横向滚动的日 K 图表"></div>
+        <p class="review-feedback spy-date-range" id="spy-visible-dates"></p>
+        <label class="spy-pan review-feedback" id="spy-pan" hidden>
+          滑动查看日期 <input id="spy-scroll" type="range" min="0" max="0" value="0" aria-controls="spy-chart">
+        </label>
+        <div class="spy-details" id="spy-details" hidden>
+          <div class="spy-day-controls">
+            <label class="review-feedback">查看日期<select class="period-select" id="spy-trade-day"></select></label>
+            <button class="button-secondary" id="spy-prev-day" type="button" disabled>上一交易日</button>
+            <button class="button-secondary" id="spy-next-day" type="button" disabled>下一交易日</button>
+          </div>
+          <p class="review-feedback" id="spy-day-summary" aria-live="polite"></p>
+          <ul id="spy-fills"></ul>
+        </div>
+      </section>
+      <section class="panel" id="market-view" hidden aria-labelledby="market-title">
+        <div class="panel-heading">
+          <div>
+            <h2 class="panel-title" id="market-title">市场温度</h2>
+            <p class="panel-subtitle" id="market-status" role="status">市场情绪、波动率和利率预期</p>
+          </div>
+          <button class="button-secondary" type="button" id="market-refresh">更新数据</button>
+        </div>
+        <section class="market-events" aria-labelledby="market-events-title">
+          <h3 class="panel-title" id="market-events-title">市场焦点事件</h3>
+          <p class="panel-subtitle" id="market-events-status" role="status">读取近 7 天的官方公告和市场报道</p>
+          <div class="market-grid" id="market-events-list"></div>
+        </section>
+        <div class="market-grid">
+          <article class="market-card">
+            <h3 class="panel-title">CNN 贪恐指数</h3>
+            <strong id="market-fearGreed">—</strong>
+            <p class="review-feedback" id="market-fearGreed-detail">市场情绪，0–100</p>
+            <p class="panel-subtitle" id="market-fearGreed-date"></p>
+            <a href="https://www.cnn.com/markets/fear-and-greed" target="_blank" rel="noopener noreferrer">CNN 指数详情 ↗</a>
+          </article>
+          <article class="market-card">
+            <h3 class="panel-title">VIX 波动率指数</h3>
+            <strong id="market-vix">—</strong>
+            <p class="review-feedback" id="market-vix-detail">前一交易日对比</p>
+            <p class="panel-subtitle" id="market-vix-date"></p>
+            <a href="https://www.cboe.com/tradable-products/vix/vix-historical-data/" target="_blank" rel="noopener noreferrer">Cboe 历史收盘数据 ↗</a>
+          </article>
+          <article class="market-card">
+            <h3 class="panel-title">有效联邦基金利率</h3>
+            <strong id="market-effr">—</strong>
+            <p class="review-feedback" id="market-effr-detail">EFFR 与联邦基金目标区间</p>
+            <p class="panel-subtitle" id="market-effr-date"></p>
+            <a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener noreferrer">纽约联储利率数据 ↗</a>
+          </article>
+          <article class="market-card">
+            <h3 class="panel-title">美联储议息概率</h3>
+            <p class="review-feedback" style="margin-top: 8px">按会议查看利率期货隐含的加息、维持或降息概率。</p>
+            <a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" target="_blank" rel="noopener noreferrer">打开 CME FedWatch ↗</a>
+            <br><a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" target="_blank" rel="noopener noreferrer">查看 FOMC 官方会议日历 ↗</a>
+          </article>
+        </div>
+      </section>
     </main>
   </div>
 
   <nav class="mobile-nav" aria-label="移动导航">
     <button class="active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>总览</button>
+    <button data-view="review"><span class="nav-icon" aria-hidden="true">◇</span>助手</button>
     <button data-view="trades"><span class="nav-icon">↗</span>记录</button>
     <button data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>日历</button>
-    <button data-view="insights"><span class="nav-icon">⌁</span>洞察</button>
+    <button data-view="market"><span class="nav-icon" aria-hidden="true">◎</span>市场</button>
+    <button data-view="spy"><span class="nav-icon" aria-hidden="true">⌇</span>买卖点</button>
   </nav>
 
   <div class="modal-backdrop" id="modal-backdrop" role="presentation">
@@ -469,8 +739,8 @@
           <div class="field"><label for="exit">出场权利金 / 单位 (USD) *</label><input id="exit" name="exit" type="number" step="any" min="0" placeholder="例如：3.20" required></div>
           <div class="field"><label for="quantity">合约张数 *</label><input id="quantity" name="quantity" type="number" step="1" min="1" placeholder="1" required></div>
           <div class="field"><label for="multiplier">合约乘数 *</label><input id="multiplier" name="multiplier" type="number" step="1" min="1" value="100" required><span class="field-hint">标准美股期权通常为 100；请按合约规格调整。</span></div>
-          <div class="field"><label for="fees">手续费 (USD)</label><input id="fees" name="fees" type="number" step="any" min="0" value="0"></div>
-          <div class="field full"><label for="note">交易复盘</label><textarea id="note" name="note" maxlength="300" placeholder="入场依据是什么？执行中有什么感受？下次会如何调整？"></textarea><span class="field-hint">净盈亏 = 权利金变化 × 张数 × 乘数 − 手续费。仅计算已平仓单腿盈亏，不含行权、指派和保证金。</span></div>
+          <div class="field"><label for="fees">手续费 (USD，返佣填负数)</label><input id="fees" name="fees" type="number" step="any" value="0"></div>
+          <div class="field full"><label for="note">交易复盘</label><textarea id="note" name="note" maxlength="300" placeholder="入场依据是什么？执行中有什么感受？下次会如何调整？"></textarea><span class="field-hint">净盈亏 = 权利金变化 × 张数 × 乘数 − 手续费。行权与指派以 IBKR 报表中的期权已实现盈亏为准。</span></div>
           <div class="form-error" id="form-error" role="alert"></div>
         </div>
         <div class="modal-actions"><button class="button-secondary" id="cancel-modal" type="button">取消</button><button class="button-primary" type="submit">保存交易</button></div>
@@ -494,6 +764,7 @@
         typeof trade.expiration === "string" && trade.expiration !== "" &&
         Number.isFinite(trade.multiplier) && trade.multiplier > 0;
       const calcPnl = (trade) => {
+        if (trade.lots) return trade.netPnL;
         if (!hasOptionDetails(trade)) return null;
         if (Number.isFinite(trade.ibkrRealized)) return trade.ibkrRealized;
         const premiumChange = trade.side === "long" ? trade.exit - trade.entry : trade.entry - trade.exit;
@@ -506,6 +777,7 @@
       let calendarMonth = new Date();
       let trades = [];
       let tradePage = 1;
+      const expandedClosings = new Set();
       let tradeSort = { field: "date", descending: true };
       let editingTradeId = null;
       let serverError = "";
@@ -611,6 +883,13 @@
         $("#profit-factor").textContent = averageLoss ? (averageWin / averageLoss).toFixed(2) : averageWin ? "∞" : "—";
         $("#trade-count").textContent = String(optionTrades.length);
         $("#streak-caption").textContent = optionTrades.length ? `${winners.length} 笔盈利交易` : "开始记录你的交易";
+        const feeTrades = optionTrades.filter((trade) => !Number.isFinite(trade.ibkrRealized) && Number.isFinite(trade.fees));
+        const netFees = feeTrades.reduce((sum, trade) => sum + trade.fees, 0);
+        const unitemized = optionTrades.length - feeTrades.length;
+        $("#total-fees").textContent = feeTrades.length ? money(Math.abs(netFees) < 0.005 ? 0 : netFees) : "—";
+        $("#fees-caption").textContent = unitemized
+          ? "已按返佣净额统计 · " + unitemized + " 笔无费用明细"
+          : "已平仓期权 · 扣减返佣";
         const today = new Date();
         const thisMonth = optionTrades.filter((trade) => {
           const date = new Date(`${trade.date}T00:00:00`);
@@ -646,10 +925,50 @@
         return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
       }
 
+      function chartTradeGroups(records, requested, period, today) {
+        if (requested !== "auto") {
+          return { granularity: requested, groups: groupChartTrades(records, requested, period, today) };
+        }
+        const days = groupChartTrades(records, "day", period, today);
+        if (days.length <= 30) return { granularity: "day", groups: days };
+        const weeks = groupChartTrades(records, "week", period, today);
+        if (weeks.length <= 26) return { granularity: "week", groups: weeks };
+        return { granularity: "month", groups: groupChartTrades(records, "month", period, today) };
+      }
+
+      function chartMonthTicks(dates) {
+        let previousMonth = "", previousYear = "";
+        return dates.flatMap((date, index) => {
+          const monthKey = date.slice(0, 7);
+          if (monthKey === previousMonth) return [];
+          const [year, month] = monthKey.split("-");
+          const newYear = year !== previousYear;
+          previousMonth = monthKey;
+          previousYear = year;
+          const priority = newYear ? 3 : [1, 4, 7, 10].includes(Number(month)) ? 2 : 1;
+          return [{ index, priority, label: (newYear ? year + "年" : "") + Number(month) + "月" }];
+        });
+      }
+
+      function chartDateLabels(ticks, x, width, y, scale = 1) {
+        const visible = [];
+        const labelWidth = (label) => Array.from(label).reduce((sum, char) => sum + (/^[0-9-]$/.test(char) ? 7 : 12), 8);
+        for (const tick of [...ticks].sort((a, b) => b.priority - a.priority || a.index - b.index)) {
+          const half = labelWidth(tick.label) / 2;
+          const position = Math.min(width - half, Math.max(half, x(tick.index)));
+          const separation = 8 / Math.max(.35, scale);
+          if (visible.some((label) => Math.abs(label.position - position) < label.half + half + separation)) continue;
+          visible.push({ ...tick, position, half });
+        }
+        return visible.sort((a, b) => a.index - b.index).map(({ label, position, priority }) =>
+          `<text x="${position}" y="${y}" text-anchor="middle" class="chart-label chart-date-month${priority >= 2 ? " is-key-month" : ""}">${label}</text>`
+        ).join("");
+      }
+
       function renderChart(records = trades) {
         const period = $("#chart-period").value;
-        const granularity = $("#chart-group").value;
-        const groups = groupChartTrades(records, granularity, period, localDateString());
+        const requested = $("#chart-group").value;
+        const { granularity, groups } = chartTradeGroups(records, requested, period, localDateString());
         const width = 620, height = 180, left = 61, right = 12, top = 14, bottom = 27;
         const plotWidth = width - left - right, plotHeight = height - top - bottom;
         let cumulative = 0;
@@ -657,7 +976,7 @@
         const tradeCount = groups.reduce((count, group) => count + group.count, 0);
         const groupLabel = { day: "日", week: "周", month: "月" }[granularity];
         $("#chart-subtitle").textContent = tradeCount
-          ? tradeCount + " 笔平仓 · " + groups.length + " 个交易" + groupLabel + " · 累计净盈亏曲线"
+          ? (requested === "auto" ? "自动按" + groupLabel + " · " : "") + tradeCount + " 笔平仓 · " + groups.length + " 个交易" + groupLabel + " · 累计净盈亏曲线"
           : "所选范围内暂无已平仓交易";
         $("#chart-summary").hidden = groups.length === 0;
         $("#chart-detail").hidden = groups.length === 0;
@@ -684,17 +1003,22 @@
         const area = `${x(0)},${y(0)} ${line} ${x(values.length - 1)},${y(0)}`;
         const grid = [0, .5, 1].map((fraction) => {
           const value = high - fraction * (high - low);
+          if (Math.abs(y(value) - y(0)) < 14 || Math.abs(value) < 0.5) return "";
           const label = `${value < 0 ? "−" : ""}$${Math.abs(value) >= 1000 ? (Math.abs(value) / 1000).toFixed(1) + "k" : Math.round(Math.abs(value))}`;
           return `<line x1="${left}" y1="${y(value)}" x2="${width - right}" y2="${y(value)}" class="chart-gridline"/>
             <text x="${left - 7}" y="${y(value) + 3}" text-anchor="end" class="chart-label">${label}</text>`;
         }).join("");
-        const dates = groups.length > 1
-          ? `<text x="${left}" y="${height - 5}" class="chart-label">${escapeHTML(groups[0].key)}</text>
-             <text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(groups[groups.length - 1].key)}</text>`
-          : `<text x="${width - right}" y="${height - 5}" text-anchor="end" class="chart-label">${escapeHTML(groups[0].key)}</text>`;
-        $("#chart-wrap").innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="累计净盈亏曲线">
+        const dateTicks = chartMonthTicks(groups.map((group) => group.key));
+        const dateGrid = dateTicks.map(({ index, priority }) =>
+          `<line x1="${x(index)}" x2="${x(index)}" y1="${top}" y2="${height - bottom}" class="chart-date-tick${priority >= 2 ? " is-key-month" : ""}"/>`
+        ).join("");
+        const dates = chartDateLabels(dateTicks, x, width, height - 5, ($("#chart-wrap").clientWidth || width) / width);
+        $("#chart-wrap").innerHTML = `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="累计净盈亏曲线，虚线为 0 美元基准">
           <defs><linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#34886c" stop-opacity=".16"/><stop offset="100%" stop-color="#34886c" stop-opacity=".01"/></linearGradient></defs>
-          ${grid}<line x1="${left}" y1="${y(0)}" x2="${width - right}" y2="${y(0)}" class="chart-zero"/><polygon points="${area}" class="chart-area"/><polyline points="${line}" class="chart-line"/>
+          ${grid}${dateGrid}<polygon points="${area}" class="chart-area"/>
+          <line x1="${left}" y1="${y(0)}" x2="${width - right}" y2="${y(0)}" class="performance-zero"/>
+          <text x="${left - 7}" y="${y(0) + 3}" text-anchor="end" class="chart-label performance-zero-label">$0</text>
+          <polyline points="${line}" class="chart-line"/>
           ${groups.map((group, index) => {
             const label = `${group.key}${granularity === "week" ? " 当周（周一开始）" : ""} · ${group.count} 笔 · 净盈亏 ${money(group.pnl)} · 累计 ${money(values[index])}`;
             return `<circle cx="${x(index)}" cy="${y(values[index])}" r="3.3" data-chart-index="${index}" class="chart-dot"><title>${escapeHTML(label)}</title></circle>`;
@@ -730,7 +1054,7 @@
       }
 
       function tradePnLRatio(trade, pnl = calcPnl(trade)) {
-        const premium = trade.entry * trade.quantity * trade.multiplier;
+        const premium = trade.lots ? trade.openingPremium : trade.entry * trade.quantity * trade.multiplier;
         if (pnl === null || !Number.isFinite(premium) || premium <= 0) return null;
         const ratio = pnl / premium;
         return Number.isFinite(ratio) ? ratio : null;
@@ -766,11 +1090,51 @@
         }).map(({ trade }) => trade);
       }
 
+      function openingOrderKey(lot) {
+        return lot.openedAt || (lot.openDate ? lot.openDate + "T~" : "~");
+      }
+
+      function groupClosedTrades(records) {
+        const closings = new Map();
+        const rows = [];
+        for (const trade of records) {
+          if (!trade.ibkrCloseId) {
+            rows.push([trade]);
+            continue;
+          }
+          if (!closings.has(trade.ibkrCloseId)) {
+            const lots = [];
+            closings.set(trade.ibkrCloseId, lots);
+            rows.push(lots);
+          }
+          closings.get(trade.ibkrCloseId).push(trade);
+        }
+        return rows.map((lots) => {
+          const first = lots[0];
+          if (lots.length === 1) return first;
+          lots.sort((a, b) => {
+            const left = openingOrderKey(a);
+            const right = openingOrderKey(b);
+            return left < right ? -1 : left > right ? 1 : 0;
+          });
+          const quantity = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+          const openingPremium = lots.reduce((sum, lot) => sum + lot.entry * lot.quantity * lot.multiplier, 0);
+          const weightedPrice = (field) => lots.reduce((sum, lot) => sum + lot[field] * lot.quantity, 0) / quantity;
+          return {
+            ...first, lots, quantity, openingPremium,
+            openDate: lots.every((lot) => lot.openDate === first.openDate) ? first.openDate : "",
+            entry: weightedPrice("entry"), exit: weightedPrice("exit"),
+            netPnL: lots.reduce((sum, lot) => sum + calcPnl(lot), 0),
+            note: [...new Set(lots.map((lot) => lot.note).filter(Boolean))].join(" / ")
+          };
+        });
+      }
+
       function filteredTrades() {
         const query = $("#trade-search").value.trim().toLocaleLowerCase();
         const side = $("#side-filter").value;
         const result = $("#result-filter").value;
-        const filtered = trades
+        const filtered = groupClosedTrades(trades)
           .filter((trade) => side === "all" || trade.side === side)
           .filter((trade) => {
             const pnl = calcPnl(trade);
@@ -781,7 +1145,8 @@
         return sortTrades(filtered, tradeSort);
       }
 
-      function renderTrades() {
+      function renderTrades(resetScroll = false) {
+        if (resetScroll) $("#trade-scroll").scrollTop = 0;
         const filtered = filteredTrades();
         const pageSize = Number($("#trade-page-size").value);
         const pageCount = Math.ceil(filtered.length / pageSize);
@@ -799,29 +1164,42 @@
           ? escapeHTML(serverError)
           : "还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。";
         $("#trade-rows").innerHTML = page.map((trade) => {
-          const pnl = calcPnl(trade);
-          const ratio = tradePnLRatio(trade, pnl);
-          const days = holdingDays(trade);
-          const optionLabel = hasOptionDetails(trade)
-            ? trade.optionType === "call" ? "看涨 Call" : "看跌 Put"
-            : "";
-          const directionLabel = optionLabel
-            ? trade.side === "long" ? "买入期权" : "卖出期权"
-            : trade.side === "long" ? "旧版做多" : "旧版做空";
-          return `<tr>
-            <td><span class="asset-name">${escapeHTML(trade.asset)}</span><span class="asset-market">${optionLabel ? `${optionLabel} · 行权 ${escapeHTML(formatUSD(trade.strike))} · 到期 ${escapeHTML(trade.expiration)}` : "旧版记录 · 缺少期权信息，币种未知"}</span></td>
-            <td><span class="side-pill ${trade.side}">${directionLabel}</span></td>
-            <td class="trade-number">${escapeHTML(trade.openDate || "—")}</td>
-            <td class="trade-number">${escapeHTML(trade.date)}</td>
-            <td class="trade-number">${days === null ? "—" : days.toLocaleString("zh-CN") + " 天"}</td>
-            <td class="trade-number">${Number.isFinite(trade.ibkrRealized) ? `— → ${formatUSD(trade.exit)}` : optionLabel ? `${formatUSD(trade.entry)} → ${formatUSD(trade.exit)}` : `${Number(trade.entry).toLocaleString()} → ${Number(trade.exit).toLocaleString()}`}</td>
-            <td class="trade-number">${Number(trade.quantity).toLocaleString("en-US")}</td>
-            <td class="trade-number result-cell ${pnl > 0 ? "positive" : pnl < 0 ? "negative" : ""}">${pnl === null ? "—" : `${pnl > 0 ? "+" : ""}${money(pnl)}`}</td>
-            <td class="trade-number ${ratio > 0 ? "positive" : ratio < 0 ? "negative" : ""}">${ratio === null ? "—" : pnlPercent.format(ratio)}</td>
-            <td class="note-cell" title="${escapeHTML(trade.note || "")}">${escapeHTML(trade.note || "—")}</td>
-            <td>${Number.isFinite(trade.ibkrRealized) ? "" : `<button class="row-action" type="button" data-edit="${escapeHTML(trade.id)}" aria-label="编辑 ${escapeHTML(trade.asset)} 交易">${optionLabel ? "编辑" : "补全"}</button>`}<button class="row-action" type="button" data-delete="${escapeHTML(trade.id)}" aria-label="删除 ${escapeHTML(trade.asset)} 交易">删除</button></td>
-          </tr>`;
+          const expanded = trade.lots && expandedClosings.has(trade.ibkrCloseId);
+          return renderTradeRow(trade, false, expanded) +
+            (expanded ? trade.lots.map((lot) => renderTradeRow(lot, true)).join("") : "");
         }).join("");
+      }
+
+      function renderTradeRow(trade, isLot, expanded = false) {
+        const pnl = calcPnl(trade);
+        const ratio = tradePnLRatio(trade, pnl);
+        const days = holdingDays(trade);
+        const optionLabel = hasOptionDetails(trade)
+          ? trade.optionType === "call" ? "看涨 Call" : "看跌 Put"
+          : "";
+        const directionLabel = optionLabel
+          ? trade.side === "long" ? "买入期权" : "卖出期权"
+          : trade.side === "long" ? "旧版做多" : "旧版做空";
+        const openingLabel = isLot && trade.openedAt
+          ? trade.openedAt.replace("T", " ")
+          : trade.openDate || (trade.lots && trade.lots.some((lot) => lot.openDate) ? "见批次" : "—");
+        const rowAttributes = trade.lots
+          ? ` class="trade-summary" data-expand-close="${escapeHTML(trade.ibkrCloseId)}"`
+          : isLot ? ' class="trade-lot"' : "";
+        const evidenceKey = trade.ibkrCloseId ? "close:" + trade.ibkrCloseId : "trade:" + trade.id;
+        return `<tr${rowAttributes}${isLot ? "" : ` data-review-row="${escapeHTML(evidenceKey)}" tabindex="-1"`}>
+          <td><span class="asset-name">${isLot ? "开仓批次 · " : ""}${escapeHTML(trade.asset)}</span><span class="asset-market">${optionLabel ? `${optionLabel} · 行权 ${escapeHTML(formatUSD(trade.strike))} · 到期 ${escapeHTML(trade.expiration)}` : "旧版记录 · 缺少期权信息，币种未知"}</span></td>
+          <td><span class="side-pill ${trade.side}">${directionLabel}</span></td>
+          <td class="trade-number">${escapeHTML(openingLabel)}</td>
+          <td class="trade-number">${escapeHTML(trade.date)}</td>
+          <td class="trade-number">${days === null ? "—" : days.toLocaleString("zh-CN") + " 天"}</td>
+          <td class="trade-number">${Number.isFinite(trade.ibkrRealized) ? `— → ${formatUSD(trade.exit)}` : optionLabel ? `${formatUSD(trade.entry)} → ${formatUSD(trade.exit)}` : `${Number(trade.entry).toLocaleString()} → ${Number(trade.exit).toLocaleString()}`}</td>
+          <td class="trade-number">${Number(trade.quantity).toLocaleString("en-US")}</td>
+          <td class="trade-number result-cell ${pnl > 0 ? "positive" : pnl < 0 ? "negative" : ""}">${pnl === null ? "—" : `${pnl > 0 ? "+" : ""}${money(pnl)}`}</td>
+          <td class="trade-number ${ratio > 0 ? "positive" : ratio < 0 ? "negative" : ""}">${ratio === null ? "—" : pnlPercent.format(ratio)}</td>
+          <td class="note-cell" title="${escapeHTML(trade.note || "")}">${escapeHTML(trade.note || "—")}</td>
+          <td>${trade.lots ? `<button class="row-action trade-expand" type="button" aria-expanded="${Boolean(expanded)}">${expanded ? "收起" : "展开"} ${trade.lots.length} 个批次</button>` : `${Number.isFinite(trade.ibkrRealized) ? "" : `<button class="row-action" type="button" data-edit="${escapeHTML(trade.id)}" aria-label="编辑 ${escapeHTML(trade.asset)} 交易">${optionLabel ? "编辑" : "补全"}</button>`}<button class="row-action" type="button" data-delete="${escapeHTML(trade.id)}" aria-label="删除 ${escapeHTML(trade.asset)} 交易">删除</button>`}</td>
+        </tr>`;
       }
 
       function renderCalendar() {
@@ -889,7 +1267,15 @@
         renderCalendar();
       }
 
-      function render() { renderStats(); renderCalendar(); renderTrades(); }
+      function render() {
+        renderStats();
+        renderCalendar();
+        renderTrades();
+        if (!$("#spy-view").hidden) {
+          renderSPYSymbols();
+          if (spyHistory) renderSPY();
+        }
+      }
 
       function openModal(trade = null) {
         editingTradeId = trade?.id || null;
@@ -987,7 +1373,7 @@
             !Number.isFinite(trade.strike) || trade.strike <= 0 ||
             !Number.isFinite(trade.entry) || trade.entry <= 0 || !Number.isFinite(trade.exit) || trade.exit < 0 ||
             !Number.isInteger(trade.quantity) || trade.quantity <= 0 ||
-            !Number.isInteger(trade.multiplier) || trade.multiplier <= 0 || !Number.isFinite(trade.fees) || trade.fees < 0) {
+            !Number.isInteger(trade.multiplier) || trade.multiplier <= 0 || !Number.isFinite(trade.fees)) {
           error.textContent = "请检查期权信息：开仓日不能晚于平仓日，到期日不能早于平仓日，价格、张数、乘数和手续费需有效。";
           error.style.display = "block";
           return;
@@ -1021,6 +1407,18 @@
         }
       });
       $("#trade-rows").addEventListener("click", async (event) => {
+        const summaryRow = event.target.closest("tr[data-expand-close]");
+        if (summaryRow) {
+          const closeId = summaryRow.dataset.expandClose;
+          const restoreFocus = summaryRow.contains(document.activeElement);
+          if (expandedClosings.has(closeId)) expandedClosings.delete(closeId);
+          else expandedClosings.add(closeId);
+          renderTrades();
+          if (restoreFocus) {
+            $("#trade-rows").querySelector(`[data-expand-close="${closeId}"] .trade-expand`)?.focus();
+          }
+          return;
+        }
         const editButton = event.target.closest("[data-edit]");
         if (editButton) {
           const trade = trades.find((item) => item.id === editButton.dataset.edit);
@@ -1045,7 +1443,7 @@
       ["trade-search", "side-filter", "result-filter", "trade-page-size"].forEach((selector) => {
         $(`#${selector}`).addEventListener(selector === "trade-search" ? "input" : "change", () => {
           tradePage = 1;
-          renderTrades();
+          renderTrades(true);
         });
       });
       $("#trade-head").addEventListener("click", (event) => {
@@ -1059,18 +1457,26 @@
         $("#trade-head th[aria-sort]")?.removeAttribute("aria-sort");
         button.parentElement.setAttribute("aria-sort", descending ? "descending" : "ascending");
         tradePage = 1;
-        renderTrades();
+        renderTrades(true);
       });
       $("#trade-prev-page").addEventListener("click", () => {
         tradePage--;
-        renderTrades();
+        renderTrades(true);
       });
       $("#trade-next-page").addEventListener("click", () => {
         tradePage++;
-        renderTrades();
+        renderTrades(true);
       });
       $("#chart-period").addEventListener("change", () => renderChart());
       $("#chart-group").addEventListener("change", () => renderChart());
+      let accountChartWidth = 0;
+      new ResizeObserver(([entry]) => {
+        const width = Math.round(entry.contentRect.width);
+        if (width && width !== accountChartWidth) {
+          accountChartWidth = width;
+          if ($("#chart-group").value) renderChart();
+        }
+      }).observe($("#chart-wrap"));
       $("#import-ibkr").addEventListener("click", () => $("#ibkr-files").click());
       $("#ibkr-files").addEventListener("change", async (event) => {
         const input = event.target;
@@ -1120,36 +1526,847 @@
         }
       });
       const reviewToday = localDateString();
-      $("#review-from").value = `${reviewToday.slice(0, 7)}-01`;
+      $("#review-from").value = `${reviewToday.slice(0, 4)}-01-01`;
       $("#review-to").value = reviewToday;
-      $("#review-form").addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const button = event.currentTarget.querySelector("button");
-        const feedback = $("#review-feedback");
-        const report = $("#review-report");
-        const from = $("#review-from").value;
-        const to = $("#review-to").value;
-        report.hidden = true;
-        if (from > to) {
-          feedback.textContent = "结束日期应等于或晚于开始日期。";
+      let activeReview;
+      let reviewSequence = 0;
+      let reviewPreferencesLoaded = false;
+      let reviewDatesEdited = false;
+      let savedReviewPreferences = { datePreset: "ytd", watchSymbols: [], compareSides: true };
+      const pendingReviewPreferences = new Map();
+      const reviewPreferenceSignals = new Map();
+      let editingReviewRule;
+      let reviewRuleSaving = false;
+      let reviewBusy = false;
+
+      function appendReviewInline(element, text) {
+        const parts = text.split(/(\*\*[^*]+\*\*|__[^_]+__)/g);
+        parts.forEach((part, index) => {
+          if (index % 2 === 0) {
+            element.append(part);
+          } else {
+            const bold = document.createElement("strong");
+            bold.textContent = part.slice(2, -2);
+            element.append(bold);
+          }
+        });
+      }
+
+      function reviewTableCells(line) {
+        return line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/)
+          .map((cell) => cell.trim().replace(/\\\|/g, "|"));
+      }
+
+      function renderReviewMarkdown(text) {
+        const fragment = document.createDocumentFragment();
+        const lines = text.replace(/\r\n?/g, "\n").split("\n");
+        const headline = /^\s*(#{1,6})\s+(.+)$/;
+        const listItem = /^\s*([-+*]|\d+[.)])\s+(.+)$/;
+        const isTable = (i) => {
+          if (!lines[i]?.includes("|") || !lines[i + 1]?.includes("|")) return false;
+          const cells = reviewTableCells(lines[i]);
+          const separators = reviewTableCells(lines[i + 1]);
+          return cells.length === separators.length && separators.every((cell) => /^:?-{3,}:?$/.test(cell));
+        };
+        for (let i = 0; i < lines.length;) {
+          const line = lines[i];
+          const heading = line.match(headline);
+          const item = line.match(listItem);
+          if (!line.trim()) {
+            i++;
+          } else if (heading) {
+            const element = document.createElement(heading[1].length <= 2 ? "h3" : "h4");
+            appendReviewInline(element, heading[2]);
+            fragment.append(element);
+            i++;
+          } else if (isTable(i)) {
+            const wrapper = document.createElement("div");
+            wrapper.className = "review-table";
+            const table = document.createElement("table");
+            const head = table.createTHead().insertRow();
+            const headers = reviewTableCells(line);
+            for (const value of headers) {
+              const cell = document.createElement("th");
+              cell.scope = "col";
+              appendReviewInline(cell, value);
+              head.append(cell);
+            }
+            const body = table.createTBody();
+            i += 2;
+            while (i < lines.length && lines[i].includes("|")) {
+              const cells = reviewTableCells(lines[i]);
+              const row = body.insertRow();
+              headers.forEach((_, column) => appendReviewInline(row.insertCell(), cells[column] || ""));
+              i++;
+            }
+            wrapper.append(table);
+            fragment.append(wrapper);
+          } else if (item) {
+            const ordered = /^\d/.test(item[1]);
+            const list = document.createElement(ordered ? "ol" : "ul");
+            if (ordered) list.start = parseInt(item[1], 10);
+            for (; i < lines.length; i++) {
+              const next = lines[i].match(listItem);
+              if (!next || /^\d/.test(next[1]) !== ordered) break;
+              const li = document.createElement("li");
+              appendReviewInline(li, next[2]);
+              list.append(li);
+            }
+            fragment.append(list);
+          } else {
+            const paragraph = document.createElement("p");
+            const content = [line];
+            for (i++; i < lines.length && lines[i].trim() && !headline.test(lines[i]) &&
+                !listItem.test(lines[i]) && !isTable(i); i++) {
+              content.push(lines[i]);
+            }
+            appendReviewInline(paragraph, content.join("\n"));
+            fragment.append(paragraph);
+          }
+        }
+        return fragment;
+      }
+
+      function reviewTradeKey(trade) {
+        return trade.ibkrCloseId ? "close:" + trade.ibkrCloseId : "trade:" + trade.id;
+      }
+
+      function spyEvidenceDates(records, key) {
+        const matching = records.filter((trade) => reviewTradeKey(trade) === key && spySymbolPattern.test(trade.asset.toUpperCase()));
+        if (!matching.length) return [];
+        const openings = [...new Set(matching.map((trade) => trade.openDate).filter(Boolean))].sort();
+        const closings = [...new Set(matching.map((trade) => trade.date).filter(Boolean))].sort();
+        const { side, asset } = matching[0];
+        const symbol = asset.toUpperCase();
+        return [
+          ...openings.map((date) => ({ date, side, symbol, kind: "open", label: openings.length > 1 ? "开仓 " + date.slice(5) + " 日 K" : "开仓日 K" })),
+          ...closings.map((date) => ({ date, side, symbol, label: closings.length > 1 ? "平仓 " + date.slice(5) + " 日 K" : "平仓日 K" }))
+        ];
+      }
+
+      function appendReviewSPYBatch(parent, evidence) {
+        const batches = new Map();
+        for (const key of new Set(Object.values(evidence))) {
+          for (const point of spyEvidenceDates(trades, key)) {
+            if (point.kind !== "open") continue;
+            if (!batches.has(point.symbol)) batches.set(point.symbol, { dates: new Set(), sides: new Set() });
+            const batch = batches.get(point.symbol);
+            batch.dates.add(point.date);
+            batch.sides.add(point.side);
+          }
+        }
+        for (const [symbol, { dates, sides }] of batches) {
+          if (dates.size < 2) continue;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button-secondary";
+          button.dataset.reviewSpyBatch = [...dates].sort().join(",");
+          button.dataset.reviewSpySide = sides.size === 1 ? [...sides][0] : "all";
+          button.dataset.reviewSpySymbol = symbol;
+          button.textContent = "批量查看 " + symbol + " 开仓日 K · " + dates.size + " 天";
+          parent.append(button);
+        }
+      }
+
+      function linkReviewEvidence(body, evidence) {
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+        const textNodes = [];
+        while (walker.nextNode()) textNodes.push(walker.currentNode);
+        for (const node of textNodes) {
+          const text = node.textContent;
+          const matches = [...text.matchAll(/\[(T[a-f0-9]{16})\]/g)].filter((match) => Object.hasOwn(evidence, match[1]));
+          if (!matches.length) continue;
+          const fragment = document.createDocumentFragment();
+          let start = 0;
+          for (const match of matches) {
+            fragment.append(text.slice(start, match.index));
+            const link = document.createElement("button");
+            link.type = "button";
+            link.className = "review-evidence";
+            link.dataset.reviewTrade = evidence[match[1]];
+            link.textContent = "查看交易";
+            link.title = "交易引用 " + match[1];
+            fragment.append(link);
+            for (const point of spyEvidenceDates(trades, link.dataset.reviewTrade)) {
+              const chartLink = document.createElement("button");
+              chartLink.type = "button";
+              chartLink.className = "review-evidence";
+              chartLink.dataset.reviewSpyDate = point.date;
+              chartLink.dataset.reviewSpySide = point.side;
+              chartLink.dataset.reviewSpySymbol = point.symbol;
+              chartLink.textContent = point.label;
+              chartLink.title = "查看 " + point.symbol + " 日 K · " + point.date;
+              fragment.append(" ", chartLink);
+            }
+            start = match.index + match[0].length;
+          }
+          fragment.append(text.slice(start));
+          node.replaceWith(fragment);
+        }
+      }
+
+      $("#review-chat").addEventListener("click", (event) => {
+        const chartLink = event.target.closest("[data-review-spy-date], [data-review-spy-batch]");
+        if (chartLink) {
+          const batch = chartLink.dataset.reviewSpyBatch;
+          spySymbol = chartLink.dataset.reviewSpySymbol;
+          spySymbols.add(spySymbol);
+          pendingSPYReview = {
+            dates: batch ? batch.split(",") : [chartLink.dataset.reviewSpyDate],
+            side: chartLink.dataset.reviewSpySide,
+            batch: Boolean(batch)
+          };
+          returnToReview = { link: chartLink, top: window.scrollY };
+          $("#spy-back-review").hidden = false;
+          showView("spy");
           return;
         }
-        button.disabled = true;
-        feedback.textContent = "正在生成复盘…";
+        const link = event.target.closest("[data-review-trade]");
+        if (!link) return;
+        const key = link.dataset.reviewTrade;
+        const exists = trades.some((trade) => key === reviewTradeKey(trade));
+        if (!exists) {
+          showToast("这笔交易已不在交易记录中");
+          return;
+        }
+        $("#trade-search").value = "";
+        $("#side-filter").value = "all";
+        $("#result-filter").value = "all";
+        const index = filteredTrades().findIndex((trade) =>
+          key === reviewTradeKey(trade));
+        tradePage = Math.floor(index / Number($("#trade-page-size").value)) + 1;
+        if (key.startsWith("close:")) expandedClosings.add(key.slice(6));
+        renderTrades();
+        showView("trades");
+        const row = [...$("#trade-rows").querySelectorAll("[data-review-row]")]
+          .find((item) => item.dataset.reviewRow === key);
+        row?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: "center", behavior: "instant" });
+      });
+
+      function applyReviewPreferences(prefs) {
+        savedReviewPreferences = prefs;
+        renderReviewRules();
+        renderReviewPreferenceTags();
+        $("#review-default-range").value = prefs.datePreset;
+        $("#review-watch-symbols").value = (prefs.watchSymbols || []).join(", ");
+        const skip = $("#review-skip-preferences").checked;
+        if (!reviewDatesEdited) setReviewDefaultDates(skip ? "ytd" : prefs.datePreset);
+      }
+
+      function setReviewDefaultDates(preset) {
+        const today = localDateString();
+        $("#review-from").value = reviewDefaultStart(preset, today);
+        $("#review-to").value = today;
+      }
+
+      function reviewDefaultStart(preset, today) {
+        if (preset !== "ytd") {
+          const date = new Date(today + "T00:00:00Z");
+          date.setUTCDate(date.getUTCDate() - Number(preset) + 1);
+          return date.toISOString().slice(0, 10);
+        }
+        return today.slice(0, 4) + "-01-01";
+      }
+
+      for (const field of ["#review-from", "#review-to"]) {
+        $(field).addEventListener("input", () => { reviewDatesEdited = true; });
+      }
+
+      $("#review-skip-preferences").addEventListener("change", (event) => {
+        const skip = event.target.checked;
+        $("#review-preference-mode").hidden = !skip;
+        if (!reviewDatesEdited) setReviewDefaultDates(skip ? "ytd" : savedReviewPreferences.datePreset);
+      });
+
+      function showReviewScope(scope, summary) {
+        const label = $("#review-scope");
+        label.textContent = `${scope.from} 至 ${scope.to} · ${summary.count} 笔 · 净盈亏 ${money(summary.netPnLUSD)} · ${summary.model}` +
+          (summary.preferenceUsage?.skipped ? " · 已关闭保存的偏好" : "");
+        label.hidden = false;
+        $("#review-chat").hidden = false;
+        $("#review-followup").hidden = false;
+        $("#review-form button").textContent = "开始新复盘";
+      }
+
+      function setReviewBusy(busy) {
+        reviewBusy = busy;
+        document.querySelectorAll("#review-form button, #review-question-form button").forEach((button) => {
+          button.disabled = busy;
+        });
+      }
+
+      async function loadReviewPreferences() {
+        if (reviewPreferencesLoaded) return;
+        reviewPreferencesLoaded = true;
         try {
-          const result = await apiRequest("/api/review", {
-            method: "POST",
-            headers: { "X-Trade-Review": "1" },
-            body: JSON.stringify({ from, to })
+          applyReviewPreferences(await apiRequest("/api/review/preferences"));
+        } catch (error) {
+          reviewPreferencesLoaded = false;
+          $("#review-feedback").textContent = error.message;
+        }
+      }
+
+      const reviewPreferenceLabels = {
+        datePreset: "默认日期范围",
+        watchSymbols: "关注标的",
+        compareSides: "首轮多空对照"
+      };
+
+      function reviewPreferenceValue(key, value) {
+        if (key === "datePreset") return value === "ytd" ? "今年以来" : "近 " + value + " 天";
+        if (key === "watchSymbols") return (value || []).join("、") || "未设置";
+        return value ? "开启" : "关闭";
+      }
+
+      function suggestReviewPreferences(text) {
+        const explicit = text.match(/^(?:请\s*)?(?:以后|今后|从现在起|每次(?:复盘)?|下次起)\s*[:：,，]?\s*(?:都\s*)?(.+)$/);
+        if (!explicit) return null;
+        const clauses = explicit[1].split(/[,，；;。]+/).map((item) => item.trim()).filter(Boolean);
+        const patch = {};
+        let readingSymbols = false;
+        for (const clause of clauses) {
+          const date = clause.match(/^(?:默认\s*)?(?:复盘|看|用)?\s*(今年以来|年初至今|近\s*(30|90)\s*天)$/);
+          const watch = clause.match(/^(?:默认\s*)?(?:关注|看)\s*([A-Za-z0-9][A-Za-z0-9.-]{0,14}(?:\s*[、/]\s*[A-Za-z0-9][A-Za-z0-9.-]{0,14})*)$/);
+          const extra = readingSymbols && /^[A-Z0-9][A-Z0-9.-]{0,14}$/.test(clause);
+          if (watch || extra) {
+            patch.watchSymbols ??= [];
+            patch.watchSymbols.push(...(watch ? watch[1].split(/[、/]/) : [clause]).map((value) => value.trim().toUpperCase()));
+            readingSymbols = true;
+            continue;
+          }
+          readingSymbols = false;
+          if (date) patch.datePreset = date[2] || "ytd";
+          else if (/^(?:默认\s*)?(?:清空|取消)关注标的$/.test(clause)) patch.watchSymbols = [];
+          else if (/^(?:默认\s*)?(?:不做|不用|关闭|取消)\s*(?:首轮)?(?:多空对照|Long\s*和\s*Short\s*对照)$/i.test(clause)) patch.compareSides = false;
+          else if (/^(?:默认\s*)?(?:(?:开启|做|按)?\s*(?:首轮)?多空对照|Long\s*和\s*Short\s*分开|多空分开)$/i.test(clause)) patch.compareSides = true;
+          else return null;
+        }
+        if (patch.watchSymbols) patch.watchSymbols = [...new Set(patch.watchSymbols)];
+        return Object.keys(patch).length ? patch : null;
+      }
+
+      function addReviewPreferenceTags(patch, rule) {
+        const previousSize = pendingReviewPreferences.size;
+        for (const [key, value] of Object.entries(patch || {})) {
+          pendingReviewPreferences.set(key, { key, value });
+        }
+        if (rule) pendingReviewPreferences.set("rule:" + rule.text, { rule });
+        renderReviewPreferenceTags();
+        if (pendingReviewPreferences.size > previousSize) {
+          const status = $("#review-tags-status");
+          status.hidden = false;
+          status.textContent = "已发现偏好，点击待启用标签即可保存";
+        }
+      }
+
+      function renderReviewPreferenceTags() {
+        const strip = $("#review-preference-tags");
+        strip.replaceChildren();
+        const status = $("#review-tags-status");
+        function tag(label, title, active, pending, action) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "review-tag";
+          button.textContent = label;
+          button.title = title;
+          if (active !== undefined) button.setAttribute("aria-pressed", String(active));
+          if (pending) button.dataset.pending = "";
+          button.addEventListener("click", async () => {
+            status.hidden = false;
+            if (reviewRuleSaving) {
+              status.textContent = "正在保存另一项偏好，请稍候";
+              return;
+            }
+            reviewRuleSaving = button.disabled = true;
+            button.textContent = "正在保存 · " + label;
+            status.textContent = "正在保存偏好…";
+            try {
+              status.textContent = await action();
+            } catch (error) {
+              status.textContent = "偏好保存失败：" + error.message;
+            } finally {
+              button.textContent = label;
+              reviewRuleSaving = button.disabled = false;
+            }
           });
-          feedback.textContent = `${from} 至 ${to} · ${result.count} 笔 · 净盈亏 ${money(result.netPnLUSD)} · ${result.model}`;
-          report.textContent = result.report;
-          report.hidden = false;
+          strip.append(button);
+        }
+
+        const compareSides = savedReviewPreferences.compareSides;
+        tag("首轮多空对照", "点击切换首轮多空对照", compareSides, false, async () => {
+          const latest = await apiRequest("/api/review/preferences");
+          await saveReviewPreferences({ ...latest, compareSides: !compareSides });
+          return compareSides ? "已关闭首轮多空对照" : "已启用首轮多空对照";
+        });
+        const rules = savedReviewPreferences.rules || [];
+        for (const rule of rules.filter((item) => item.kind === "style")) {
+          tag(rule.text, rule.scope || "点击切换启用状态", rule.enabled, false, async () => {
+            await changeReviewRule("PUT", { ...rule, enabled: !rule.enabled });
+            return rule.enabled ? "偏好已停用" : "偏好已启用，适用于后续复盘";
+          });
+        }
+        for (const [id, candidate] of pendingReviewPreferences) {
+          const { key, value, rule } = candidate;
+          const alreadySaved = rule ? rules.some((item) => item.text === rule.text && item.kind === rule.kind) :
+            reviewPreferenceValue(key, value) === reviewPreferenceValue(key, savedReviewPreferences[key]);
+          if (alreadySaved) {
+            pendingReviewPreferences.delete(id);
+            continue;
+          }
+          const label = rule ? rule.text : reviewPreferenceLabels[key] + " · " + reviewPreferenceValue(key, value);
+          const recordsOnly = rule?.kind === "data";
+          tag((recordsOnly ? "启用（仅记录）" : "启用") + " · " + label,
+            recordsOnly ? "启用后保存为数据规则，暂不自动筛选交易" : "点击保存并启用", false, true, async () => {
+              if (rule) {
+                await changeReviewRule("POST", rule);
+              } else {
+                const latest = await apiRequest("/api/review/preferences");
+                await saveReviewPreferences({ ...latest, [key]: value });
+              }
+              return recordsOnly ? "数据规则已保存，暂不自动筛选交易" : "偏好已启用，适用于后续复盘";
+            });
+        }
+      }
+
+      function observeReviewPreference(question, sessionId) {
+        if (!sessionId) return;
+        const text = question.replace(/[。！!，,]$/, "").trim();
+        const conclusionsFirst = /^(?:(?:这次|本次)\s*)?(?:请\s*)?(?:先给结论|先说结论|结论放在最前面)$/.test(text);
+        const brief = /^(?:(?:这次|本次)\s*)?(?:请\s*)?(?:回答简短一点|回答简洁一点|简短一点|简洁一点)$/.test(text);
+        const compare = /^(?:(?:这次|本次)\s*)?(?:请\s*)?(?:把)?(?:Long\s*(?:和|与|\/|、)\s*Short|多空)\s*(?:分开看|分开比较|分别统计)$/i.test(text);
+        const signal = conclusionsFirst ? "先给结论" : brief ? "回答简短一点" : compare ? "首轮多空对照" : "";
+        if (!signal) return;
+        const sessions = reviewPreferenceSignals.get(signal) || new Set();
+        sessions.add(sessionId);
+        reviewPreferenceSignals.set(signal, sessions);
+        if (sessions.size < 2) return;
+        if (compare) addReviewPreferenceTags({ compareSides: true });
+        else addReviewPreferenceTags(null, { text: signal, kind: "style", enabled: true });
+      }
+
+      async function saveReviewPreferences(prefs) {
+        const saved = await apiRequest("/api/review/preferences", {
+          method: "PUT", headers: { "X-Trade-Review": "1" }, body: JSON.stringify(prefs)
+        });
+        applyReviewPreferences(saved);
+        return saved;
+      }
+
+      $("#review-manage-preferences").addEventListener("click", () => $("#review-preferences").showModal());
+      $("#review-close-preferences").addEventListener("click", () => $("#review-preferences").close());
+      $("#review-preferences").addEventListener("close", () => {
+        $("#review-rule-editor").hidden = true;
+      });
+
+      $("#review-preferences-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = event.currentTarget.querySelector("button");
+        const feedback = $("#review-preferences-status");
+        button.disabled = true;
+        try {
+          await saveReviewPreferences({
+            datePreset: $("#review-default-range").value,
+            watchSymbols: $("#review-watch-symbols").value.split(/[,，\s]+/).filter(Boolean),
+            compareSides: savedReviewPreferences.compareSides
+          });
+          feedback.textContent = "已保存，适用于后续复盘";
         } catch (error) {
           feedback.textContent = error.message;
         } finally {
           button.disabled = false;
         }
+      });
+
+      function renderReviewRules() {
+        const list = $("#review-rules");
+        list.replaceChildren();
+        for (const rule of savedReviewPreferences.rules || []) {
+          const row = document.createElement("li");
+          row.className = "review-rule-row";
+          const content = document.createElement("div");
+          const title = document.createElement("strong");
+          title.textContent = rule.text;
+          content.append(title);
+          const labels = [rule.kind === "data" ? "仅记录" : "", rule.scope, rule.enabled ? "" : "已停用"].filter(Boolean);
+          if (labels.length) {
+            const detail = document.createElement("p");
+            detail.className = "panel-subtitle";
+            detail.textContent = labels.join(" · ");
+            content.append(detail);
+          }
+          const actions = document.createElement("div");
+          actions.className = "review-rule-actions";
+          const choices = [["edit", "编辑"], ["delete", "删除"]];
+          if (rule.kind === "data") choices.unshift(["toggle", rule.enabled ? "停用" : "启用"]);
+          for (const [action, text] of choices) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "button-secondary";
+            button.dataset.ruleAction = action;
+            button.dataset.ruleId = rule.id;
+            button.textContent = text;
+            button.setAttribute("aria-label", text + " " + rule.text);
+            actions.append(button);
+          }
+          row.append(content, actions);
+          list.append(row);
+        }
+      }
+
+      function openReviewRuleEditor(rule = {}) {
+        editingReviewRule = rule.id;
+        $("#review-rule-title").textContent = rule.id ? "编辑偏好" : "新增偏好";
+        $("#review-rule-text").value = rule.text || "";
+        $("#review-rule-kind").value = rule.kind || "style";
+        $("#review-rule-scope").value = rule.scope || "";
+        $("#review-rule-options").open = Boolean(rule.scope || rule.kind === "data");
+        $("#review-rule-editor").hidden = false;
+        $("#review-rules-status").textContent = "";
+        $("#review-rule-text").focus();
+      }
+
+      function proposeReviewRule(question) {
+        const match = question.match(/^(?:请\s*)?(?:以后|今后|从现在起|每次(?:复盘)?|下次起)\s*[:：,，]?\s*(?:都\s*)?(.+)$/);
+        if (!match || /(?:这次|本次)[^，。；]*[?？]/.test(match[1]) || Array.from(match[1]).length > 500) return null;
+        const text = match[1].trim();
+        if (!text) return null;
+        const likelyStyle = /简短|简洁|术语|排版|语气|结论.{0,6}(?:先|最前)|报告.{0,6}(?:表格|分段)|先给结论/.test(text);
+        return { text, kind: likelyStyle ? "style" : "data", enabled: true };
+      }
+
+      async function changeReviewRule(method, rule) {
+        const endpoint = "/api/review/rules" + (rule.id ? "?id=" + encodeURIComponent(rule.id) : "");
+        const options = { method, headers: { "X-Trade-Review": "1" } };
+        if (method !== "DELETE") options.body = JSON.stringify(rule);
+        const saved = await apiRequest(endpoint, options);
+        const rules = savedReviewPreferences.rules || [];
+        savedReviewPreferences = {
+          ...savedReviewPreferences,
+          rules: method === "POST" ? [...rules, saved] : rules.flatMap((item) =>
+            item.id === rule.id ? (method === "DELETE" ? [] : [saved]) : [item])
+        };
+        renderReviewRules();
+        renderReviewPreferenceTags();
+      }
+
+      $("#review-add-rule").addEventListener("click", () => {
+        if (!reviewRuleSaving) openReviewRuleEditor();
+      });
+      $("#review-cancel-rule").addEventListener("click", () => {
+        if (!reviewRuleSaving) $("#review-rule-editor").hidden = true;
+      });
+      $("#review-rule-editor").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (reviewRuleSaving) return;
+        const button = event.currentTarget.querySelector("button[type='submit']");
+        const status = $("#review-rules-status");
+        const rule = {
+          id: editingReviewRule, kind: $("#review-rule-kind").value, text: $("#review-rule-text").value.trim(),
+          scope: $("#review-rule-scope").value.trim(),
+          enabled: savedReviewPreferences.rules?.find((item) => item.id === editingReviewRule)?.enabled ?? true
+        };
+        reviewRuleSaving = button.disabled = true;
+        try {
+          await changeReviewRule(rule.id ? "PUT" : "POST", rule);
+          $("#review-rule-editor").hidden = true;
+          status.textContent = rule.kind === "data" ? "已保存数据规则，当前查询不会自动应用" : "已保存表达偏好";
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          reviewRuleSaving = button.disabled = false;
+        }
+      });
+      $("#review-rules").addEventListener("click", async (event) => {
+        const button = event.target.closest("[data-rule-action]");
+        if (!button || reviewRuleSaving) return;
+        const rule = (savedReviewPreferences.rules || []).find((item) => item.id === button.dataset.ruleId);
+        if (!rule) return;
+        const action = button.dataset.ruleAction;
+        if (action === "edit") {
+          openReviewRuleEditor(rule);
+          return;
+        }
+        if (action === "delete" && !window.confirm("删除这条偏好？")) return;
+        reviewRuleSaving = button.disabled = true;
+        const status = $("#review-rules-status");
+        try {
+          await changeReviewRule(action === "delete" ? "DELETE" : "PUT",
+            action === "toggle" ? { ...rule, enabled: !rule.enabled } : rule);
+          if (editingReviewRule === rule.id) $("#review-rule-editor").hidden = true;
+          status.textContent = action === "delete" ? "已删除偏好" : rule.enabled ? "已停用偏好" : "已启用偏好";
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          reviewRuleSaving = button.disabled = false;
+        }
+      });
+
+      function reviewQueryLabel(query) {
+        const filter = query.filter;
+        if (query.tool === "get_trade") return "查看单笔平仓 · " + filter.ref;
+        const direction = { long: "Long", short: "Short" };
+        const types = { call: "Call", put: "Put" };
+        const groups = { asset: "标的", side: "多空", optionType: "期权类型", month: "月份", expiration: "合约到期日",
+          assetSide: "标的 × 多空", sideOptionType: "多空 × 期权类型", assetSideOptionType: "标的 × 多空 × 期权类型" };
+        const dates = filter.from > filter.to ? "超出复盘区间" : [filter.from, filter.to].filter(Boolean).join(" 至 ");
+        const sorted = { largest_loss: "按净盈亏升序", largest_gain: "按净盈亏降序", recent: "按平仓日期倒序" };
+        return [query.tool === "group_trades" ? "按" + groups[filter.groupBy] + "汇总" : "筛选交易",
+          filter.asset || "全部标的", direction[filter.side] || "全部方向", types[filter.optionType] || "Call／Put",
+          dates, sorted[filter.sort], filter.offset ? "从第 " + (filter.offset + 1) + " 笔读取" : "", query.count + " 笔平仓"].filter(Boolean).join(" · ");
+      }
+
+      function appendReviewQueryDetails(message, queries, usage) {
+        if (!queries?.length && !usage) return;
+        const details = document.createElement("details");
+        details.className = "review-query-details";
+        const title = document.createElement("summary");
+        title.textContent = queries?.length ? "本次实际查询 · " + queries.length + " 项" : "查询与偏好";
+        details.append(title);
+        if (usage) {
+          const note = document.createElement("p");
+          note.textContent = usage.skipped ? "本次未使用已保存偏好" :
+            "查询规划参考：关注 " + reviewPreferenceValue("watchSymbols", usage.watchSymbols || []) +
+            " · 首轮多空对照 " + reviewPreferenceValue("compareSides", usage.compareSides);
+          details.append(note);
+          if (usage.styleCount || usage.dataCount) {
+            const rules = document.createElement("p");
+            rules.textContent = [
+              usage.styleCount && usage.styleCount + " 条表达偏好已提供给模型按场景参考",
+              usage.dataCount && usage.dataCount + " 条数据规则暂不支持自动执行"
+            ].filter(Boolean).join(" · ");
+            details.append(rules);
+          }
+        }
+        if (queries?.length) {
+          const list = document.createElement("ul");
+          for (const query of queries) {
+            const item = document.createElement("li");
+            item.textContent = reviewQueryLabel(query);
+            list.append(item);
+          }
+          details.append(list);
+        }
+        message.append(details);
+      }
+
+      function appendReviewDebug(parent, traces) {
+        if (!traces.length) return;
+        const container = document.createElement("details");
+        container.className = "review-debug";
+        const title = document.createElement("summary");
+        title.textContent = "模型调试 · " + traces.length + " 次调用";
+        container.append(title);
+        const addPayload = (call, label, text) => {
+          const section = document.createElement("details");
+          const heading = document.createElement("summary");
+          heading.textContent = label;
+          const pre = document.createElement("pre");
+          try {
+            pre.textContent = JSON.stringify(JSON.parse(text), null, 2);
+          } catch {
+            pre.textContent = text || "未收到响应正文";
+          }
+          section.append(heading, pre);
+          call.append(section);
+        };
+        for (const [index, trace] of traces.entries()) {
+          const call = document.createElement("details");
+          const heading = document.createElement("summary");
+          heading.textContent = "第 " + (index + 1) + " 轮 · " + (trace.stage === "answer" ? "汇总回答" : "模型调用") +
+            (trace.status ? " · HTTP " + trace.status : " · 未收到 HTTP 响应");
+          call.append(heading);
+          addPayload(call, "模型输入", trace.input);
+          addPayload(call, "模型输出（SSE）" +
+            (trace.truncated ? " · 已截断" : ""), trace.output);
+          container.append(call);
+        }
+        parent.append(container);
+      }
+
+      function appendReviewMessage(role, content, evidence, queries, usage, traces = []) {
+        const message = document.createElement("article");
+        message.className = "review-message";
+        message.dataset.role = role;
+        const author = document.createElement("strong");
+        author.textContent = role === "user" ? "你" : "DeepSeek";
+        const body = document.createElement("div");
+        body.className = "review-report";
+        if (role === "assistant") {
+          body.classList.add("review-markdown");
+          body.append(renderReviewMarkdown(content));
+          if (evidence) linkReviewEvidence(body, evidence);
+        } else {
+          body.textContent = content;
+        }
+        message.append(author, body);
+        if (role === "assistant") {
+          if (evidence) appendReviewSPYBatch(message, evidence);
+          appendReviewQueryDetails(message, queries, usage);
+          appendReviewDebug(message, traces);
+        }
+        $("#review-chat").append(message);
+      }
+
+      async function readReviewStream(input, onDelta, onTrace, onTools) {
+        let response;
+        try {
+          response = await fetch("/api/review", {
+            method: "POST",
+            headers: { Accept: "application/x-ndjson", "Content-Type": "application/json", "X-Trade-Review": "1" },
+            body: JSON.stringify(input)
+          });
+        } catch {
+          throw new Error("无法连接 Go 服务端，请确认服务已启动");
+        }
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.error || "复盘请求失败（HTTP " + response.status + "）");
+        }
+        if (!response.body || !response.headers.get("Content-Type")?.includes("application/x-ndjson")) {
+          throw new Error("服务未返回流式回复，请刷新后重试");
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let remaining = "";
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            remaining += decoder.decode(value, { stream: !done });
+            const lines = remaining.split("\n");
+            remaining = lines.pop();
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              const event = JSON.parse(line);
+              if (event.type === "delta") onDelta(event.text);
+              if (event.type === "trace") onTrace(event.trace);
+              if (event.type === "tools") onTools(event.text);
+              if (event.type === "error") throw new Error(event.text);
+              if (event.type === "done") return event.summary;
+            }
+            if (done) throw new Error("回复未完成，请重试");
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+        }
+      }
+
+      async function sendReview(input) {
+        const feedback = $("#review-feedback");
+        setReviewBusy(true);
+        feedback.textContent = "正在查询交易并计算指标…";
+        const chat = $("#review-chat");
+        if (!input.question) {
+          activeReview = undefined;
+          chat.replaceChildren();
+          chat.hidden = true;
+          $("#review-scope").hidden = true;
+          $("#review-question").value = "";
+          $("#review-form button").textContent = "开始复盘";
+        }
+        const wasHidden = chat.hidden;
+        const draft = document.createElement("article");
+        draft.className = "review-message";
+        const author = document.createElement("strong");
+        author.textContent = "DeepSeek";
+        const preview = document.createElement("div");
+        preview.className = "review-report review-markdown";
+        preview.setAttribute("aria-live", "off");
+        draft.append(author, preview);
+        let report = "";
+        const traces = [];
+        let frame;
+        const paint = () => {
+          frame = undefined;
+          preview.replaceChildren(renderReviewMarkdown(report));
+        };
+        try {
+          const { from, to, skipPreferences, question, history = [] } = input;
+          const debug = $("#review-debug").checked;
+          const result = await readReviewStream({ from, to, skipPreferences, question, history, debug }, (delta) => {
+            if (!report) {
+              chat.append(draft);
+              chat.hidden = false;
+              feedback.textContent = "正在生成回复…";
+            }
+            report += delta;
+            if (frame === undefined) frame = setTimeout(paint, 80);
+          }, (trace) => traces.push(trace), (status) => {
+            clearTimeout(frame);
+            frame = undefined;
+            report = "";
+            preview.replaceChildren();
+            draft.remove();
+            feedback.textContent = status;
+          });
+          draft.remove();
+          if (input.question) appendReviewMessage("user", input.question);
+          $("#review-question").value = "";
+          if (question) history.push({ role: "user", content: question });
+          history.push({ role: "assistant", content: report.trim() });
+          while (history.length > 9 || new TextEncoder().encode(JSON.stringify(history)).length > 180 * 1024) {
+            if (history.length === 1) break;
+            history.splice(0, 2);
+          }
+          const sessionId = question ? activeReview.sessionId : ++reviewSequence;
+          activeReview = { from, to, skipPreferences, sessionId, history };
+          showReviewScope(activeReview, result);
+          appendReviewMessage("assistant", report.trim(), result.evidence, result.queries, result.preferenceUsage, traces);
+          feedback.textContent = "";
+          return true;
+        } catch (error) {
+          draft.remove();
+          chat.hidden = wasHidden;
+          if (traces.length) {
+            const debugFailure = document.createElement("article");
+            debugFailure.className = "review-message";
+            appendReviewDebug(debugFailure, traces);
+            chat.append(debugFailure);
+            chat.hidden = false;
+          }
+          feedback.textContent = error.message;
+        } finally {
+          clearTimeout(frame);
+          setReviewBusy(false);
+        }
+      }
+
+      $("#review-debug").addEventListener("change", (event) => {
+        $("#review-debug-note").hidden = !event.target.checked;
+      });
+
+      $("#review-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (reviewBusy) return;
+        const from = $("#review-from").value;
+        const to = $("#review-to").value;
+        if (from > to) {
+          $("#review-feedback").textContent = "结束日期应等于或晚于开始日期。";
+          return;
+        }
+        sendReview({ from, to, skipPreferences: $("#review-skip-preferences").checked });
+      });
+
+      $("#review-question-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const question = $("#review-question").value.trim();
+        if (reviewBusy || !question) return;
+        const mixed = question.match(/^(.*?)[，,。；;\n]+\s*((?:这次|本次|今天这次).+)$/s);
+        const preferenceText = mixed ? mixed[1].trim() : question;
+        const proposal = suggestReviewPreferences(preferenceText);
+        const freeRule = proposal ? null : proposeReviewRule(preferenceText);
+        const draft = proposal || freeRule;
+        if ((!draft || mixed) && !activeReview) {
+          $("#review-feedback").textContent = "请先选择日期范围并开始复盘，再发送交易问题";
+          return;
+        }
+        if (!draft) {
+          if (await sendReview({ ...activeReview, question })) observeReviewPreference(question, activeReview.sessionId);
+          return;
+        }
+        if (mixed && !await sendReview({ ...activeReview, question: mixed[2].trim() })) return;
+        addReviewPreferenceTags(proposal, freeRule);
+        if (!mixed) $("#review-question").value = "";
       });
       $("#calendar-prev").addEventListener("click", () => changeCalendarMonth(-1));
       $("#calendar-next").addEventListener("click", () => changeCalendarMonth(1));
@@ -1158,9 +2375,772 @@
         renderCalendar();
       });
       $("#export-csv").addEventListener("click", exportCSV);
-      function showView(view) {
+      let spyHistory;
+      const spySymbolPattern = /^[A-Z0-9][A-Z0-9.-]{0,14}$/;
+      let spySymbol = "SPY";
+      const spySymbols = new Set([spySymbol]);
+      let spyHistoryKey = "";
+      let spyHistoryFetched = 0;
+      let spyRequestKey = "";
+      let spyRequestNumber = 0;
+      let spyCustomRange;
+      let spyRenderedWidth = 0;
+      let spyPriceWindow = "";
+      let spyTimeAxis;
+      let spyScaleTimer;
+      let spyDays = new Map();
+      let selectedSPYDay = "";
+      let pendingSPYReview;
+      let spyReviewBatch;
+      let returnToReview;
+
+      function spyTradeDays(records, position, symbol = spySymbol) {
+        const days = new Map();
+        const add = (date, side, key, trade, isOpen) => {
+          if (!days.has(date)) days.set(date, { buy: new Map(), sell: new Map() });
+          const fills = days.get(date)[side];
+          const prior = fills.get(key);
+          const price = isOpen ? trade.entry : trade.exit;
+          const premium = price * trade.quantity * trade.multiplier;
+          if (prior) {
+            prior.quantity += trade.quantity;
+            prior.premium += premium;
+          } else {
+            fills.set(key, { ...trade, isOpen, price, premium });
+          }
+        };
+        for (const trade of records) {
+          if (trade.asset.toUpperCase() !== symbol || !hasOptionDetails(trade) ||
+              (trade.side !== "long" && trade.side !== "short") ||
+              (position !== "all" && trade.side !== position)) continue;
+          const isLong = trade.side === "long";
+          if (trade.openDate && trade.entry > 0) {
+            add(trade.openDate, isLong ? "buy" : "sell", trade.ibkrOpenId || "open:" + trade.id, trade, true);
+          }
+          if (trade.date) add(trade.date, isLong ? "sell" : "buy", trade.ibkrCloseId || "close:" + trade.id, trade, false);
+        }
+        return days;
+      }
+
+      function renderSPYSymbols() {
+        const candidates = new Set(spySymbols);
+        candidates.add("SPY");
+        for (const trade of trades) {
+          const symbol = trade.asset.toUpperCase();
+          if (hasOptionDetails(trade) && spySymbolPattern.test(symbol)) candidates.add(symbol);
+        }
+        const options = [...candidates].sort().map((symbol) => {
+          const label = document.createElement("label");
+          const check = document.createElement("input");
+          check.type = "checkbox";
+          check.value = symbol;
+          check.checked = spySymbols.has(symbol);
+          check.disabled = check.checked && spySymbols.size === 1;
+          check.addEventListener("change", () => {
+            if (check.checked) {
+              spySymbols.add(symbol);
+              switchSPYSymbol(symbol);
+            } else {
+              spySymbols.delete(symbol);
+              if (spySymbol === symbol) switchSPYSymbol([...spySymbols][0]);
+              else renderSPYSymbols();
+            }
+            $("#spy-symbol-options").querySelectorAll("input").forEach((input) => {
+              if (input.value === symbol && !input.disabled) input.focus();
+            });
+          });
+          label.append(check, symbol);
+          return label;
+        });
+        $("#spy-symbol-options").replaceChildren(...options);
+        const tabs = [...spySymbols].map((symbol) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button-secondary";
+          button.textContent = symbol;
+          button.setAttribute("aria-pressed", String(spySymbol === symbol));
+          button.addEventListener("click", () => {
+            switchSPYSymbol(symbol);
+            [...$("#spy-symbol-tabs").children].find((item) => item.textContent === symbol)?.focus();
+          });
+          return button;
+        });
+        $("#spy-symbol-tabs").replaceChildren(...tabs);
+        $("#spy-title").textContent = spySymbol + " 日 K 与期权买卖点";
+        $("#spy-chart").setAttribute("aria-label", spySymbol + " 日 K 图表");
+      }
+
+      function switchSPYSymbol(symbol) {
+        if (spySymbol !== symbol) {
+          spySymbol = symbol;
+          pendingSPYReview = undefined;
+          spyReviewBatch = undefined;
+          $("#spy-batch-status").hidden = true;
+        }
+        renderSPYSymbols();
+        loadSPY();
+      }
+
+      function setSPYCustomRange(from, to) {
+        spyCustomRange = { from, to };
+        $("#spy-range").value = "custom";
+        $("#spy-custom-dates").hidden = false;
+        $("#spy-from").value = from;
+        $("#spy-to").value = to;
+      }
+
+      function prepareSPYReviewRange() {
+        if (!pendingSPYReview) return;
+        const dates = pendingSPYReview.dates;
+        const from = dates[0], to = dates.at(-1);
+        const today = localDateString();
+        const inCustom = $("#spy-range").value === "custom" && spyCustomRange &&
+          from >= spyCustomRange.from && to <= spyCustomRange.to;
+        if (!inCustom && ($("#spy-range").value === "custom" || from < spyRangeStart(today, 12))) {
+          const firstAllowed = spyRangeStart(to, 12);
+          setSPYCustomRange(from < firstAllowed ? firstAllowed : from, to);
+          if (pendingSPYReview.batch) $("#spy-scale").value = "fit";
+        }
+      }
+
+      function clearSPYChart() {
+        spyHistory = undefined;
+        spyHistoryKey = "";
+        spyTimeAxis = undefined;
+        selectedSPYDay = "";
+        $("#spy-chart").replaceChildren();
+        $("#spy-chart").scrollLeft = 0;
+        $("#spy-visible-dates").textContent = "";
+        $("#spy-price-readout").hidden = true;
+        $("#spy-details").hidden = true;
+        $("#spy-pan").hidden = true;
+      }
+
+      async function loadSPY(force = false) {
+        prepareSPYReviewRange();
+        const params = new URLSearchParams({ symbol: spySymbol });
+        if ($("#spy-range").value === "custom" && spyCustomRange) {
+          params.set("from", spyCustomRange.from);
+          params.set("to", spyCustomRange.to);
+        }
+        const key = params.toString();
+        if (!force && spyHistoryKey === key && !spyHistory.stale && Date.now() - spyHistoryFetched < 5 * 60000) {
+          renderSPY();
+          return;
+        }
+        if (spyRequestKey === key) return;
+        const request = ++spyRequestNumber;
+        spyRequestKey = key;
+        if (spyHistoryKey !== key) clearSPYChart();
+        $("#spy-status").textContent = "正在读取 " + spySymbol + " 日线…";
+        $("#spy-retry").hidden = true;
+        try {
+          const history = await apiRequest("/api/market/candles?" + key);
+          if (request !== spyRequestNumber) return;
+          spyHistory = history;
+          spyHistoryKey = key;
+          spyHistoryFetched = Date.now();
+          renderSPY();
+        } catch (error) {
+          if (request !== spyRequestNumber) return;
+          $("#spy-status").textContent = error.message;
+          $("#spy-retry").hidden = false;
+        } finally {
+          if (request === spyRequestNumber) spyRequestKey = "";
+        }
+      }
+
+      function spyContractTotal(fills) {
+        let total = 0;
+        for (const fill of fills.values()) total += fill.quantity;
+        return total;
+      }
+
+      function spyDayNet(day) {
+        const total = (fills) => fills ? [...fills.values()].reduce((sum, fill) => sum + fill.premium, 0) : 0;
+        const net = total(day?.sell) - total(day?.buy);
+        return Math.round(net * 100) / 100 || 0;
+      }
+
+      function signedCash(value) {
+        return (value > 0 ? "+" : "") + money(value);
+      }
+
+      function spyDailyQuote(history, date) {
+        const index = history.findIndex((candle) => candle.date === date);
+        if (index < 0) return null;
+        const close = history[index].close;
+        const previous = history[index - 1]?.close;
+        return { close, change: previous > 0 ? (close - previous) / previous : null };
+      }
+
+      function selectSPYDay(date, reveal = true) {
+        selectedSPYDay = date;
+        const dateSelect = $("#spy-trade-day");
+        dateSelect.value = date;
+        $("#spy-prev-day").disabled = dateSelect.selectedIndex <= 0;
+        $("#spy-next-day").disabled = dateSelect.selectedIndex < 0 || dateSelect.selectedIndex >= dateSelect.options.length - 1;
+        const quote = spyDailyQuote(spyHistory.candles, date);
+        $("#spy-price-readout").hidden = !quote;
+        if (quote) {
+          const closeText = spyHistory.source === "Cboe"
+            ? quote.close.toLocaleString("en-US", { maximumFractionDigits: spySymbol === "XSP" ? 3 : 2 }) + " 点"
+            : formatUSD(quote.close);
+          $("#spy-price-close").textContent = date + " · 收盘 " + closeText + " · 较前收";
+          const change = $("#spy-price-change");
+          change.textContent = quote.change === null ? "—（无上一交易日收盘价）" : pnlPercent.format(quote.change);
+          change.className = quote.change > 0 ? "positive" : quote.change < 0 ? "negative" : "";
+        }
+        const chart = $("#spy-chart");
+        if (reveal && spyTimeAxis) {
+          const { candles, layout } = spyTimeAxis;
+          const index = candles.findIndex((candle) => candle.date === date);
+          const x = layout.left + layout.step * (index + 0.5);
+          if (index >= 0 && (x < chart.scrollLeft + layout.left || x >= chart.scrollLeft + chart.clientWidth)) {
+            chart.scrollLeft = x - chart.clientWidth / 2;
+          }
+        }
+        syncSPYDateGuide();
+        chart.querySelectorAll("[data-spy-day]").forEach((marker) => {
+          marker.classList.toggle("is-selected", marker.dataset.spyDay === date);
+        });
+        const day = spyDays.get(date);
+        const net = spyDayNet(day);
+        $("#spy-day-summary").textContent = day
+          ? `当日净额 ${signedCash(net)} ｜ 买入 ${spyContractTotal(day.buy)} 张 · ${day.buy.size} 笔 ｜ 卖出 ${spyContractTotal(day.sell)} 张 · ${day.sell.size} 笔`
+          : "当日无符合筛选条件的期权成交。";
+        const byExecutionTime = (a, b) => (a.isOpen ? a.openedAt || "~" : "~")
+          .localeCompare(b.isOpen ? b.openedAt || "~" : "~");
+        const buys = [...(day?.buy.values() || [])].sort(byExecutionTime);
+        const sells = [...(day?.sell.values() || [])].sort(byExecutionTime);
+        const fillRow = (fill, isBuy) => {
+          const row = document.createElement("li");
+          const type = fill.optionType === "call" ? "Call" : "Put";
+          const time = fill.isOpen && fill.openedAt ? fill.openedAt.replace("T", " ") + " · " : "";
+          const side = (isBuy ? "买入" : "卖出") + (fill.isOpen ? "开仓" : "平仓");
+          const quantity = fill.isOpen ? "已匹配 " + fill.quantity : fill.quantity;
+          const position = fill.side === "long" ? "Long " : "Short ";
+          row.textContent = side + " · " + time + fill.asset.toUpperCase() + " " + position + type + " " + formatUSD(fill.strike) +
+            " · 到期 " + fill.expiration + " · " + quantity + " 张 · 权利金 " + formatUSD(fill.price) + " · 合计 " + money(fill.premium);
+          return row;
+        };
+        $("#spy-fills").replaceChildren(...buys.map((fill) => fillRow(fill, true)), ...sells.map((fill) => fillRow(fill, false)));
+      }
+
+      function spyMarkerGroups(fills) {
+        const groups = { long: { quantity: 0, count: 0 }, short: { quantity: 0, count: 0 } };
+        for (const fill of fills?.values() || []) {
+          groups[fill.side].quantity += fill.quantity;
+          groups[fill.side].count++;
+        }
+        return groups;
+      }
+
+      function spyVisibleBounds(count, layout, scrollLeft, viewportWidth) {
+        const first = Math.min(count - 1, Math.max(0, Math.floor(scrollLeft / layout.step)));
+        const last = Math.min(count, Math.max(first + 1, Math.ceil((scrollLeft + viewportWidth - layout.left) / layout.step)));
+        return { first, last };
+      }
+
+      function syncSPYDateGuide() {
+        const guide = $("#spy-day-guide");
+        if (!guide || !spyTimeAxis) return;
+        const { candles, layout } = spyTimeAxis;
+        const index = candles.findIndex((candle) => candle.date === selectedSPYDay);
+        const chart = $("#spy-chart");
+        const x = layout.left + layout.step * (index + 0.5);
+        const viewportEnd = Math.min(layout.width, chart.scrollLeft + chart.clientWidth);
+        const visible = index >= 0 && x >= chart.scrollLeft && x <= viewportEnd;
+        guide.setAttribute("visibility", visible ? "visible" : "hidden");
+        if (!visible) return;
+        guide.setAttribute("transform", `translate(${x} 0)`);
+        const minX = chart.scrollLeft + 72;
+        const maxX = viewportEnd - 72;
+        const label = $("#spy-day-guide-label");
+        label.setAttribute("x", Math.max(minX, Math.min(maxX, x)) - x);
+        const change = spyDailyQuote(spyHistory.candles, selectedSPYDay)?.change;
+        label.textContent = change == null ? selectedSPYDay : selectedSPYDay + " · " + pnlPercent.format(change);
+      }
+
+      function syncSPYScroll() {
+        const chart = $("#spy-chart");
+        const slider = $("#spy-scroll");
+        const max = Math.max(0, chart.scrollWidth - chart.clientWidth);
+        slider.max = String(max);
+        slider.value = String(Math.round(chart.scrollLeft));
+        $("#spy-pan").hidden = max === 0;
+        $("#spy-price-axis")?.setAttribute("transform", "translate(" + chart.scrollLeft + " 0)");
+        if (spyTimeAxis && chart.clientWidth) {
+          const { candles, layout } = spyTimeAxis;
+          const { first, last } = spyVisibleBounds(candles.length, layout, chart.scrollLeft, chart.clientWidth);
+          const range = `当前可见：${candles[first].date} 至 ${candles[last - 1].date}`;
+          if ($("#spy-visible-dates").textContent !== range) $("#spy-visible-dates").textContent = range;
+          syncSPYDateGuide();
+        }
+      }
+
+      function spyChartLayout(candleCount, viewportWidth, fit) {
+        const left = viewportWidth < 440 && fit ? 46 : 59;
+        const width = fit ? viewportWidth : candleCount * 14 + 80;
+        const right = width - 16;
+        return { width, left, right, step: (right - left) / candleCount };
+      }
+
+      function placeSPYMarker(placed, x, initialY, direction, radius) {
+        const spacing = 2 * radius + 2;
+        const nearby = [];
+        for (let i = placed.length - 1; i >= 0 && x - placed[i].x < spacing; i--) {
+          nearby.push(placed[i]);
+        }
+        let y = initialY;
+        for (const point of nearby.sort((a, b) => direction * (a.y - b.y))) {
+          const clearance = Math.sqrt(spacing ** 2 - (x - point.x) ** 2);
+          if (Math.abs(y - point.y) < clearance) y = point.y + direction * clearance;
+        }
+        placed.push({ x, y });
+        return y;
+      }
+
+      function spyVisiblePrices(candles, layout, scrollLeft, viewportWidth, localScale) {
+        const { first, last } = localScale
+          ? spyVisibleBounds(candles.length, layout, scrollLeft, viewportWidth)
+          : { first: 0, last: candles.length };
+        const visible = candles.slice(first, last);
+        const low = Math.min(...visible.map((candle) => candle.low));
+        const high = Math.max(...visible.map((candle) => candle.high));
+        const pad = localScale ? Math.max((high - low) * 0.08, 0.05) : 0;
+        return { low: low - pad, high: high + pad, key: first + ":" + last };
+      }
+
+      function scheduleSPYScale() {
+        clearTimeout(spyScaleTimer);
+        const chart = $("#spy-chart");
+        if (spyHistory?.candles.length && chart.clientWidth && chart.scrollWidth > chart.clientWidth &&
+            $("#spy-scale").value === "detail" && $("#spy-range").value !== "6") {
+          spyScaleTimer = setTimeout(() => renderSPY(true), 120);
+        }
+      }
+
+      function spyDateTicks(candles, byMonth) {
+        const months = chartMonthTicks(candles.map((candle) => candle.date));
+        if (byMonth) return months;
+        const boundaries = new Set(months.map((tick) => tick.index));
+        let previousWeek = "";
+        const weeks = candles.flatMap(({ date }, index) => {
+          const monday = new Date(date + "T00:00:00Z");
+          monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+          const week = monday.toISOString().slice(0, 10);
+          if (week === previousWeek) return [];
+          previousWeek = week;
+          return boundaries.has(index) ? [] : [{ index, label: date.slice(5), priority: 0 }];
+        });
+        return [...months, ...weeks].sort((a, b) => a.index - b.index);
+      }
+
+      function spyRangeStart(latest, months) {
+        const end = new Date(latest + "T00:00:00Z");
+        const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months, 1));
+        const lastDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+        start.setUTCDate(Math.min(end.getUTCDate(), lastDay));
+        return start.toISOString().slice(0, 10);
+      }
+
+      function applySPYReviewDates(history) {
+        const request = pendingSPYReview;
+        if (!request) return;
+        pendingSPYReview = undefined;
+        spyReviewBatch = undefined;
+        const latest = history.at(-1)?.date;
+        const range = $("#spy-range");
+        const custom = range.value === "custom" ? spyCustomRange : null;
+        const available = new Set(history.map((candle) => candle.date));
+        const earliest = custom ? custom.from : latest && spyRangeStart(latest, 12);
+        const dates = request.dates.filter((date) => available.has(date) && date >= earliest && (!custom || date <= custom.to));
+        if (request.batch) spyReviewBatch = { dates: new Set(dates), total: request.dates.length };
+        if (!dates.length) {
+          if (!request.batch) showToast(request.dates[0] + " 暂无可显示的 " + spySymbol + " 日 K");
+          return;
+        }
+        if (!custom) {
+          const months = [1, 3, 6, 12].find((value) =>
+            value >= Number(range.value) && dates[0] >= spyRangeStart(latest, value));
+          if (months === 12 && range.value !== "12") $("#spy-scale").value = "fit";
+          range.value = String(months);
+        }
+        if (request.batch) $("#spy-scale").value = "fit";
+        $("#spy-position").value = request.side === "long" || request.side === "short" ? request.side : "all";
+        selectedSPYDay = dates.at(-1);
+      }
+
+      function renderSPYReviewBatch(candles, layout, top, bottom) {
+        if (!spyReviewBatch) return "";
+        return candles.map((candle, index) => {
+          if (!spyReviewBatch.dates.has(candle.date)) return "";
+          const x = layout.left + layout.step * index;
+          const middle = x + layout.step / 2;
+          return `<rect class="spy-review-open-band" x="${x}" y="${top}" width="${layout.step}" height="${bottom - top}"/>
+            <line class="spy-review-open-line" x1="${middle}" x2="${middle}" y1="${top}" y2="${bottom}"/>`;
+        }).join("");
+      }
+
+      function updateSPYReviewBatchStatus(candles) {
+        const status = $("#spy-batch-status");
+        status.hidden = !spyReviewBatch;
+        if (!spyReviewBatch) return;
+        const visible = candles.filter((candle) => spyReviewBatch.dates.has(candle.date)).length;
+        const missing = spyReviewBatch.total - spyReviewBatch.dates.size;
+        status.textContent = "金色标记为本批开仓日 · 当前范围显示 " + visible + "/" + spyReviewBatch.total + " 天" +
+          (missing ? " · " + missing + " 天无可用日 K 或超出所查日期" : "");
+      }
+
+      function renderSPY(viewportOnly = false) {
+        const history = spyHistory.candles;
+        if (!viewportOnly) applySPYReviewDates(history);
+        const range = $("#spy-range").value;
+        const custom = range === "custom" ? spyCustomRange : null;
+        const months = custom ? (Date.parse(custom.to) - Date.parse(custom.from)) / (86400000 * 30) : Number(range);
+        const latest = history.at(-1)?.date;
+        const start = custom?.from || (latest && spyRangeStart(latest, months));
+        const candles = history.filter((candle) => candle.date >= start && (!custom || candle.date <= custom.to));
+        if (!candles.length) {
+          $("#spy-chart").replaceChildren();
+          spyTimeAxis = undefined;
+          $("#spy-price-readout").hidden = true;
+          $("#spy-details").hidden = true;
+          $("#spy-pan").hidden = true;
+          $("#spy-visible-dates").textContent = "";
+          $("#spy-status").textContent = spySymbol + " 在所选日期内暂无日 K。";
+          updateSPYReviewBatchStatus(candles);
+          return;
+        }
+        spyDays = spyTradeDays(trades, $("#spy-position").value);
+        const tradeDates = candles.filter((candle) => spyDays.has(candle.date)).map((candle) => candle.date);
+        const chart = $("#spy-chart");
+        const fit = $("#spy-scale").value === "fit";
+        spyRenderedWidth = chart.clientWidth;
+        const packed = (range === "6" || (custom && months <= 6)) && !fit;
+        const layout = spyChartLayout(candles.length, spyRenderedWidth || 640, fit || packed);
+        const { width, left, right, step } = layout;
+        const localScale = !fit && !packed && spyRenderedWidth > 0 && width > spyRenderedWidth;
+        if (viewportOnly && !localScale) return;
+        const scrollLeft = localScale ? Math.min(chart.scrollLeft, width - spyRenderedWidth) : 0;
+        const prices = spyVisiblePrices(candles, layout, scrollLeft, spyRenderedWidth, localScale);
+        if (viewportOnly && spyPriceWindow === prices.key) return;
+        spyPriceWindow = prices.key;
+        const radius = fit ? Math.min(3, Math.max(1.6, step / 2)) : 6.5;
+        const top = 60, bottom = 380;
+        const span = prices.high - prices.low || 1;
+        const y = (price) => top + (prices.high - price) / span * (bottom - top);
+        const tickCount = 7;
+        const ticks = Array.from({ length: tickCount }, (_, index) => {
+          const price = prices.high - index * span / (tickCount - 1);
+          return { price, row: y(price) };
+        });
+        const grid = ticks.map(({ row }) =>
+          `<line class="chart-gridline" x1="${left}" x2="${right}" y1="${row}" y2="${row}"/>`
+        ).join("");
+        const priceLabels = ticks.map(({ price, row }) =>
+          `<text class="chart-label" x="${left - 6}" y="${row + 4}" text-anchor="end">${price.toFixed(2)}</text>`
+        ).join("");
+        const plottedBuys = [], plottedSells = [];
+        let markerTop = top, markerBottom = bottom;
+        const markers = (date, x, wick, fills, isBuy) => {
+          if (localScale && (wick < top || wick > bottom)) return "";
+          const groups = spyMarkerGroups(fills);
+          const direction = isBuy ? 1 : -1;
+          const action = isBuy ? "买入" : "卖出";
+          let anchor = wick;
+          return ["long", "short"].map((position) => {
+            const group = groups[position];
+            if (!group.count) return "";
+            const isShort = position === "short";
+            const initialY = anchor + direction * (7 + radius);
+            const markerY = packed
+              ? placeSPYMarker(isBuy ? plottedBuys : plottedSells, x, initialY, direction, radius)
+              : initialY;
+            markerTop = Math.min(markerTop, markerY - radius);
+            markerBottom = Math.max(markerBottom, markerY + radius);
+            const lineStart = anchor;
+            anchor = markerY + direction * radius;
+            const quantity = String(group.quantity);
+            const fontSize = Math.min(10, 19 / quantity.length);
+            const number = fit ? "" : `<text x="${x}" y="${markerY}" text-anchor="middle" dominant-baseline="central" font-size="${fontSize}">${quantity}</text>`;
+            return `<g class="spy-marker ${isBuy ? "" : "spy-sell"} ${isShort ? "spy-short" : ""}" data-spy-day="${date}">
+              <title>${date} · ${isShort ? "Short" : "Long"} ${action} ${quantity} 张 · ${group.count} 笔</title>
+              <line x1="${x}" x2="${x}" y1="${lineStart}" y2="${markerY - direction * radius}"/>
+              <circle class="spy-marker-shape" cx="${x}" cy="${markerY}" r="${radius}"/>
+              ${number}
+            </g>`;
+          }).join("");
+        };
+        const candleHits = candles.map((candle, index) =>
+          `<rect class="spy-candle-hit" data-spy-day="${candle.date}" x="${left + step * index}" y="${top}" width="${step}" height="${bottom - top}"/>`
+        ).join("");
+        const candleClip = localScale
+          ? `<defs><clipPath id="spy-candle-clip"><rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}"/></clipPath></defs>`
+          : "";
+        const marks = candles.map((candle, index) => {
+          const x = left + step * (index + 0.5);
+          const candleWidth = Math.min(step * 0.85, 13);
+          const body = Math.max(1, Math.abs(y(candle.open) - y(candle.close)));
+          const group = spyDays.get(candle.date);
+          return `<g class="spy-candle ${candle.close >= candle.open ? "spy-up" : "spy-down"}" data-spy-day="${candle.date}"${localScale ? ' clip-path="url(#spy-candle-clip)"' : ""}>
+            <title>${candle.date} · 开 ${candle.open} · 高 ${candle.high} · 低 ${candle.low} · 收 ${candle.close}</title>
+            <line x1="${x}" x2="${x}" y1="${y(candle.high)}" y2="${y(candle.low)}"/>
+            <rect x="${x - candleWidth / 2}" y="${y(Math.max(candle.open, candle.close))}" width="${candleWidth}" height="${body}"/>
+          </g>${markers(candle.date, x, y(candle.low), group?.buy, true)}${markers(candle.date, x, y(candle.high), group?.sell, false)}`;
+        }).join("");
+        const dailyNet = candles.map((candle) => spyDayNet(spyDays.get(candle.date)));
+        const plotShift = Math.max(0, 6 - markerTop);
+        const cashZero = Math.max(bottom + 122, markerBottom + 72) + plotShift;
+        const chartHeight = cashZero + 110;
+        const peakCash = Math.max(...dailyNet.map(Math.abs));
+        const cashScale = peakCash ? 52 / peakCash : 0;
+        const cashWidth = Math.min(step * 0.65, 13);
+        const cashBars = dailyNet.map((value, index) => {
+          const date = candles[index].date;
+          if (!spyDays.has(date)) return "";
+          const x = left + step * (index + 0.5);
+          const height = Math.abs(value) * cashScale;
+          const shape = value
+            ? `<rect x="${x - cashWidth / 2}" y="${value > 0 ? cashZero - height : cashZero}" width="${cashWidth}" height="${height}" fill="${value > 0 ? "var(--green)" : "var(--red)"}"/>`
+            : `<circle cx="${x}" cy="${cashZero}" r="2.5" fill="var(--muted)"/>`;
+          return `<g class="spy-cash-bar" data-spy-day="${date}">
+            <title>${date} · 权利金净额 ${signedCash(value)}</title>
+            ${shape}
+          </g>`;
+        }).join("");
+        const cashLimit = new Intl.NumberFormat("en-US", {
+          style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1
+        }).format(peakCash);
+        const cashAxis = `<text class="chart-label" x="${left}" y="${cashZero - 64}">每日权利金净额</text>
+          <line class="chart-zero" x1="${left}" x2="${right}" y1="${cashZero}" y2="${cashZero}"/>
+          <text class="chart-label" x="${left - 6}" y="${cashZero + 4}" text-anchor="end">$0</text>
+          ${peakCash ? `<text class="chart-label" x="${left - 6}" y="${cashZero - 48}" text-anchor="end">${cashLimit}</text>
+            <text class="chart-label" x="${left - 6}" y="${cashZero + 56}" text-anchor="end">−${cashLimit}</text>` : ""}`;
+
+        const ticksByDate = spyDateTicks(candles, months >= 6);
+        const tickX = (index) => left + step * (index + 0.5);
+        const dateGrid = ticksByDate.map(({ index, priority }) => {
+          const x = tickX(index);
+          return `<line class="chart-date-tick${priority >= 2 ? " is-key-month" : ""}" x1="${x}" x2="${x}" y1="${top + plotShift}" y2="${cashZero + 57}"/>`;
+        }).join("");
+        const dateLabels = chartDateLabels(ticksByDate, tickX, width, cashZero + 75);
+        const dayGuide = `<g id="spy-day-guide" visibility="hidden" pointer-events="none">
+          <line class="spy-date-guide" x1="0" x2="0" y1="${top + plotShift}" y2="${cashZero + 79}"/>
+          <text class="chart-label spy-date-selected" id="spy-day-guide-label" y="${cashZero + 98}" text-anchor="middle"></text>
+        </g>`;
+        const priceAxis = `<g id="spy-price-axis" pointer-events="none">
+          ${localScale ? `<rect x="0" y="${top - 8}" width="${left}" height="${bottom - top + 16}" fill="var(--paper)"/>` : ""}
+          ${priceLabels}
+        </g>`;
+        const reviewBatchMarks = renderSPYReviewBatch(candles, layout, top + plotShift, cashZero + 57);
+        spyTimeAxis = { candles, layout };
+        chart.innerHTML = `<svg viewBox="0 0 ${width} ${chartHeight}" width="${width}" height="${chartHeight}" role="img" aria-label="${spySymbol} 日 K 线、期权买卖标记和每日权利金净额">${candleClip}${reviewBatchMarks}${dateGrid}${dayGuide}<g transform="translate(0 ${plotShift})">${grid}${candleHits}${marks}${priceAxis}</g>${cashAxis}${cashBars}${dateLabels}</svg>`;
+        if (localScale) chart.scrollLeft = scrollLeft;
+        if (viewportOnly) {
+          chart.querySelectorAll("[data-spy-day]").forEach((marker) => {
+            marker.classList.toggle("is-selected", marker.dataset.spyDay === selectedSPYDay);
+          });
+          syncSPYScroll();
+          return;
+        }
+        updateSPYReviewBatchStatus(candles);
+        if (!selectedSPYDay) chart.scrollLeft = chart.scrollWidth;
+        $("#spy-status").textContent = `${spySymbol} · ${candles[0].date} 至 ${candles.at(-1).date} · ${candles.length} 根日 K · ${tradeDates.length} 个成交日${fit ? " · 全景可点选查看张数" : localScale ? " · 价格轴随可见日期缩放" : ""} · 行情来源 ${spyHistory.source || "Nasdaq"}${spyHistory.stale ? "（缓存）" : ""}`;
+        $("#spy-retry").hidden = !spyHistory.stale;
+        $("#spy-details").hidden = false;
+        const options = candles.map(({ date }) => new Option(date, date));
+        $("#spy-trade-day").replaceChildren(...options);
+        selectSPYDay(candles.some((candle) => candle.date === selectedSPYDay) ? selectedSPYDay : candles.at(-1).date);
+        syncSPYScroll();
+        scheduleSPYScale();
+      }
+
+      $("#spy-scroll").addEventListener("input", (event) => {
+        $("#spy-chart").scrollLeft = Number(event.target.value);
+      });
+      $("#spy-chart").addEventListener("scroll", () => {
+        syncSPYScroll();
+        scheduleSPYScale();
+      });
+      new ResizeObserver(() => {
+        const width = $("#spy-chart").clientWidth;
+        const fitWidth = $("#spy-scale").value === "fit" || ["6", "custom"].includes($("#spy-range").value);
+        if (spyHistory && width && width !== spyRenderedWidth && fitWidth) {
+          renderSPY();
+        } else {
+          syncSPYScroll();
+          scheduleSPYScale();
+        }
+      }).observe($("#spy-chart"));
+      $("#spy-back-review").addEventListener("click", () => {
+        if (!returnToReview) return;
+        const { link, top } = returnToReview;
+        showView("review", false);
+        window.scrollTo({ top, behavior: "instant" });
+        link.focus({ preventScroll: true });
+      });
+      $("#spy-retry").addEventListener("click", () => loadSPY(true));
+      $("#spy-range").addEventListener("change", (event) => {
+        const range = event.target.value;
+        if (range === "custom") {
+          const today = localDateString();
+          setSPYCustomRange(spyCustomRange?.from || spyRangeStart(today, 6), spyCustomRange?.to || today);
+          $("#spy-scale").value = "fit";
+        } else {
+          $("#spy-custom-dates").hidden = true;
+          $("#spy-scale").value = range === "12" ? "fit" : "detail";
+        }
+        loadSPY();
+      });
+      $("#spy-custom-dates").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const from = $("#spy-from").value;
+        const to = $("#spy-to").value;
+        if (from > to || to > localDateString() || Date.parse(to) - Date.parse(from) > 366 * 86400000) {
+          $("#spy-status").textContent = "请选择有效日期，自定义区间最长 366 天。";
+          return;
+        }
+        setSPYCustomRange(from, to);
+        loadSPY();
+      });
+      for (const selector of ["#spy-scale", "#spy-position"]) {
+        $(selector).addEventListener("change", () => {
+          if (spyHistory) renderSPY();
+        });
+      }
+      function stepSPYDay(offset) {
+        const dateSelect = $("#spy-trade-day");
+        const option = dateSelect.options[dateSelect.selectedIndex + offset];
+        if (option) selectSPYDay(option.value);
+      }
+
+      $("#spy-prev-day").addEventListener("click", () => stepSPYDay(-1));
+      $("#spy-next-day").addEventListener("click", () => stepSPYDay(1));
+      $("#spy-trade-day").addEventListener("change", (event) => selectSPYDay(event.target.value));
+      $("#spy-chart").addEventListener("click", (event) => {
+        const marker = event.target.closest("[data-spy-day]");
+        if (marker) selectSPYDay(marker.dataset.spyDay, false);
+      });
+
+      async function loadMarketEvents() {
+        const status = $("#market-events-status");
+        const list = $("#market-events-list");
+        status.textContent = "正在读取近期事件…";
+        try {
+          const { events, partial } = await apiRequest("/api/market/events");
+          const topics = { rates: "央行与利率", companies: "科技与公司", macro: "经济与政策" };
+          const kinds = { official: "官方公告", reported: "媒体报道", unconfirmed: "报道提及传闻" };
+          const displayTime = new Intl.DateTimeFormat("zh-CN", {
+            timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
+            hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+          });
+          const cards = events.map((event) => {
+            const card = document.createElement("article");
+            card.className = "market-card";
+            const type = document.createElement("p");
+            type.className = "panel-subtitle market-event-type";
+            type.dataset.kind = event.kind;
+            type.textContent = topics[event.topic] + " · " + kinds[event.kind];
+            const title = document.createElement("h4");
+            title.className = "market-event-heading";
+            const link = document.createElement("a");
+            link.href = event.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = event.title;
+            title.append(link);
+            const meta = document.createElement("p");
+            meta.className = "panel-subtitle";
+            const published = document.createElement("time");
+            published.dateTime = event.publishedAt;
+            published.textContent = displayTime.format(new Date(event.publishedAt)) + "（北京时间）";
+            meta.append(event.source + " · ", published);
+            card.append(type, title, meta);
+            return card;
+          });
+          list.replaceChildren(...cards);
+          status.textContent = cards.length
+            ? "近 7 天 · 按发布时间排序" + (partial ? " · 部分来源更新失败" : "")
+            : partial ? "部分来源暂时无法连接，暂无近期事件可展示。" : "近 7 天暂无匹配的事件。";
+        } catch {
+          status.textContent = "暂时无法读取事件，可稍后点击「更新数据」。";
+        }
+      }
+
+      async function loadMarketSnapshot() {
+        const button = $("#market-refresh");
+        if (button.disabled) return;
+        button.disabled = true;
+        const events = loadMarketEvents();
+        const status = $("#market-status");
+        status.textContent = "正在读取市场指标…";
+        const keys = ["fearGreed", "vix", "effr"];
+        let snapshot = {};
+        try {
+          snapshot = await apiRequest("/api/market/snapshot") || {};
+          const complete = keys.every((key) => snapshot[key] && !snapshot[key].stale);
+          status.textContent = complete ? "观测日期见各卡片，数据最多缓存 10 分钟。" : "部分指标暂未更新，可打开原始来源查看。";
+        } catch {
+          status.textContent = "暂时无法读取市场指标，可打开原始来源查看。";
+        } finally {
+          events.finally(() => { button.disabled = false; });
+        }
+        const ratings = {
+          "extreme fear": "极度恐惧", fear: "恐惧", neutral: "中性", greed: "贪婪", "extreme greed": "极度贪婪"
+        };
+        const percent = (value) => value.toFixed(2) + "%";
+        for (const key of keys) {
+          const reading = snapshot[key];
+          const value = $("#market-" + key);
+          const detail = $("#market-" + key + "-detail");
+          const date = $("#market-" + key + "-date");
+          if (!reading) {
+            value.textContent = "—";
+            detail.textContent = "数据暂不可用";
+            date.textContent = "";
+            continue;
+          }
+          value.textContent = key === "effr" ? percent(reading.value) : reading.value.toFixed(key === "fearGreed" ? 1 : 2);
+          const delta = reading.previous == null ? null : reading.value - reading.previous;
+          const comparison = delta === null ? "" : "较前收 " + (delta > 0 ? "+" : "") + delta.toFixed(2) + " 点";
+          detail.textContent = key === "fearGreed"
+            ? [ratings[reading.rating] || "情绪得分（0–100）", comparison].filter(Boolean).join(" · ")
+            : key === "vix" ? comparison || "日收盘值"
+            : reading.target?.length === 2 ? "目标区间 " + reading.target.map(percent).join("–") : "日利率";
+          const asOf = reading.asOf.includes("T")
+            ? new Intl.DateTimeFormat("zh-CN", {
+                timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+                hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+              }).format(new Date(reading.asOf)) + "（北京时间）"
+            : reading.asOf + "（美东日期）";
+          date.textContent = asOf + (reading.stale ? " · 上次成功读取" : "");
+        }
+      }
+
+      $("#market-refresh").addEventListener("click", loadMarketSnapshot);
+
+      function showView(view, scroll = true) {
+        if (view !== "spy") {
+          pendingSPYReview = undefined;
+          spyReviewBatch = undefined;
+          $("#spy-batch-status").hidden = true;
+          returnToReview = undefined;
+          $("#spy-back-review").hidden = true;
+        }
         const calendar = view === "calendar";
-        $("#journal-view").hidden = calendar;
+        const review = view === "review";
+        $("#journal-view").hidden = calendar || view === "spy" || view === "market" || review;
+        $("#review-view").hidden = !review;
+        if (review) loadReviewPreferences();
+        $("#market-view").hidden = view !== "market";
+        if (view === "market") loadMarketSnapshot();
+        $("#spy-view").hidden = view !== "spy";
+        if (view === "spy") {
+          renderSPYSymbols();
+          loadSPY();
+        }
         $("#calendar-view").hidden = !calendar;
         document.querySelectorAll("[data-view]").forEach((item) => {
           const active = item.dataset.view === view;
@@ -1168,16 +3148,17 @@
           if (active) item.setAttribute("aria-current", "true");
           else item.removeAttribute("aria-current");
         });
-        const titles = { overview: "复盘总览", trades: "交易记录", insights: "交易洞察", calendar: "盈亏日历" };
+        const titles = { overview: "复盘总览", trades: "交易记录", calendar: "盈亏日历", spy: "买卖点", market: "市场温度", review: "复盘助手" };
         $("#page-title").textContent = titles[view];
+        if (!scroll) return;
         if (view === "trades") $("#trades-section").scrollIntoView({ behavior: "smooth", block: "start" });
-        else if (view === "insights") $("#stats-section").scrollIntoView({ behavior: "smooth", block: "start" });
         else window.scrollTo({ top: 0, behavior: "instant" });
       }
 
       document.querySelectorAll("[data-view]").forEach((button) => {
         button.addEventListener("click", () => showView(button.dataset.view));
       });
+      renderReviewRules();
       initialize();
     })();
   </script>

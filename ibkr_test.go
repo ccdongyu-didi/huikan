@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"math"
 	"mime/multipart"
@@ -73,7 +74,7 @@ func TestIBKRBatchImport(t *testing.T) {
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt == 1 {
 			// Simulate a record imported before opening dates were stored.
-			if _, err := db.Exec("UPDATE trades SET open_date = ''"); err != nil {
+			if _, err := db.Exec("UPDATE trades SET open_date = '', ibkr_close_id = '', opened_at = ''"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -95,7 +96,27 @@ func TestIBKRBatchImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(trades) != 1 || trades[0].Entry != 2 || trades[0].Exit != 3 || trades[0].Quantity != 2 ||
-		trades[0].Side != "long" || trades[0].OpenDate != "2024-01-02" || math.Abs(trades[0].Fees-3.2) > 1e-9 {
+		trades[0].Side != "long" || trades[0].OpenDate != "2024-01-02" || trades[0].IBKRCloseID == "" || trades[0].OpenedAt != "2024-01-02T11:00:00" || math.Abs(trades[0].Fees-3.2) > 1e-9 {
 		t.Fatalf("unexpected trades: %+v", trades)
 	}
+
+	shortField := strings.ReplaceAll(fields, `conid="4321"`, `conid="4322"`)
+	shortOpen := `<Trade` + shortField + ` tradeID="4" dateTime="20240104;110000" buySell="SELL" openCloseIndicator="O" quantity="-2" tradePrice="2" ibCommission="2"/>`
+	reverse := `<Trade` + shortField + ` tradeID="5" dateTime="20240105;110000" buySell="BUY" openCloseIndicator="C;O" quantity="5" tradePrice="1" ibCommission="0"/>`
+	expire := `<Trade` + shortField + ` tradeID="6" dateTime="20240119;160000" buySell="SELL" openCloseIndicator="C" quantity="-2" tradePrice="0" ibCommission="0" notes="Ep"/>`
+	exercise := `<Trade` + shortField + ` tradeID="7" dateTime="20240119;160100" buySell="SELL" openCloseIndicator="C" quantity="-1" tradePrice="0" ibCommission="0" fifoPnlRealized="0" notes="Ex"/>`
+	for attempt := 0; attempt < 2; attempt++ {
+		response := upload(report(shortOpen + reverse + expire + exercise))
+		expect(http.StatusOK, response)
+		var result ibkrImportResult
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Imported != 3*(1-attempt) ||
+			result.Duplicates != 3*attempt || result.Realized != 1-attempt || result.OpenContracts != 0 || len(result.Pending) != 0 {
+			t.Fatalf("unexpected lifecycle import: %s", response.Body)
+		}
+	}
+	lifecycle, err := app.loadReviewData(context.Background(), reviewRange{"2024-01-05", "2024-01-19"})
+	if err != nil || len(lifecycle.Trades) != 3 || lifecycle.NetPnL != 2 {
+		t.Fatalf("rebate or settlement lost in review: %+v (%v)", lifecycle, err)
+	}
+
 }
