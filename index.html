@@ -209,6 +209,11 @@
     .spy-day-controls button:disabled { opacity: .45; cursor: default; }
     .calendar-panel { margin-bottom: 16px; }
     .calendar-panel .panel-heading { flex-wrap: wrap; }
+    .calendar-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+    .calendar-total { display: inline-flex; align-items: baseline; gap: 8px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); color: var(--muted); font-size: 12px; }
+    .calendar-total strong { color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+    .calendar-total .positive { color: var(--green); }
+    .calendar-total .negative { color: var(--red); }
     .calendar-toolbar { display: flex; align-items: center; gap: 8px; }
     .calendar-toolbar button:disabled { opacity: .45; cursor: default; }
     .calendar-month { min-width: 86px; text-align: center; font-size: 12px; font-weight: 650; }
@@ -600,7 +605,10 @@
       <section class="panel calendar-panel" id="calendar-view" hidden aria-labelledby="calendar-title">
         <div class="panel-heading">
           <div>
-            <h2 class="panel-title" id="calendar-title">盈亏日历</h2>
+            <div class="calendar-heading">
+              <h2 class="panel-title" id="calendar-title">盈亏日历</h2>
+              <div class="calendar-total" aria-live="polite"><span>当月净盈亏</span><strong id="calendar-total">—</strong></div>
+            </div>
             <p class="panel-subtitle">按平仓日统计净盈亏，美元计价</p>
           </div>
           <div class="calendar-toolbar">
@@ -1257,6 +1265,11 @@
           }
           cells.append(cell);
         }
+        const monthlyPnL = [...daily.values()].reduce((sum, day) => sum + day.pnl, 0);
+        const roundedMonthlyPnL = Math.abs(monthlyPnL) < 0.005 ? 0 : monthlyPnL;
+        const monthlyTotal = $("#calendar-total");
+        monthlyTotal.textContent = daily.size ? (roundedMonthlyPnL > 0 ? "+" : "") + money(roundedMonthlyPnL) : "—";
+        monthlyTotal.className = roundedMonthlyPnL > 0 ? "positive" : roundedMonthlyPnL < 0 ? "negative" : "";
         $("#calendar-month").textContent = `${year} 年 ${month + 1} 月`;
         $("#calendar-next").disabled = monthKey >= today.slice(0, 7);
         grid.replaceChildren(cells);

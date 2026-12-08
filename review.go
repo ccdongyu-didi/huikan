@@ -223,6 +223,7 @@ func (s *service) streamReview(w http.ResponseWriter, ctx context.Context, key, 
 		if errors.Is(err, errDeepSeekToolMarkup) {
 			message = "DeepSeek 返回了异常的工具调用格式，请重试"
 		}
+		// HTTP 响应一旦开始，后续错误通过同一条 NDJSON 流通知前端。
 		if started {
 			_ = send(reviewStreamEvent{Type: "error", Text: message})
 		} else {
@@ -291,6 +292,7 @@ func readDeepSeekRound(source io.Reader, emit func(string) error) (reviewMessage
 			continue
 		}
 		line = strings.TrimSpace(line)
+		// 等模型流结束后校验结束原因和工具调用，避免执行截断的参数。
 		if line == "[DONE]" {
 			switch finishReason {
 			case "tool_calls":
@@ -337,6 +339,7 @@ func readDeepSeekRound(source io.Reader, emit func(string) error) (reviewMessage
 			return reviewMessage{}, err
 		}
 		for _, choice := range chunk.Choices {
+			// 同一批工具的参数可能交错到达，按索引合并每个调用的片段。
 			for _, delta := range choice.Delta.ToolCalls {
 				if delta.Index < 0 || delta.Index >= reviewMaxCallsPerRound {
 					return reviewMessage{}, errors.New("tool call index exceeds query limit")

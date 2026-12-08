@@ -172,7 +172,7 @@ func TestReviewAggregatesCrossGroupsAndPaginatesWithoutLosingTotals(t *testing.T
 	}
 	lots = append(lots, reviewTrade{ID: "unknown-open", Asset: "SPY", Side: "short", OptionType: "put", Date: "2026-11-03", Quantity: 1})
 	closings, _ := reviewClosings(reviewData{Trades: lots})
-	group, err := runReviewTool("group_trades", reviewFilter{GroupBy: "assetSideOptionType"}, closings)
+	group, err := groupReviewTrades(reviewFilter{GroupBy: "assetSideOptionType"}, closings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,12 +182,12 @@ func TestReviewAggregatesCrossGroupsAndPaginatesWithoutLosingTotals(t *testing.T
 		put.Count != 1 || put.HoldingSamples != 0 || put.AvgOpenDTE != nil {
 		t.Fatalf("unexpected cross groups: %+v", groups)
 	}
-	first, err := runReviewTool("search_trades", reviewFilter{OptionType: "call"}, closings)
+	first, err := searchReviewTrades(reviewFilter{OptionType: "call"}, closings)
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := first.(map[string]any)
-	second, err := runReviewTool("search_trades", reviewFilter{OptionType: "call", Offset: page["nextOffset"].(int)}, closings)
+	second, err := searchReviewTrades(reviewFilter{OptionType: "call", Offset: page["nextOffset"].(int)}, closings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestReviewGroupsShortCallDurationByExpiration(t *testing.T) {
 		{ID: "d", Side: "short", OptionType: "put", Date: "2026-11-03", OpenDate: "2026-11-01", Expiration: "2026-11-27", Quantity: 1},
 		{ID: "e", Side: "long", OptionType: "call", Date: "2026-11-03", OpenDate: "2026-11-01", Expiration: "2026-11-27", Quantity: 1},
 	}})
-	result, err := runReviewTool("group_trades", reviewFilter{
+	result, err := groupReviewTrades(reviewFilter{
 		From: "2026-11-01", To: "2026-11-30", Side: "short", OptionType: "call", GroupBy: "expiration",
 	}, closings)
 	if err != nil {

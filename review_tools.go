@@ -185,31 +185,6 @@ func summarizeClosings(closings []reviewClosing) reviewStats {
 	return stats
 }
 
-func reviewToolDefinitions() []any {
-	type params = map[string]any
-	str := params{"type": "string"}
-	enum := func(values ...string) params { return params{"type": "string", "enum": values} }
-	filters := func() params {
-		return params{"asset": str, "from": str, "to": str, "side": enum("long", "short"), "optionType": enum("call", "put")}
-	}
-	tool := func(name, description string, properties params, required ...string) any {
-		schema := params{"type": "object", "properties": properties, "additionalProperties": false}
-		if len(required) > 0 {
-			schema["required"] = required
-		}
-		return params{"type": "function", "function": params{"name": name, "description": description, "parameters": schema}}
-	}
-	search, group := filters(), filters()
-	search["sort"] = enum("recent", "largest_loss", "largest_gain")
-	search["offset"] = params{"type": "integer", "minimum": 0}
-	group["groupBy"] = enum("asset", "side", "optionType", "month", "expiration", "assetSide", "sideOptionType", "assetSideOptionType")
-	return []any{
-		tool("search_trades", "筛选当前复盘范围的平仓；返回完整汇总（含平均持有天数、开仓时到期天数和有效样本数），以及最多 12 笔带 ref、行权价和权利金的平仓；用 nextOffset 继续查阅。日期用 YYYY-MM-DD。", search),
-		tool("group_trades", "按平仓月份、合约到期日 (expiration)、标的、多空或期权类型汇总。每组含平均持有天数、开仓时平均剩余到期天数及各自有效样本数。也支持标的×多空 (assetSide)、多空×期权类型 (sideOptionType)、标的×多空×期权类型 (assetSideOptionType)。日期用 YYYY-MM-DD。", group, "groupBy"),
-		tool("get_trade", "按已出现的 ref 查看一笔平仓及其开仓批次。", params{"ref": str}, "ref"),
-	}
-}
-
 func decodeReviewFilter(arguments string) (reviewFilter, error) {
 	var filter reviewFilter
 	decoder := json.NewDecoder(strings.NewReader(arguments))
@@ -232,18 +207,19 @@ func decodeReviewFilter(arguments string) (reviewFilter, error) {
 	return filter, nil
 }
 
-func runReviewTool(name string, filter reviewFilter, closings []reviewClosing) (any, error) {
-	if name == "get_trade" {
-		for _, closing := range closings {
-			if closing.Ref == filter.Ref {
-				return struct {
-					reviewClosing
-					Lots []reviewTrade `json:"lots"`
-				}{closing, closing.Lots}, nil
-			}
+func getReviewTrade(filter reviewFilter, closings []reviewClosing) (any, error) {
+	for _, closing := range closings {
+		if closing.Ref == filter.Ref {
+			return struct {
+				reviewClosing
+				Lots []reviewTrade `json:"lots"`
+			}{closing, closing.Lots}, nil
 		}
-		return nil, errors.New("当前区间内找不到该交易引用")
 	}
+	return nil, errors.New("当前区间内找不到该交易引用")
+}
+
+func filterReviewClosings(filter reviewFilter, closings []reviewClosing) ([]reviewClosing, error) {
 	if filter.Offset < 0 ||
 		(filter.Side != "" && filter.Side != "long" && filter.Side != "short") ||
 		(filter.OptionType != "" && filter.OptionType != "call" && filter.OptionType != "put") {
@@ -259,35 +235,45 @@ func runReviewTool(name string, filter reviewFilter, closings []reviewClosing) (
 		}
 		matched = append(matched, closing)
 	}
-	stats := summarizeClosings(matched)
-	switch name {
-	case "search_trades":
-		switch filter.Sort {
-		case "largest_loss":
-			sort.SliceStable(matched, func(i, j int) bool { return matched[i].NetPnL < matched[j].NetPnL })
-		case "largest_gain":
-			sort.SliceStable(matched, func(i, j int) bool { return matched[i].NetPnL > matched[j].NetPnL })
-		case "", "recent":
-			sort.SliceStable(matched, func(i, j int) bool { return matched[i].Date > matched[j].Date })
-		default:
-			return nil, errors.New("排序条件无效")
-		}
-		start := min(filter.Offset, len(matched))
-		end := min(start+12, len(matched))
-		result := map[string]any{"filter": filter, "stats": stats, "trades": matched[start:end]}
-		if end < len(matched) {
-			result["nextOffset"] = end
-		}
-		return result, nil
-	case "group_trades":
-		groups, err := groupReviewClosings(matched, filter)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"filter": filter, "stats": stats, "groups": groups}, nil
-	default:
-		return nil, errors.New("未知复盘工具")
+	return matched, nil
+}
+
+func searchReviewTrades(filter reviewFilter, closings []reviewClosing) (any, error) {
+	matched, err := filterReviewClosings(filter, closings)
+	if err != nil {
+		return nil, err
 	}
+	stats := summarizeClosings(matched)
+	switch filter.Sort {
+	case "largest_loss":
+		sort.SliceStable(matched, func(i, j int) bool { return matched[i].NetPnL < matched[j].NetPnL })
+	case "largest_gain":
+		sort.SliceStable(matched, func(i, j int) bool { return matched[i].NetPnL > matched[j].NetPnL })
+	case "", "recent":
+		sort.SliceStable(matched, func(i, j int) bool { return matched[i].Date > matched[j].Date })
+	default:
+		return nil, errors.New("排序条件无效")
+	}
+	start := min(filter.Offset, len(matched))
+	end := min(start+12, len(matched))
+	result := map[string]any{"filter": filter, "stats": stats, "trades": matched[start:end]}
+	if end < len(matched) {
+		result["nextOffset"] = end
+	}
+	return result, nil
+}
+
+func groupReviewTrades(filter reviewFilter, closings []reviewClosing) (any, error) {
+	matched, err := filterReviewClosings(filter, closings)
+	if err != nil {
+		return nil, err
+	}
+
+	groups, err := groupReviewClosings(matched, filter)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"filter": filter, "stats": summarizeClosings(matched), "groups": groups}, nil
 }
 
 func groupReviewClosings(closings []reviewClosing, filter reviewFilter) (map[string]reviewStats, error) {
@@ -372,6 +358,7 @@ func reviewAgentMessages(input reviewRequest, closings []reviewClosing) ([]revie
 				message.Content = "上一条回复因格式异常未完成。"
 			}
 		}
+		// 先保留模型的工具调用，再按调用 ID 回填结果，供下一轮判断是否补查。
 		messages = append(messages, message)
 	}
 	if !input.SkipPreferences {
@@ -393,13 +380,17 @@ func reviewAgentMessages(input reviewRequest, closings []reviewClosing) ([]revie
 const reviewMaxToolRounds = 3
 const reviewMaxCallsPerRound = 6
 
+// runReviewAgent 为一条用户消息执行模型与本地工具的交互，直到生成最终回答。
 func runReviewAgent(ctx context.Context, client *http.Client, endpoint, key, model string, input reviewRequest, closings []reviewClosing, send func(reviewStreamEvent) error) (reviewMessage, []reviewQuery, error) {
+	// 准备区间汇总、近期对话和偏好，逐笔数据按工具查询提供。
 	messages, err := reviewAgentMessages(input, closings)
 	if err != nil {
 		return reviewMessage{}, nil, err
 	}
-	tools := reviewToolDefinitions()
+	manager := reviewToolManager{dates: input.reviewRange, closings: closings}
+	tools := manager.definitions()
 	var queries []reviewQuery
+	// 允许三批查询，再预留一次关闭工具的模型调用用于汇总回答。
 	for round := 0; round <= reviewMaxToolRounds; round++ {
 		choice := "auto"
 		if round == reviewMaxToolRounds {
@@ -417,18 +408,20 @@ func runReviewAgent(ctx context.Context, client *http.Client, endpoint, key, mod
 		if err != nil {
 			return reviewMessage{}, nil, err
 		}
+		// 解析器已校验本轮完整结束。没有工具调用时，当前文本就是最终回答。
 		if len(message.ToolCalls) == 0 {
 			return message, queries, nil
 		}
 		if choice == "none" {
 			return reviewMessage{}, nil, errors.New("model requested a tool after query limit")
 		}
+		// 通知前端清除本轮可能已显示的临时文本，并显示查询进度。
 		if err := send(reviewStreamEvent{Type: "tools", Text: fmt.Sprintf("正在执行第 %d 批交易查询…", round+1)}); err != nil {
 			return reviewMessage{}, nil, err
 		}
 		messages = append(messages, message)
 		for _, call := range message.ToolCalls {
-			reply, query, err := executeReviewCall(call, input.reviewRange, closings)
+			reply, query, err := manager.execute(call)
 			if err != nil {
 				return reviewMessage{}, nil, err
 			}
@@ -439,36 +432,6 @@ func runReviewAgent(ctx context.Context, client *http.Client, endpoint, key, mod
 		}
 	}
 	return reviewMessage{}, nil, errors.New("review query limit reached without an answer")
-}
-
-func executeReviewCall(call reviewToolCall, dates reviewRange, closings []reviewClosing) (reviewMessage, *reviewQuery, error) {
-	filter, err := decodeReviewFilter(call.Function.Arguments)
-	var result any
-	if err == nil {
-		if call.Function.Name != "get_trade" {
-			filter.From = max(filter.From, dates.From)
-			if filter.To == "" {
-				filter.To = dates.To
-			} else {
-				filter.To = min(filter.To, dates.To)
-			}
-		}
-		result, err = runReviewTool(call.Function.Name, filter, closings)
-	}
-	var query *reviewQuery
-	if err != nil {
-		result = map[string]string{"error": err.Error()}
-	} else {
-		query = &reviewQuery{Tool: call.Function.Name, Filter: filter, Count: 1}
-		if resultMap, ok := result.(map[string]any); ok {
-			query.Count = resultMap["stats"].(reviewStats).Count
-		}
-	}
-	payload, err := json.Marshal(result)
-	if err != nil {
-		return reviewMessage{}, nil, err
-	}
-	return reviewMessage{Role: "tool", ToolCallID: call.ID, Content: string(payload)}, query, nil
 }
 
 func reviewStyleRules(rules []reviewRule) ([]byte, error) {
