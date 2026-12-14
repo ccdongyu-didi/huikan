@@ -12,11 +12,13 @@ ROOT = Path(__file__).resolve().parent
 
 
 def source_state():
-    files = [*ROOT.glob("*.go"), ROOT / "index.html", ROOT / "go.mod", ROOT / "go.sum"]
+    files = [*ROOT.glob("*.go"), ROOT / "go.mod", ROOT / "go.sum"]
+    files.extend(path for path in (ROOT / "internal").rglob("*")
+                 if path.suffix in {".go", ".html", ".css", ".js"})
     state = {}
     for path in files:
         try:
-            state[path.name] = path.stat().st_mtime_ns
+            state[path.relative_to(ROOT)] = path.stat().st_mtime_ns
         except FileNotFoundError:
             continue
     return state

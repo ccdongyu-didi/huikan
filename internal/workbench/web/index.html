@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f8">
+  <title>回看 · 交易复盘工作台</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">回</div>
+        <div><div class="brand-name">回看</div><div class="brand-sub">TRADE JOURNAL</div></div>
+      </div>
+      <div class="nav-label">工作台</div>
+      <nav class="nav-list" aria-label="主导航">
+        <button class="nav-item active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>复盘总览</button>
+        <button class="nav-item" data-view="risk"><span class="nav-icon" aria-hidden="true">◉</span>风险工作台</button>
+        <button class="nav-item" data-view="review"><span class="nav-icon" aria-hidden="true">◇</span>复盘助手</button>
+        <button class="nav-item" data-view="trades"><span class="nav-icon">↗</span>交易记录</button>
+        <button class="nav-item" data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>盈亏日历</button>
+        <button class="nav-item" data-view="pmcc"><span class="nav-icon" aria-hidden="true">⊞</span>PMCC</button>
+        <button class="nav-item" data-view="leaps"><span class="nav-icon" aria-hidden="true">⌁</span>抄底信号</button>
+        <button class="nav-item" data-view="market"><span class="nav-icon" aria-hidden="true">◎</span>市场温度</button>
+        <button class="nav-item" data-view="spy"><span class="nav-icon" aria-hidden="true">⌇</span>买卖点</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="quote-card">
+          <div class="quote-label">今日一念</div>
+          <p>好的交易，不是预测对了市场，而是忠实执行了计划。</p>
+        </div>
+        <div class="profile">
+          <div class="avatar">我</div>
+          <div><div class="profile-name">我的交易空间</div><div class="profile-note">数据由 Go 服务端保存</div></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div><div class="eyebrow">YOUR TRADING JOURNAL · <span id="journal-year"></span></div><h1 id="page-title">复盘总览</h1></div>
+        <div class="top-actions">
+          <div class="date-chip" id="today-chip">—</div>
+          <button class="button-primary" id="new-trade"><span class="plus">+</span> 记录交易</button>
+        </div>
+      </header>
+
+      <section class="panel review-panel" id="review-view" hidden aria-labelledby="review-title">
+        <h2 class="panel-title" id="review-title">DeepSeek 交易复盘助手</h2>
+        <p class="panel-subtitle">选择平仓日期开始复盘。所选成交字段和本次对话会发送给 DeepSeek。</p>
+        <form class="review-form" id="review-form">
+          <label>开始日期<input class="period-select" id="review-from" type="date" required></label>
+          <label>结束日期<input class="period-select" id="review-to" type="date" required></label>
+          <label class="review-checkbox"><input id="review-skip-preferences" type="checkbox" aria-describedby="review-preference-mode">本次不使用已保存偏好</label>
+          <label class="review-checkbox"><input id="review-debug" type="checkbox" aria-describedby="review-debug-note">调试模式</label>
+          <button class="button-primary" type="submit">开始复盘</button>
+        </form>
+        <p class="panel-subtitle" id="review-preference-mode" hidden>此设置会沿用到该会话的追问。已手动选择的日期会保留。</p>
+        <p class="panel-subtitle" id="review-debug-note" hidden>调试记录包含发送给模型的交易数据和对话，仅在当前页面查看。</p>
+        <p class="review-feedback" id="review-feedback" role="status"></p>
+        <p class="review-feedback" id="review-scope" hidden></p>
+        <div class="review-tags">
+          <div class="review-tag-list" id="review-preference-tags" role="group" aria-label="复盘偏好标签"></div>
+          <button class="button-secondary" id="review-manage-preferences" type="button" aria-haspopup="dialog">管理偏好</button>
+        </div>
+        <dialog class="review-preferences" id="review-preferences" aria-labelledby="review-preference-title">
+          <div class="review-preference-header">
+            <h3 class="panel-title" id="review-preference-title">管理偏好</h3>
+            <button class="button-secondary" id="review-close-preferences" type="button">关闭</button>
+          </div>
+          <ul class="review-rule-list review-feedback" id="review-rules"></ul>
+          <button class="button-secondary" id="review-add-rule" type="button">新增偏好</button>
+          <form id="review-rule-editor" class="review-rule-editor" hidden>
+            <strong id="review-rule-title">新增偏好</strong>
+            <div class="review-form">
+              <label class="review-question">偏好内容<textarea id="review-rule-text" maxlength="500" required placeholder="例如：先给结论，再解释原因"></textarea></label>
+            </div>
+            <details class="review-defaults" id="review-rule-options">
+              <summary>适用场景与类型</summary>
+              <div class="review-form">
+                <label>适用场景<input class="period-select" id="review-rule-scope" maxlength="120" placeholder="留空适用于所有复盘"></label>
+                <label>类型<select class="period-select" id="review-rule-kind">
+                  <option value="style">表达偏好</option><option value="data">数据规则（仅记录）</option>
+                </select></label>
+              </div>
+            </details>
+            <div class="review-form">
+              <button class="button-primary" type="submit">保存</button>
+              <button class="button-secondary" type="button" id="review-cancel-rule">取消</button>
+            </div>
+          </form>
+          <p class="review-feedback" id="review-rules-status" role="status"></p>
+          <details class="review-defaults">
+            <summary>默认复盘设置</summary>
+            <form class="review-form" id="review-preferences-form">
+              <label>日期范围<select class="period-select" id="review-default-range">
+                <option value="ytd">今年以来</option><option value="30">近 30 天</option><option value="90">近 90 天</option>
+              </select></label>
+              <label>关注标的<input id="review-watch-symbols" class="period-select" type="text" maxlength="200" placeholder="SPY, QQQ"></label>
+              <button class="button-secondary" type="submit">保存默认设置</button>
+            </form>
+            <p class="review-feedback" id="review-preferences-status" role="status"></p>
+          </details>
+        </dialog>
+        <p class="review-feedback" id="review-tags-status" role="status" hidden></p>
+        <div class="review-chat" id="review-chat" role="log" aria-label="交易复盘对话" hidden></div>
+        <div id="review-followup">
+          <form class="review-form" id="review-question-form">
+            <label class="review-question">追问或设置偏好<textarea id="review-question" maxlength="2000" required placeholder="例如：这次先给结论，或者以后都先给结论"></textarea></label>
+            <button class="button-primary" type="submit">发送</button>
+          </form>
+        </div>
+      </section>
+
+      <div id="journal-view">
+        <section class="stats-grid" id="stats-section" aria-label="交易统计">
+          <article class="stat-card stat-primary">
+            <div class="stat-head"><span>累计净盈亏</span></div>
+            <div class="stat-value" id="total-pnl">$0.00</div>
+            <div class="stat-caption" id="total-caption">美元计价 · 扣除手续费后的已平仓结果</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>胜率</span></div>
+            <div class="stat-value" id="win-rate">0%</div>
+            <div class="stat-caption" id="win-caption">盈利交易 / 已完成交易</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>盈亏比</span></div>
+            <div class="stat-value" id="profit-factor">—</div>
+            <div class="stat-caption">平均盈利 ÷ 平均亏损</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>已完成交易</span></div>
+            <div class="stat-value" id="trade-count">0</div>
+            <div class="stat-caption" id="streak-caption">开始记录你的交易</div>
+          </article>
+          <article class="stat-card">
+            <div class="stat-head"><span>净手续费</span></div>
+            <div class="stat-value" id="total-fees">—</div>
+            <div class="stat-caption" id="fees-caption">已平仓期权 · 扣减返佣</div>
+          </article>
+        </section>
+
+        <section class="panel ibkr-status-bar" aria-labelledby="ibkr-status-title">
+          <div class="ibkr-status-main">
+            <h2 class="panel-title" id="ibkr-status-title">IBKR 同步状态</h2>
+            <div id="ibkr-status" class="ibkr-status-meta" role="status">正在读取数据截至日期…</div>
+          </div>
+          <div class="ibkr-refresh-actions">
+            <button class="button-primary" id="ibkr-refresh" type="button">同步最新数据</button>
+            <button class="button-secondary" id="ibkr-status-sync" type="button">数据导入</button>
+          </div>
+          <div class="ibkr-refresh-results" id="ibkr-refresh-results" role="status" hidden></div>
+          <div id="ibkr-status-issues" class="ibkr-status-issues" hidden></div>
+        </section>
+
+        <article class="panel performance-panel">
+          <div class="panel-heading">
+            <h2 class="panel-title">IBKR 账户表现</h2>
+            <div class="chart-controls" id="nav-controls" hidden>
+              <select class="period-select" id="nav-account" aria-label="账户和基础币种"></select>
+              <div class="nav-periods" id="nav-periods" role="group" aria-label="账户表现时间范围">
+                <button class="button-secondary" type="button" data-nav-period="1m" aria-pressed="false">近 1 月</button>
+                <button class="button-secondary" type="button" data-nav-period="3m" aria-pressed="false">近 3 月</button>
+                <button class="button-secondary" type="button" data-nav-period="6m" aria-pressed="true">近 6 月</button>
+                <button class="button-secondary" type="button" data-nav-period="ytd" aria-pressed="false">今年以来</button>
+                <button class="button-secondary" type="button" data-nav-period="1y" aria-pressed="false">近 1 年</button>
+                <button class="button-secondary" type="button" data-nav-period="all" aria-pressed="false">全部</button>
+              </div>
+            </div>
+          </div>
+          <div id="nav-metrics" class="nav-metrics" hidden>
+            <div class="nav-metric" data-series="principal"><span class="nav-metric-label">本金</span><strong id="nav-principal">—</strong></div>
+            <div class="nav-metric" data-series="nav"><span class="nav-metric-label">账户净值</span><strong id="nav-amount">—</strong></div>
+            <div class="nav-metric" data-series="profit"><span class="nav-metric-label">扣除本金盈亏</span><strong id="nav-profit">—</strong></div>
+          </div>
+          <p class="nav-caption" id="nav-status" role="status">正在读取账户表现…</p>
+          <p class="nav-caption" id="nav-period-summary" hidden></p>
+          <div class="nav-funding-summary" id="nav-funding-summary" hidden></div>
+          <button class="button-secondary" id="nav-open-import" type="button" hidden>前往同步账户净值</button>
+          <div class="chart-wrap" id="nav-chart" hidden></div>
+          <div class="chart-detail" id="nav-detail" hidden>
+            <input type="range" id="nav-point" min="0" max="0" aria-label="选择账户报表日期">
+            <div class="nav-detail-actions">
+              <output id="nav-value" for="nav-point"></output>
+              <button class="button-secondary" id="nav-drill" type="button" hidden>查看逐日</button>
+              <button class="button-secondary" id="nav-return-period" type="button" hidden>返回区间</button>
+            </div>
+          </div>
+          <section class="drawdown-panel" id="drawdown-panel" aria-labelledby="drawdown-title" hidden>
+            <div class="panel-heading"><h3 class="panel-title" id="drawdown-title">账户回撤</h3></div>
+            <p class="nav-caption" id="drawdown-status" role="status"></p>
+            <div class="drawdown-metrics" id="drawdown-metrics" hidden>
+              <span>当前回撤 <strong id="drawdown-current">—</strong></span>
+              <span>所选日期回撤 <strong id="drawdown-selected">—</strong></span>
+              <span>区间最大回撤 <strong id="drawdown-maximum">—</strong></span>
+            </div>
+            <div class="chart-wrap" id="drawdown-chart" hidden></div>
+            <p class="nav-caption" id="drawdown-selection" hidden></p>
+            <div class="drawdown-history" id="drawdown-history" hidden>
+              <div class="panel-heading">
+                <h4 class="panel-title">与所选区间重叠的回撤</h4>
+                <select class="period-select" id="drawdown-sort" aria-label="回撤记录排序">
+                  <option value="depth">最大回撤</option>
+                  <option value="duration">持续时间</option>
+                  <option value="recent">最近发生</option>
+                </select>
+              </div>
+              <ul class="drawdown-list" id="drawdown-list"></ul>
+              <button class="button-secondary" id="drawdown-more" type="button" hidden>显示更多</button>
+            </div>
+          </section>
+        </article>
+
+        <section class="panel trades-panel" id="trades-section">
+          <div class="trades-header">
+            <div><h2 class="panel-title">交易记录</h2><p class="panel-subtitle">逐笔回看，找到值得保留的好习惯</p></div>
+            <div class="trade-filters">
+              <input id="trade-search" class="search-input" type="search" placeholder="搜索标的或复盘笔记…" aria-label="搜索交易">
+              <select id="side-filter" class="filter-select" aria-label="按持仓方向筛选"><option value="all">全部持仓</option><option value="long">买入期权</option><option value="short">卖出期权</option></select>
+              <select id="result-filter" class="filter-select" aria-label="按盈亏筛选"><option value="all">全部结果</option><option value="win">盈利</option><option value="loss">亏损</option><option value="flat">持平</option></select>
+              <button class="button-secondary" id="open-ibkr-sync" type="button">导入数据</button>
+              <button class="button-secondary" id="export-csv">导出 CSV</button>
+            </div>
+          </div>
+          <div class="ibkr-batch-filter" id="ibkr-batch-filter" hidden>
+            <span id="ibkr-batch-filter-label"></span>
+            <button class="button-secondary" id="ibkr-clear-batch" type="button">显示全部交易</button>
+            <button class="button-secondary" id="ibkr-back-to-import" type="button">返回数据导入</button>
+          </div>
+          <div class="ibkr-batch-filter" id="drawdown-trade-filter" hidden>
+            <span id="drawdown-trade-range"></span>
+            <button class="button-secondary" id="drawdown-clear-filter" type="button">清除日期筛选</button>
+            <button class="button-secondary" id="drawdown-back" type="button">返回回撤</button>
+          </div>
+          <div class="table-scroll" id="trade-scroll" tabindex="0" role="region" aria-label="可滚动的交易记录表格">
+            <table>
+              <thead id="trade-head"><tr>
+                <th><button type="button" class="trade-sort" data-sort="asset">期权合约</button></th>
+                <th><button type="button" class="trade-sort" data-sort="side">持仓</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="openDate">开仓日期</button></th>
+                <th class="trade-number" aria-sort="descending"><button type="button" class="trade-sort" data-sort="date">平仓日期</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="holdingDays" title="平仓日期减去开仓日期，按自然日计算">持有时间</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="entry" title="按开仓权利金排序">权利金 / 单位</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="quantity">张数</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="pnl">净盈亏 USD</button></th>
+                <th class="trade-number"><button type="button" class="trade-sort" data-sort="ratio" title="净盈亏 ÷ 开仓权利金总额">盈亏比例</button></th>
+                <th><button type="button" class="trade-sort" data-sort="note">复盘笔记</button></th>
+                <th scope="col" aria-label="操作"></th>
+              </tr></thead>
+              <tbody id="trade-rows"></tbody>
+            </table>
+            <div class="empty-state" id="empty-state" hidden>还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。</div>
+          </div>
+          <div class="table-footer">
+            <span id="visible-count" role="status">显示 0 笔</span>
+            <nav class="trade-pagination" aria-label="交易记录分页">
+              <select id="trade-page-size" class="filter-select" aria-label="每页显示笔数">
+                <option value="10">每页 10 笔</option>
+                <option value="20" selected>每页 20 笔</option>
+                <option value="50">每页 50 笔</option>
+              </select>
+              <button class="button-secondary" id="trade-prev-page" type="button" disabled>上一页</button>
+              <span id="trade-page-status" aria-live="polite"></span>
+              <button class="button-secondary" id="trade-next-page" type="button" disabled>下一页</button>
+            </nav>
+          </div>
+        </section>
+      </div>
+
+      <dialog class="review-preferences drawdown-dialog" id="drawdown-dialog" aria-labelledby="drawdown-dialog-title">
+        <div class="review-preference-header">
+          <h2 class="panel-title" id="drawdown-dialog-title">回撤详情</h2>
+          <form method="dialog"><button class="button-secondary" type="submit">关闭</button></form>
+        </div>
+        <p class="nav-caption" id="drawdown-detail-window"></p>
+        <div class="drawdown-reconcile">
+          <div><span>账户盈亏变化</span><strong id="drawdown-account-loss"></strong></div>
+          <div><span>区间内开平仓盈亏</span><strong id="drawdown-closed-pnl">—</strong></div>
+          <div><span>其余账户变动</span><strong id="drawdown-unexplained">—</strong></div>
+        </div>
+        <p class="nav-caption">账户盈亏来自日终净值，包含未平仓期权的估值变化。单独量化这部分需要逐日持仓估值。</p>
+        <p class="nav-caption" id="drawdown-reconcile-status" role="status"></p>
+        <p class="nav-caption" id="drawdown-lifecycle-pnl" hidden></p>
+        <section class="drawdown-breakdown" id="drawdown-breakdown" aria-labelledby="drawdown-breakdown-title" hidden>
+          <div class="panel-heading">
+            <h3 class="panel-title" id="drawdown-breakdown-title">平仓交易的全周期盈亏</h3>
+            <select class="period-select" id="drawdown-breakdown-by" aria-label="盈亏分组维度">
+              <option value="asset">按标的</option>
+              <option value="side">按 Long／Short</option>
+              <option value="optionType">按 Call／Put</option>
+            </select>
+          </div>
+          <ul class="drawdown-breakdown-list" id="drawdown-breakdown-list"></ul>
+        </section>
+        <div class="ibkr-import-actions">
+          <button class="button-secondary" id="drawdown-open-scoped" type="button" hidden>查看已核对平仓</button>
+          <button class="button-secondary" id="drawdown-open-whole" type="button">查看整轮本地平仓</button>
+        </div>
+      </dialog>
+
+      <section class="ibkr-import-page" id="ibkr-import-page" aria-label="数据导入" hidden>
+        <button class="button-secondary import-back" id="ibkr-import-back" type="button">返回复盘总览</button>
+        <section class="panel import-hero" aria-labelledby="ibkr-import-title">
+          <div>
+            <h2 class="panel-title" id="ibkr-import-title">IBKR 数据同步</h2>
+            <p class="import-subtitle">一次更新成交、账户净值和资金流水。</p>
+          </div>
+          <div class="ibkr-import-actions">
+            <button class="button-secondary" id="ibkr-refresh-retry" type="button" hidden>重试未完成项</button>
+            <button class="button-primary" id="ibkr-refresh-workbench" type="button">同步最新数据</button>
+          </div>
+        </section>
+
+        <div class="import-tabs" id="ibkr-import-tabs" role="group" aria-label="导入操作">
+          <button class="button-secondary" type="button" data-import-pane="status" aria-pressed="true" aria-controls="import-pane-status">数据状态</button>
+          <button class="button-secondary" type="button" data-import-pane="history-sync" aria-pressed="false" aria-controls="import-pane-history-sync">补同步历史</button>
+          <button class="button-secondary" type="button" data-import-pane="upload" aria-pressed="false" aria-controls="import-pane-upload">上传 XML</button>
+          <button class="button-secondary" type="button" data-import-pane="history" aria-pressed="false" aria-controls="import-pane-history">导入记录</button>
+        </div>
+
+        <div class="import-pane" id="import-pane-status">
+          <section class="panel" aria-labelledby="import-coverage-title">
+            <div class="panel-heading">
+              <h2 class="panel-title" id="import-coverage-title">数据截至日期</h2>
+            </div>
+            <p class="import-subtitle" id="import-coverage-hint" role="status">正在读取本地数据状态…</p>
+            <div class="import-source-grid" id="import-source-grid"></div>
+            <details class="import-config" id="ibkr-config-help">
+              <summary>IBKR 报表配置</summary>
+              <p>在 IBKR Client Portal 创建 XML Activity Flex Query，并将对应的 Query ID 填入本地 <code>data/ibkr-flex.json</code>。</p>
+              <ul>
+                <li>成交 · <code>queryId</code> · Trades 选择 Executions</li>
+                <li>账户净值 · <code>navQueryId</code> · NAV Summary in Base</li>
+                <li>资金流水 · <code>cashFlowQueryId</code> · Cash Transactions 与 Change in NAV</li>
+              </ul>
+              <p>三项共用 Flex Token。保存配置后可重新同步。<a href="https://www.ibkrguides.com/brokerportal/performanceandstatements/activityflex.htm" target="_blank" rel="noopener noreferrer">查看 IBKR 配置步骤</a></p>
+            </details>
+          </section>
+          <section class="panel" aria-labelledby="import-run-title">
+            <div class="panel-heading">
+              <h2 class="panel-title" id="import-run-title">最近一次增量同步</h2>
+              <button class="button-secondary" id="ibkr-open-import-history" type="button">查看成交导入记录</button>
+            </div>
+            <p class="import-subtitle import-job-summary" id="ibkr-workbench-summary" role="status">暂无增量同步记录。</p>
+            <ul class="import-job-list" id="ibkr-workbench-results"></ul>
+            <div class="ibkr-history" id="ibkr-workbench-issues"></div>
+          </section>
+        </div>
+
+        <div class="import-pane" id="import-pane-history-sync" hidden>
+          <section class="panel ibkr-import-panel" aria-labelledby="import-range-title">
+            <h2 class="panel-title" id="import-range-title">按日期补同步</h2>
+            <p class="import-subtitle">适合补缺口、核对指定时段。单次最多 365 天。</p>
+            <form class="review-form" id="ibkr-sync-form">
+              <label>数据类型<select class="period-select" id="ibkr-sync-kind">
+                <option value="trades">成交</option><option value="nav">账户净值</option><option value="cash">资金流水</option>
+              </select></label>
+              <label>开始日期<input class="period-select" id="ibkr-sync-from" type="date" required></label>
+              <label>结束日期<input class="period-select" id="ibkr-sync-to" type="date" required></label>
+              <button class="button-primary" type="submit">同步所选区间</button>
+            </form>
+            <p class="review-feedback" id="ibkr-feedback" role="status" hidden></p>
+            <button class="button-secondary" id="ibkr-retry-yesterday" type="button" hidden>改为昨天并重试</button>
+          </section>
+          <section class="panel" aria-labelledby="trade-backfill-title">
+            <div class="panel-heading">
+              <div>
+                <h2 class="panel-title" id="trade-backfill-title">回填历史成交</h2>
+                <p class="nav-caption">后台分批保存美元期权原始成交，下载后统一配对开仓和平仓。</p>
+              </div>
+              <button class="button-secondary" id="trade-backfill-start" type="button">回填成交历史</button>
+            </div>
+            <p class="review-feedback" id="trade-backfill-status" role="status"></p>
+            <div id="trade-backfill-result"></div>
+            <details class="ibkr-history" id="trade-backfill-issues" hidden>
+              <summary>查看未获取区间</summary>
+              <ul id="trade-backfill-issues-list"></ul>
+            </details>
+          </section>
+          <section class="panel" aria-labelledby="nav-backfill-title">
+            <div class="panel-heading">
+              <div>
+                <h2 class="panel-title" id="nav-backfill-title">回填历史净值</h2>
+                <p class="nav-caption">按区间从 IBKR 同步，可离开页面。已保存的进度会在服务重启后继续。</p>
+              </div>
+              <button class="button-secondary" id="nav-backfill-start" type="button">回填净值历史</button>
+            </div>
+            <p class="review-feedback" id="nav-backfill-status" role="status"></p>
+            <details id="nav-backfill-issues" hidden>
+              <summary>查看未获取区间</summary>
+              <ul id="nav-backfill-issues-list"></ul>
+            </details>
+          </section>
+        </div>
+
+        <div class="import-pane" id="import-pane-upload" hidden>
+          <section class="panel" aria-labelledby="import-xml-title">
+            <h2 class="panel-title" id="import-xml-title">上传成交报表</h2>
+            <p class="import-subtitle" id="ibkr-upload-note">使用 IBKR Activity Flex Query 的成交明细 XML。可多选，合计最多 20 MiB。</p>
+            <ul class="import-files" id="ibkr-upload-files" hidden></ul>
+            <p class="review-feedback" id="ibkr-upload-feedback" role="status" hidden></p>
+            <div class="import-result" id="ibkr-upload-preview" hidden></div>
+            <div class="ibkr-import-actions">
+              <button class="button-secondary" id="import-ibkr" type="button" aria-describedby="ibkr-upload-note">选择 XML</button>
+              <button class="button-primary" id="ibkr-upload-confirm" type="button" hidden>确认导入</button>
+              <button class="button-secondary" id="ibkr-upload-clear" type="button" hidden>清除文件</button>
+              <input id="ibkr-files" type="file" accept=".xml,application/xml,text/xml" multiple hidden>
+            </div>
+          </section>
+        </div>
+
+        <div class="import-pane" id="import-pane-history" hidden>
+          <section class="panel ibkr-history" aria-labelledby="ibkr-history-title">
+            <div class="panel-heading">
+              <h2 class="panel-title" id="ibkr-history-title">最近 20 条导入记录</h2>
+              <label class="review-checkbox"><input id="ibkr-history-issues-only" type="checkbox">只看有异常的记录</label>
+            </div>
+            <div id="ibkr-history-list" aria-live="polite"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="risk-page" id="risk-view" hidden aria-label="风险工作台">
+        <section class="panel" aria-label="账户风险摘要">
+          <div class="panel-heading risk-heading">
+            <label class="risk-account">账户 <select class="period-select" id="risk-account" aria-label="风险账户"></select></label>
+            <div class="ibkr-import-actions">
+              <button class="button-secondary" id="risk-import" type="button">前往数据导入</button>
+              <button class="button-secondary" id="risk-refresh" type="button">刷新风险</button>
+            </div>
+          </div>
+          <p class="panel-subtitle" id="risk-dates"></p>
+          <p class="review-feedback" id="risk-status" role="status"></p>
+          <div id="risk-summary" class="leaps-metrics risk-summary" hidden>
+            <div><span>当前回撤</span><strong id="risk-drawdown"></strong><small id="risk-drawdown-note"></small>
+              <button class="leaps-link" id="risk-open-drawdown" type="button">查看账户回撤</button></div>
+            <div><span>优先核对</span><strong id="risk-priority"></strong><small id="risk-priority-note"></small>
+              <button class="leaps-link" id="risk-open-alerts" type="button" hidden>查看待办</button></div>
+            <div><span>SPY 下跌 5% · 盈亏变化</span><strong id="risk-shock"></strong><small id="risk-shock-note"></small>
+              <button class="leaps-link" id="risk-open-stress" type="button">查看测算范围</button></div>
+          </div>
+        </section>
+        <section class="panel" id="risk-alerts-panel" aria-labelledby="risk-alerts-title" hidden>
+          <h2 class="panel-title" id="risk-alerts-title" tabindex="-1">持仓待办</h2>
+          <p class="panel-subtitle" id="risk-alerts-status"></p>
+          <ul class="pmcc-list risk-list" id="risk-alerts"></ul>
+          <form class="review-form" id="risk-ex-form">
+            <label>SPY 下一除息日（美东，可选）<input type="date" class="period-select" id="risk-ex-date"></label>
+            <button class="button-secondary" type="submit">更新除息提醒</button>
+          </form>
+        </section>
+        <section class="panel" id="risk-stress-panel" aria-labelledby="risk-stress-title" hidden>
+          <h2 class="panel-title" id="risk-stress-title" tabindex="-1">SPY 下跌 5% 压力测试</h2>
+          <p class="panel-subtitle" id="risk-stress-status"></p>
+          <p class="panel-subtitle" id="risk-coverage"></p>
+          <ul class="pmcc-list risk-list" id="risk-stress-rows"></ul>
+          <p class="panel-subtitle">以日终持仓和期权估值为基准，保持到期时间和隐含波动率固定。模型采用年化利率 4%、股息率 1%，估算的盈亏变化未计入假设平仓的价差和费用。</p>
+        </section>
+      </section>
+
+      <section class="pmcc-page" id="pmcc-view" hidden aria-label="PMCC 持仓工作台">
+        <section class="panel pmcc-overview" aria-labelledby="pmcc-title">
+          <div class="panel-heading">
+            <div>
+              <h2 class="panel-title" id="pmcc-title">持仓工作台</h2>
+              <p class="panel-subtitle" id="pmcc-account-label" hidden></p>
+            </div>
+            <div class="ibkr-import-actions">
+              <select class="period-select" id="pmcc-strategy" aria-label="选择 PMCC 策略" hidden></select>
+              <button class="button-secondary" id="pmcc-edit" type="button" hidden>编辑腿归属</button>
+              <button class="button-primary" id="pmcc-new" type="button">新建档案</button>
+            </div>
+          </div>
+          <p class="import-subtitle" id="pmcc-status" role="status"></p>
+          <button class="button-secondary" id="pmcc-open-import" type="button" hidden>回填 IBKR 成交历史</button>
+          <div id="pmcc-account-summary" hidden>
+            <div class="pmcc-position-state">
+              <strong id="pmcc-state"></strong>
+              <span id="pmcc-asof"></span>
+              <button class="button-primary" type="button" id="pmcc-position-action" hidden>查看价格情景</button>
+            </div>
+            <div class="pmcc-overview-metrics">
+              <div class="pmcc-overview-pnl">
+                <span>组合总盈亏</span><strong id="pmcc-total-pnl"></strong>
+                <dl class="pmcc-overview-split">
+                  <div><dt id="pmcc-realized-label">已实现</dt><dd id="pmcc-realized-pnl"></dd></div>
+                  <div><dt>未实现</dt><dd id="pmcc-unrealized-pnl"></dd></div>
+                </dl>
+              </div>
+              <div><span>最近到期</span><strong id="pmcc-nearest-expiry"></strong><small id="pmcc-expiry-note"></small></div>
+              <div><span>短腿覆盖</span><strong id="pmcc-coverage-count"></strong><small id="pmcc-coverage-note"></small></div>
+            </div>
+            <ul id="pmcc-position-review" class="pmcc-review" hidden aria-label="待核对项"></ul>
+            <div class="pmcc-holdings" id="pmcc-holdings"></div>
+            <details class="pmcc-details">
+              <summary>资金明细</summary>
+              <dl class="pmcc-money-details">
+                <div><dt>长腿已实现</dt><dd id="pmcc-long-pnl"></dd></div>
+                <div><dt>短腿已实现</dt><dd id="pmcc-short-pnl"></dd></div>
+                <div><dt>短腿已归档净现金流</dt><dd id="pmcc-short-cash"></dd></div>
+              </dl>
+              <p class="panel-subtitle">现金流按已发生的收付与费用汇总。未实现盈亏按券商日终估值和剩余成本计算，金额为美元。</p>
+            </details>
+          </div>
+          <p class="review-feedback" id="pmcc-position-issue" data-state="error" hidden></p>
+          <details class="pmcc-details" id="pmcc-position-tools">
+            <summary>核对券商持仓与结算</summary>
+            <div class="review-form pmcc-position-actions">
+              <button class="button-primary" id="pmcc-sync-positions" type="button">同步日终持仓</button>
+              <label class="button-secondary" for="pmcc-position-file">上传 Flex XML</label>
+              <input class="pmcc-position-file" id="pmcc-position-file" type="file" accept=".xml,application/xml,text/xml">
+            </div>
+            <p class="panel-subtitle" id="pmcc-data-dates" hidden></p>
+            <p class="panel-subtitle">使用含有 Open Positions 汇总的 IBKR Flex XML。在线同步沿用现有 Flex Token。</p>
+            <p class="review-feedback" id="pmcc-position-feedback" role="status"></p>
+          </details>
+        </section>
+
+        <details class="panel pmcc-scenario" id="pmcc-scenario" hidden>
+          <summary class="panel-title">标的价格情景</summary>
+          <div class="pmcc-scenario-presets" id="pmcc-scenario-presets" role="group" aria-label="常用情景范围">
+            <button class="button-secondary" type="button" data-unit="percent" data-range="5" aria-pressed="false">±5%</button>
+            <button class="button-secondary" type="button" data-unit="percent" data-range="10" aria-pressed="false">±10%</button>
+            <button class="button-secondary" type="button" data-unit="amount" data-range="25" aria-pressed="false">±$25</button>
+            <button class="button-secondary" type="button" data-unit="amount" data-range="50" aria-pressed="false">±$50</button>
+          </div>
+          <details class="pmcc-scenario-settings" id="pmcc-scenario-settings">
+            <summary>自定义范围与图表设置</summary>
+            <form class="review-form pmcc-scenario-form" id="pmcc-scenario-form">
+              <label>范围单位
+                <select class="period-select" id="pmcc-scenario-range-unit">
+                  <option value="percent">百分比</option>
+                  <option value="amount">美元</option>
+                </select>
+              </label>
+              <label id="pmcc-scenario-percent-field">标的涨跌范围（±%）
+                <input class="period-select" id="pmcc-scenario-range" type="number" min="1" max="50" step="any" value="10" required>
+              </label>
+              <label id="pmcc-scenario-amount-field" hidden>标的涨跌范围（±美元）
+                <input class="period-select" id="pmcc-scenario-amount" type="number" min="0.01" step="0.01" value="50" required disabled>
+              </label>
+              <button class="button-primary" id="pmcc-scenario-run" type="submit">计算情景</button>
+              <div class="pmcc-scenario-axis-controls" role="group" aria-label="图表坐标与指标">
+                <select class="period-select" id="pmcc-scenario-axis" aria-label="情景图横轴单位">
+                  <option value="percent">横轴 · 涨跌幅</option>
+                  <option value="amount">横轴 · 涨跌额</option>
+                </select>
+                <select class="period-select" id="pmcc-scenario-view" aria-label="情景图左轴指标">
+                  <option value="change">左轴 · 盈亏变化</option>
+                  <option value="total">左轴 · 组合总盈亏</option>
+                  <option value="delta">左轴 · 净 Delta</option>
+                  <option value="theta">左轴 · 净 Theta</option>
+                </select>
+                <select class="period-select" id="pmcc-scenario-compare" aria-label="情景图右轴指标">
+                  <option value="">单指标</option>
+                  <option value="change" disabled>右轴 · 盈亏变化</option>
+                  <option value="total">右轴 · 组合总盈亏</option>
+                  <option value="delta">右轴 · 净 Delta</option>
+                  <option value="theta" selected>右轴 · 净 Theta</option>
+                </select>
+              </div>
+              <details class="pmcc-scenario-options" id="pmcc-scenario-options">
+                <summary>基准价与定价假设</summary>
+                <div class="review-form">
+                  <label>手工标的基准价（同日收盘，可选）
+                    <input class="period-select" id="pmcc-scenario-spot" type="number" min="0.01" max="10000000" step="any">
+                  </label>
+                  <label>年化利率（%）
+                    <input class="period-select" id="pmcc-scenario-rate" type="number" min="-5" max="30" step="any" value="4" required>
+                  </label>
+                  <label>年化股息率（%）
+                    <input class="period-select" id="pmcc-scenario-yield" type="number" min="0" max="20" step="any" value="1" required>
+                  </label>
+                  <label>期权行权方式
+                    <select class="period-select" id="pmcc-scenario-style">
+                      <option value="">按标的选择</option><option value="american">美式</option><option value="european">欧式</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+            </form>
+          </details>
+          <p class="review-feedback" id="pmcc-scenario-status" role="status"></p>
+          <div id="pmcc-scenario-result" hidden>
+            <p class="panel-subtitle" id="pmcc-scenario-reference"></p>
+            <div class="pmcc-scenario-legend" aria-label="图例">
+              <span id="pmcc-scenario-left-label"></span>
+              <span id="pmcc-scenario-right-label"></span>
+            </div>
+            <div id="pmcc-scenario-chart" class="pmcc-scenario-chart">
+              <div class="pmcc-scenario-plot" id="pmcc-scenario-plot"></div>
+              <div class="pmcc-scenario-tooltip" id="pmcc-scenario-tooltip" hidden>
+                <strong id="pmcc-scenario-tooltip-spot"></strong>
+                <span id="pmcc-scenario-tooltip-move"></span>
+                <dl id="pmcc-scenario-tooltip-metrics"></dl>
+              </div>
+            </div>
+            <label class="pmcc-scenario-slider" for="pmcc-scenario-point">查看情景
+              <input id="pmcc-scenario-point" type="range" min="0" step="1">
+            </label>
+            <div class="pmcc-summary pmcc-scenario-summary" aria-live="polite">
+              <div><span>情景标的价</span><strong id="pmcc-scenario-current-spot"></strong><small id="pmcc-scenario-current-spot-change"></small></div>
+              <div class="pmcc-value-main"><span>相对当前盈亏变化</span><strong id="pmcc-scenario-current-change"></strong></div>
+              <div><span>情景组合总盈亏</span><strong id="pmcc-scenario-current-total"></strong></div>
+              <div><span>净 Delta（标的涨 $1）</span><strong id="pmcc-scenario-current-delta"></strong></div>
+              <div><span>净 Theta（过 1 自然日）</span><strong id="pmcc-scenario-current-theta"></strong></div>
+            </div>
+            <div class="table-scroll pmcc-scenario-table">
+              <table aria-label="标的价格情景明细">
+                <thead><tr id="pmcc-scenario-columns"></tr></thead>
+                <tbody id="pmcc-scenario-rows"></tbody>
+              </table>
+            </div>
+            <p class="panel-subtitle">从 IBKR 日终报价反推各腿隐含波动率。横轴改变标的价格，隐含波动率、利率和股息率固定。盈亏和 Delta 使用当前剩余期限，Theta 单独估算时间经过一个自然日的影响。组合总盈亏包含已实现盈亏，假设平仓的价差与费用另计。</p>
+          </div>
+        </details>
+
+        <section class="panel" id="pmcc-rolling" aria-labelledby="pmcc-rolling-title" hidden>
+          <div class="panel-heading">
+            <h2 class="panel-title" id="pmcc-rolling-title">滚仓</h2>
+            <div class="ibkr-import-actions" id="pmcc-roll-actions" hidden>
+              <select class="period-select" id="pmcc-roll-candidate" aria-label="选择待确认滚仓"></select>
+              <button class="button-secondary" type="button" id="pmcc-roll-confirm">确认滚仓</button>
+            </div>
+          </div>
+          <p class="import-subtitle" id="pmcc-roll-status"></p>
+          <ul class="pmcc-list" id="pmcc-roll-list"></ul>
+        </section>
+
+        <section class="panel" id="pmcc-timeline" aria-labelledby="pmcc-timeline-title" hidden>
+          <div class="panel-heading">
+            <h2 class="panel-title" id="pmcc-timeline-title">交易时间线</h2>
+            <select class="period-select" id="pmcc-timeline-side" aria-label="筛选时间线方向">
+              <option value="all">全部腿</option><option value="long">长腿</option><option value="short">短腿</option>
+            </select>
+          </div>
+          <ul class="pmcc-list" id="pmcc-timeline-list"></ul>
+          <button class="button-secondary" type="button" id="pmcc-timeline-more" hidden>显示更多成交</button>
+        </section>
+      </section>
+
+      <dialog class="review-preferences pmcc-editor" id="pmcc-editor" aria-labelledby="pmcc-editor-title">
+        <div class="review-preference-header">
+          <h2 class="panel-title" id="pmcc-editor-title">确认策略腿归属</h2>
+          <button class="button-secondary" id="pmcc-editor-close" type="button">取消</button>
+        </div>
+        <form class="review-form" id="pmcc-form">
+          <label>策略名称<input class="period-select" id="pmcc-name" maxlength="80" required placeholder="例如 SPY PMCC"></label>
+          <label>账户和标的<select class="period-select" id="pmcc-scope" required></select></label>
+          <label>搜索开仓<input class="search-input" id="pmcc-leg-search" type="search" placeholder="开仓日、到期日或行权价"></label>
+          <div>
+            <h3 class="panel-title">长期 Long Call</h3>
+            <div class="pmcc-choices" id="pmcc-long-candidates"></div>
+          </div>
+          <div>
+            <h3 class="panel-title">短期 Short Call</h3>
+            <p class="import-subtitle">请选择属于此档案的开仓成交。</p>
+            <div class="pmcc-choices" id="pmcc-short-candidates"></div>
+          </div>
+          <p class="review-feedback" id="pmcc-editor-status" role="status"></p>
+          <button class="button-primary" type="submit">保存档案</button>
+        </form>
+      </dialog>
+
+      <section class="panel calendar-panel" id="calendar-view" hidden aria-labelledby="calendar-title">
+        <div class="panel-heading">
+          <div>
+            <div class="calendar-heading">
+              <h2 class="panel-title" id="calendar-title">盈亏日历</h2>
+              <div class="calendar-total" aria-live="polite"><span>当月净盈亏</span><strong id="calendar-total">—</strong></div>
+            </div>
+            <p class="panel-subtitle">按平仓日统计净盈亏，美元计价</p>
+          </div>
+          <div class="calendar-toolbar">
+            <button class="button-secondary" id="calendar-prev" type="button" aria-label="上个月">‹</button>
+            <strong class="calendar-month" id="calendar-month" aria-live="polite"></strong>
+            <button class="button-secondary" id="calendar-next" type="button" aria-label="下个月">›</button>
+            <button class="button-secondary" id="calendar-today" type="button">本月</button>
+          </div>
+        </div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+      </section>
+      <section class="panel" id="spy-view" hidden aria-labelledby="spy-title">
+        <div class="panel-heading">
+          <div>
+            <h2 class="panel-title" id="spy-title">日 K 与期权买卖点</h2>
+            <p class="panel-subtitle">深色圆点为 Long，浅色圆点为 Short。下方绿色为买入，上方红色为卖出。数字为合约张数。</p>
+          </div>
+          <div class="chart-controls">
+            <select class="period-select" id="spy-range" aria-label="日线时间范围">
+              <option value="1">近 1 个月</option><option value="3">近 3 个月</option>
+              <option value="6" selected>近半年</option><option value="12">近 1 年</option><option value="custom">自定义日期</option>
+            </select>
+            <select class="period-select" id="spy-position" aria-label="交易持仓方向">
+              <option value="all">全部</option><option value="long">Long</option><option value="short">Short</option>
+            </select>
+            <select class="period-select" id="spy-scale" aria-label="图表显示方式">
+              <option value="detail" selected>逐日明细</option><option value="fit">全景</option>
+            </select>
+            <button type="button" class="button-secondary" id="spy-back-review" hidden>返回复盘</button>
+            <button type="button" class="button-secondary" id="spy-retry" hidden>重试行情</button>
+          </div>
+        </div>
+        <details class="spy-filters">
+          <summary>筛选标的</summary>
+          <div class="spy-symbol-options" id="spy-symbol-options"></div>
+        </details>
+        <div class="spy-symbol-tabs" id="spy-symbol-tabs" role="group" aria-label="已选标的"></div>
+        <form class="review-form" id="spy-custom-dates" hidden>
+          <label>开始日期<input class="period-select" id="spy-from" type="date" required></label>
+          <label>结束日期<input class="period-select" id="spy-to" type="date" required></label>
+          <button class="button-secondary" type="submit">应用日期</button>
+        </form>
+        <p class="review-feedback" id="spy-status" role="status"></p>
+        <p class="spy-price-readout" id="spy-price-readout" aria-live="polite" hidden>
+          <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
+        </p>
+        <p class="panel-subtitle">净额 = 卖出回笼 − 买入支出（USD，未扣手续费）。开仓仅计已匹配且有开仓明细的张数。</p>
+        <p class="review-feedback" id="spy-batch-status" role="status" hidden></p>
+        <div class="spy-chart" id="spy-chart" tabindex="0" role="region" aria-label="可横向滚动的日 K 图表"></div>
+        <p class="review-feedback spy-date-range" id="spy-visible-dates"></p>
+        <label class="spy-pan review-feedback" id="spy-pan" hidden>
+          滑动查看日期 <input id="spy-scroll" type="range" min="0" max="0" value="0" aria-controls="spy-chart">
+        </label>
+        <div class="spy-details" id="spy-details" hidden>
+          <div class="spy-day-controls">
+            <label class="review-feedback">查看日期<select class="period-select" id="spy-trade-day"></select></label>
+            <button class="button-secondary" id="spy-prev-day" type="button" disabled>上一交易日</button>
+            <button class="button-secondary" id="spy-next-day" type="button" disabled>下一交易日</button>
+          </div>
+          <p class="review-feedback" id="spy-day-summary" aria-live="polite"></p>
+          <ul id="spy-fills"></ul>
+        </div>
+      </section>
+      <div id="leaps-view" class="leaps-dashboard" hidden>
+        <section class="panel" aria-labelledby="leaps-market-title">
+          <div class="panel-heading">
+            <div>
+              <h2 class="panel-title" id="leaps-market-title">SPY 市场概览</h2>
+              <p class="panel-subtitle" id="leaps-market-source">以最近完整美股交易日为准。</p>
+            </div>
+            <button class="button-secondary" id="leaps-refresh" type="button">刷新行情</button>
+          </div>
+          <p class="review-feedback leaps-status" id="leaps-status" role="status"></p>
+          <div class="leaps-metrics" id="leaps-metrics"></div>
+          <div class="leaps-chart-header">
+            <div class="leaps-legend"><span>SPY 收盘</span><span id="leaps-ma-legend">MA200</span><span>条件满足日</span></div>
+            <div class="chart-controls">
+              <select class="period-select" id="leaps-chart-group" aria-label="价格图信号条件"></select>
+              <select class="period-select" id="leaps-chart-range" aria-label="价格图交易日数量">
+                <option value="63">近 63 个交易日</option>
+                <option value="126" selected>近 126 个交易日</option>
+                <option value="252">近 252 个交易日</option>
+              </select>
+              <label>图表截至 <input class="period-select" id="leaps-chart-end" type="date" aria-label="价格图截至日期"></label>
+            </div>
+          </div>
+          <div class="leaps-plot" id="leaps-price-plot"></div>
+          <p class="panel-subtitle" id="leaps-price-detail" aria-live="polite"></p>
+          <h3 class="panel-title leaps-subheading">信号明细</h3>
+          <div class="leaps-signals" id="leaps-signals"></div>
+        </section>
+
+        <section class="panel" id="leaps-history" aria-labelledby="leaps-history-title">
+          <div class="panel-heading">
+            <div>
+              <h2 class="panel-title" id="leaps-history-title">SPY 历史表现</h2>
+              <p class="panel-subtitle" id="leaps-scope"></p>
+            </div>
+            <label class="leaps-control">观察窗口
+              <select class="period-select" id="leaps-horizon">
+                <option value="20">20 个交易日</option>
+                <option value="63" selected>63 个交易日</option>
+                <option value="252">252 个交易日</option>
+              </select>
+            </label>
+          </div>
+          <p class="panel-subtitle" id="leaps-data"></p>
+          <button class="leaps-link" id="leaps-open-import" type="button" hidden>导入历史日线</button>
+          <details class="leaps-details" id="leaps-import-settings">
+            <summary>行情数据与研究设置</summary>
+            <form class="review-form leaps-form" id="leaps-import-form">
+              <label>历史行情 CSV<input id="leaps-csv" type="file" accept=".csv,text/csv" required></label>
+              <button class="button-secondary" type="submit">导入行情</button>
+            </form>
+            <p class="panel-subtitle">表头可用 <code>date,close,vix</code>，日期格式为 YYYY-MM-DD。收盘价使用未复权日线。close、vix 可分别导入，空值保留原记录。</p>
+            <p class="review-feedback" id="leaps-import-status" role="status"></p>
+            <form class="review-form leaps-form" id="leaps-settings-form">
+              <label>信号区间<select class="period-select" id="leaps-mode"><option value="latest">截至最新收盘</option><option value="reference">文档参考区间</option><option value="custom">自定义日期</option></select></label>
+              <div class="leaps-custom-range" id="leaps-custom-range" hidden>
+                <label>开始日期<input class="period-select" id="leaps-from" type="date" value="2001-01-01"></label>
+                <label>结束日期<input class="period-select" id="leaps-to" type="date" value="2024-12-31"></label>
+              </div>
+              <label class="review-checkbox"><input id="leaps-local-only" type="checkbox">仅读取本地 CSV</label>
+              <div class="leaps-config" id="leaps-config"></div>
+              <button class="button-primary" type="submit">应用并重算</button>
+              <button class="button-secondary" id="leaps-reset" type="button">恢复参考设置</button>
+            </form>
+          </details>
+          <div class="table-scroll leaps-table" id="leaps-compare"></div>
+          <p class="panel-subtitle">信号次日以收盘价入场。252 日观察期可能重叠。频率反映历史条件下的样本表现，组合条件须用逐日行情重新取样。</p>
+          <div class="leaps-distribution">
+            <div class="panel-heading">
+              <h3 class="panel-title">收益分布与样本</h3>
+              <select class="period-select" id="leaps-history-group" aria-label="历史样本条件"></select>
+            </div>
+            <div class="leaps-plot" id="leaps-distribution-plot"></div>
+            <p class="review-feedback" id="leaps-sample-summary" aria-live="polite"></p>
+            <div class="table-scroll leaps-table" id="leaps-samples"></div>
+            <div class="leaps-pagination" id="leaps-pagination" hidden>
+              <button class="button-secondary" id="leaps-sample-prev" type="button">上一页</button>
+              <span id="leaps-page"></span>
+              <button class="button-secondary" id="leaps-sample-next" type="button">下一页</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="leaps-option-title">
+          <div class="panel-heading">
+            <div>
+              <h2 class="panel-title" id="leaps-option-title">合约到期情景</h2>
+              <p class="panel-subtitle">录入同一时刻的 SPY 价格与 Call 报价。金额按美元计，期权报价按每股计。</p>
+            </div>
+          </div>
+          <form class="review-form leaps-form" id="leaps-option-form">
+            <label>SPY 报价<input class="period-select" id="leaps-spot" type="number" min="0.000001" step="any" required></label>
+            <label>报价时间（北京时间）<input class="period-select" id="leaps-asof" type="datetime-local" required></label>
+            <label>买入成本口径<select class="period-select" id="leaps-option-mode">
+              <option value="ask">卖一价 Ask</option><option value="mid">买卖中间价 Mid</option><option value="manual">手动成交价</option>
+            </select></label>
+            <label>到期时 SPY 情景价（可选）<input class="period-select" id="leaps-expiry-spot" type="number" min="0" step="any"></label>
+            <label>历史对照组<select class="period-select" id="leaps-coverage-group"></select></label>
+            <div class="leaps-quotes" id="leaps-quotes"></div>
+            <button class="button-secondary" id="leaps-add-quote" type="button">添加合约</button>
+            <button class="button-primary" type="submit">比较合约</button>
+          </form>
+          <p class="review-feedback" id="leaps-option-status" role="status"></p>
+          <div id="leaps-option-results"></div>
+          <p class="panel-subtitle">覆盖率采用一年期标的涨幅情景，等于所需涨幅时仅回本。到期每张损益以费用前计算。提前卖出还受剩余时间价值和合约 IV 影响。</p>
+        </section>
+      </div>
+
+      <section class="panel" id="market-view" hidden aria-labelledby="market-title">
+        <div class="panel-heading">
+          <div>
+            <h2 class="panel-title" id="market-title">市场温度</h2>
+            <p class="panel-subtitle" id="market-status" role="status">市场情绪、波动率和利率预期</p>
+          </div>
+          <button class="button-secondary" type="button" id="market-refresh">更新数据</button>
+        </div>
+        <section class="market-signals" aria-labelledby="market-signals-title">
+          <h3 class="panel-title" id="market-signals-title">超卖与企稳观察</h3>
+          <p class="panel-subtitle" id="market-signals-status" role="status">等待 SPY 与 VIX 日线数据</p>
+          <div class="market-grid market-signal-grid">
+            <article class="market-card" id="market-signal-oversold">
+              <h4 class="panel-title">超卖 · SPY RSI(14)</h4>
+              <strong id="market-signal-rsi">—</strong>
+              <p class="market-signal-state" id="market-signal-oversold-state">待读取</p>
+              <p class="panel-subtitle" id="market-signal-drawdown"></p>
+              <button class="market-history-open" type="button" data-signal-history="oversold" aria-controls="market-history-panel" aria-expanded="false" aria-label="查看超卖走势">查看走势 <span aria-hidden="true">›</span></button>
+            </article>
+            <article class="market-card" id="market-signal-panic">
+              <h4 class="panel-title">恐慌 · VIX</h4>
+              <strong id="market-signal-vix">—</strong>
+              <p class="market-signal-state" id="market-signal-panic-state">待读取</p>
+              <p class="panel-subtitle" id="market-signal-vix-change"></p>
+              <button class="market-history-open" type="button" data-signal-history="panic" aria-controls="market-history-panel" aria-expanded="false" aria-label="查看恐慌走势">查看走势 <span aria-hidden="true">›</span></button>
+            </article>
+            <article class="market-card" id="market-signal-stability">
+              <h4 class="panel-title">企稳确认</h4>
+              <p class="market-signal-verdict market-signal-state" id="market-signal-stability-state">待读取</p>
+              <ul class="market-signal-checks" id="market-signal-checks"></ul>
+              <button class="market-history-open" type="button" data-signal-history="stability" aria-controls="market-history-panel" aria-expanded="false" aria-label="查看企稳走势">查看走势 <span aria-hidden="true">›</span></button>
+            </article>
+            <article class="market-card" id="market-signal-bottom">
+              <h4 class="panel-title">抄底观察</h4>
+              <p class="market-signal-verdict market-signal-state" id="market-signal-bottom-state">待读取</p>
+              <p class="panel-subtitle" id="market-signal-bottom-detail"></p>
+              <button class="market-history-open" type="button" data-signal-history="bottom" aria-controls="market-history-panel" aria-expanded="false" aria-label="查看抄底观察走势">查看走势 <span aria-hidden="true">›</span></button>
+            </article>
+          </div>
+          <section class="market-history-panel" id="market-history-panel" aria-labelledby="market-history-title" hidden>
+            <div class="panel-heading">
+              <div>
+                <h4 class="panel-title" id="market-history-title" tabindex="-1"></h4>
+                <p class="panel-subtitle" id="market-history-status" role="status"></p>
+              </div>
+              <div class="market-history-actions">
+                <div class="nav-periods" id="market-history-ranges" role="group" aria-label="走势日期范围">
+                  <button type="button" class="button-secondary" data-market-range="1m" aria-pressed="false">近 1 月</button>
+                  <button type="button" class="button-secondary" data-market-range="3m" aria-pressed="true">近 3 月</button>
+                  <button type="button" class="button-secondary" data-market-range="6m" aria-pressed="false">近 6 月</button>
+                </div>
+                <button class="button-secondary" id="market-history-close" type="button">关闭走势</button>
+              </div>
+            </div>
+            <div id="market-history-body" hidden>
+              <div class="market-history-chart" id="market-history-chart"></div>
+              <div class="chart-detail">
+                <input id="market-history-day" type="range" min="0" max="0" aria-label="选择观察日期">
+                <output id="market-history-reading" for="market-history-day"></output>
+              </div>
+            </div>
+          </section>
+          <details class="market-signal-rules">
+            <summary>指标口径</summary>
+            <p>超卖为 SPY 的 14 日 Wilder RSI 低于 30。20 日回撤以同期最高收盘价为基准。VIX ≥ 30 标为高波动。</p>
+            <p>企稳要求 SPY 收盘站上 5 日均线、RSI 较前一交易日回升、同期 VIX 回落。最近 10 个交易日内出现过超卖或高波动，且当前三项企稳条件均满足时，进入抄底观察。</p>
+            <p>使用美东已结束交易日的收盘数据。组合判断要求对应交易日的数据齐全，观察状态用于跟踪条件变化。</p>
+          </details>
+        </section>
+        <section class="market-events" aria-labelledby="market-events-title">
+          <h3 class="panel-title" id="market-events-title">市场焦点事件</h3>
+          <p class="panel-subtitle" id="market-events-status" role="status">读取近 7 天的官方公告和市场报道</p>
+          <div class="market-grid" id="market-events-list"></div>
+        </section>
+        <div class="market-grid">
+          <article class="market-card">
+            <h3 class="panel-title">CNN 贪恐指数</h3>
+            <strong id="market-fearGreed">—</strong>
+            <p class="review-feedback" id="market-fearGreed-detail">市场情绪，0–100</p>
+            <p class="panel-subtitle" id="market-fearGreed-date"></p>
+            <a href="https://www.cnn.com/markets/fear-and-greed" target="_blank" rel="noopener noreferrer">CNN 指数详情 ↗</a>
+          </article>
+          <article class="market-card">
+            <h3 class="panel-title">VIX 波动率指数</h3>
+            <strong id="market-vix">—</strong>
+            <p class="review-feedback" id="market-vix-detail">前一交易日对比</p>
+            <p class="panel-subtitle" id="market-vix-date"></p>
+            <a href="https://www.cboe.com/tradable-products/vix/vix-historical-data/" target="_blank" rel="noopener noreferrer">Cboe 历史收盘数据 ↗</a>
+          </article>
+          <article class="market-card">
+            <h3 class="panel-title">有效联邦基金利率</h3>
+            <strong id="market-effr">—</strong>
+            <p class="review-feedback" id="market-effr-detail">EFFR 与联邦基金目标区间</p>
+            <p class="panel-subtitle" id="market-effr-date"></p>
+            <a href="https://www.newyorkfed.org/markets/reference-rates/effr" target="_blank" rel="noopener noreferrer">纽约联储利率数据 ↗</a>
+          </article>
+          <article class="market-card">
+            <h3 class="panel-title">美联储议息概率</h3>
+            <p class="review-feedback" style="margin-top: 8px">按会议查看利率期货隐含的加息、维持或降息概率。</p>
+            <a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" target="_blank" rel="noopener noreferrer">打开 CME FedWatch ↗</a>
+            <br><a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" target="_blank" rel="noopener noreferrer">查看 FOMC 官方会议日历 ↗</a>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="mobile-nav" aria-label="移动导航">
+    <button class="active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>总览</button>
+    <button data-view="risk"><span class="nav-icon" aria-hidden="true">◉</span>风控</button>
+    <button data-view="review"><span class="nav-icon" aria-hidden="true">◇</span>助手</button>
+    <button data-view="trades"><span class="nav-icon">↗</span>记录</button>
+    <button data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>日历</button>
+    <button data-view="pmcc"><span class="nav-icon" aria-hidden="true">⊞</span>PMCC</button>
+    <button data-view="leaps"><span class="nav-icon" aria-hidden="true">⌁</span>抄底信号</button>
+    <button data-view="market"><span class="nav-icon" aria-hidden="true">◎</span>市场</button>
+    <button data-view="spy"><span class="nav-icon" aria-hidden="true">⌇</span>买卖点</button>
+  </nav>
+
+  <div class="modal-backdrop" id="modal-backdrop" role="presentation">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <div><h2 id="modal-title">记录一笔期权交易</h2><p>记录已平仓的单腿美股期权，盈亏按美元计算。</p></div>
+        <button class="close-button" id="close-modal" type="button" aria-label="关闭">×</button>
+      </div>
+      <form id="trade-form">
+        <div class="form-grid">
+          <input id="market" name="market" type="hidden" value="美股期权">
+          <div class="field"><label for="asset">标的代码 *</label><input id="asset" name="asset" maxlength="24" placeholder="例如：AAPL / SPY" required></div>
+          <div class="field"><label for="option-type">期权类型 *</label><select id="option-type" name="optionType" required><option value="" selected disabled>请选择</option><option value="call">看涨 Call</option><option value="put">看跌 Put</option></select></div>
+          <div class="field"><label for="side">持仓方向 *</label><select id="side" name="side"><option value="long">买入期权 (Long)</option><option value="short">卖出期权 (Short)</option></select></div>
+          <div class="field"><label for="strike">行权价 (USD) *</label><input id="strike" name="strike" type="number" step="any" min="0.01" placeholder="例如：200" required></div>
+          <div class="field"><label for="expiration">到期日 *</label><input id="expiration" name="expiration" type="date" required></div>
+          <div class="field"><label for="trade-open-date">开仓日期</label><input id="trade-open-date" name="openDate" type="date"></div>
+          <div class="field"><label for="trade-date">平仓日期 *</label><input id="trade-date" name="date" type="date" required></div>
+          <div class="field"><label for="entry">入场权利金 / 单位 (USD) *</label><input id="entry" name="entry" type="number" step="any" min="0.01" placeholder="例如：2.50" required></div>
+          <div class="field"><label for="exit">出场权利金 / 单位 (USD) *</label><input id="exit" name="exit" type="number" step="any" min="0" placeholder="例如：3.20" required></div>
+          <div class="field"><label for="quantity">合约张数 *</label><input id="quantity" name="quantity" type="number" step="1" min="1" placeholder="1" required></div>
+          <div class="field"><label for="multiplier">合约乘数 *</label><input id="multiplier" name="multiplier" type="number" step="1" min="1" value="100" required><span class="field-hint">标准美股期权通常为 100；请按合约规格调整。</span></div>
+          <div class="field"><label for="fees">手续费 (USD，返佣填负数)</label><input id="fees" name="fees" type="number" step="any" value="0"></div>
+          <div class="field full"><label for="note">交易复盘</label><textarea id="note" name="note" maxlength="300" placeholder="入场依据是什么？执行中有什么感受？下次会如何调整？"></textarea><span class="field-hint">净盈亏 = 权利金变化 × 张数 × 乘数 − 手续费。行权与指派以 IBKR 报表中的期权已实现盈亏为准。</span></div>
+          <div class="form-error" id="form-error" role="alert"></div>
+        </div>
+        <div class="modal-actions"><button class="button-secondary" id="cancel-modal" type="button">取消</button><button class="button-primary" type="submit">保存交易</button></div>
+      </form>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/assets/leaps.js"></script>
+  <script src="/assets/pmcc-scenario.js"></script>
+  <script src="/assets/risk.js"></script>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
