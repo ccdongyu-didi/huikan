@@ -324,6 +324,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/risk/stress":
+		s.handleAccountStress(w, r)
+		return
 	case "/api/risk":
 		s.handleRisk(w, r)
 		return

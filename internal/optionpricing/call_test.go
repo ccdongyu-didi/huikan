@@ -59,3 +59,27 @@ func TestCallValuationApproximatesTheoreticalDeltaAndOneDayTheta(t *testing.T) {
 		t.Fatalf("one-day theta must reprice at intrinsic value on expiry: %+v", nearestExpiry)
 	}
 }
+
+func TestPutPricingAndCalibration(t *testing.T) {
+	put := Option{Strike: 100, Years: 1, Rate: .05, Put: true}
+	// Black-Scholes European put, S=K=100, sigma=20%, T=1.
+	if got := put.Price(100, .2); math.Abs(got-5.573526) > .04 {
+		t.Fatal(got)
+	}
+	put.American = true
+	mark := put.Price(100, .2)
+	if math.Abs(mark-6.09) > .05 || put.Price(30, .1) < 70 {
+		t.Fatal(mark)
+	}
+	iv, err := put.ImpliedVolatility(100, mark)
+	if err != nil || math.Abs(iv-.2) > 1e-6 {
+		t.Fatal(iv, err)
+	}
+	if _, err := put.ImpliedVolatility(30, 60); err == nil {
+		t.Fatal("below exercise value")
+	}
+	put.Years = 0
+	if put.Price(90, .2) != 10 {
+		t.Fatal("expiry payoff")
+	}
+}

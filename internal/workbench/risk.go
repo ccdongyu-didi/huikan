@@ -326,7 +326,7 @@ func (s *service) loadRisk(r *http.Request, target, exDate string) (riskReport, 
 	var source string
 	if needsSpot {
 		quoteCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		price, name, quoteErr := pmccScenarioSpot(r.WithContext(quoteCtx), "SPY", target)
+		price, name, quoteErr := s.pmccScenarioSpot(r.WithContext(quoteCtx), "SPY", target)
 		cancel()
 		if quoteErr == nil {
 			spot, source = &price, name

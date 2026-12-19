@@ -11,20 +11,42 @@ const (
 	markToleranceUSD = .005
 )
 
+type Option struct {
+	Put                 bool
+	Strike, Years       float64
+	Rate, DividendYield float64
+	American            bool
+}
+
+// Call retains the existing call-only construction API.
 type Call struct {
 	Strike, Years       float64
 	Rate, DividendYield float64
 	American            bool
 }
 
-func (c Call) Price(spot, volatility float64) float64 {
+func (c Call) option() Option {
+	return Option{Strike: c.Strike, Years: c.Years, Rate: c.Rate, DividendYield: c.DividendYield, American: c.American}
+}
+
+func (c Call) Price(spot, vol float64) float64           { return c.option().Price(spot, vol) }
+func (c Call) Valuation(spot, vol float64) CallValuation { return c.option().Valuation(spot, vol) }
+func (c Call) ImpliedVolatility(spot, mark float64) (float64, error) {
+	return c.option().ImpliedVolatility(spot, mark)
+}
+
+func (c Option) Price(spot, volatility float64) float64 {
 	price, _ := c.priceAndDelta(spot, volatility)
 	return price
 }
 
-func (c Call) priceAndDelta(spot, volatility float64) (float64, float64) {
+func (c Option) priceAndDelta(spot, volatility float64) (float64, float64) {
+	direction := 1.0
+	if c.Put {
+		direction = -1
+	}
 	if c.Years <= 0 {
-		return max(spot-c.Strike, 0), 0
+		return max(direction*(spot-c.Strike), 0), 0
 	}
 	dt := c.Years / treeSteps
 	spread := volatility * math.Sqrt(dt)
@@ -39,7 +61,7 @@ func (c Call) priceAndDelta(spot, volatility float64) (float64, float64) {
 	first := spot * math.Exp((center-spread)*treeSteps)
 	stock := first
 	for node := range prices {
-		prices[node] = max(stock-c.Strike, 0)
+		prices[node] = max(direction*(stock-c.Strike), 0)
 		stock *= sibling
 	}
 	for step := treeSteps - 1; step > 0; step-- {
@@ -48,16 +70,16 @@ func (c Call) priceAndDelta(spot, volatility float64) (float64, float64) {
 		for node := 0; node <= step; node++ {
 			hold := discount * (prices[node] + prices[node+1]) / 2
 			if c.American {
-				hold = max(hold, stock-c.Strike)
+				hold = max(hold, direction*(stock-c.Strike))
 			}
 			prices[node] = hold
 			stock *= sibling
 		}
 	}
 	hold := discount * (prices[0] + prices[1]) / 2
-	immediate := first*down - c.Strike
+	immediate := direction * (spot - c.Strike)
 	if c.American && immediate > hold {
-		return immediate, 1
+		return immediate, direction
 	}
 	// Use the first-step replicating slope. Differencing root prices around
 	// an individual terminal node makes the estimated delta jump between nodes.
@@ -76,7 +98,7 @@ type CallValuation struct {
 
 // Valuation holds volatility, rates and dividends fixed. Theta is the price
 // difference after one calendar day, using the expiry payoff when necessary.
-func (c Call) Valuation(spot, volatility float64) CallValuation {
+func (c Option) Valuation(spot, volatility float64) CallValuation {
 	price, delta := c.priceAndDelta(spot, volatility)
 	if spot > 0 && (c.Years <= 0 || volatility <= 1e-7) {
 		// At expiration or zero volatility the up and down nodes coincide.
@@ -88,7 +110,7 @@ func (c Call) Valuation(spot, volatility float64) CallValuation {
 	return CallValuation{Price: price, Delta: delta, Theta: nextDay.Price(spot, volatility) - price}
 }
 
-func (c Call) ImpliedVolatility(spot, mark float64) (float64, error) {
+func (c Option) ImpliedVolatility(spot, mark float64) (float64, error) {
 	if c.Years <= 0 || spot <= 0 || c.Strike <= 0 || mark < 0 ||
 		math.IsNaN(spot) || math.IsNaN(mark) || math.IsInf(spot, 0) || math.IsInf(mark, 0) {
 		return 0, errors.New("标的价、期权报价或到期日无效")

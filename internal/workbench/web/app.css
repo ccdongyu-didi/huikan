@@ -675,3 +675,48 @@
     .pmcc-scenario-table th:first-child, .pmcc-scenario-table td:first-child { text-align: left; }
     .pmcc-scenario-table .active { background: var(--green-soft); }
     .pmcc-scenario-pick { padding: 0; border: 0; background: none; color: var(--green); font: inherit; text-decoration: underline; cursor: pointer; }
+
+    #risk-stress-panel, #risk-simulation, #risk-contributions details { min-width: 0; }
+    .stress-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin: 16px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .stress-metrics span { display: block; color: #657168; font-size: 12px; margin-bottom: 6px; }
+    .stress-metrics strong { font-size: clamp(15px, 1.7vw, 21px); overflow-wrap: anywhere; }
+    #risk-values { padding: 16px; background: #f5f8f5; border-radius: 10px; margin: 4px 0 22px; }
+    #risk-exclusions { font-size: 13px; color: #876329; margin-bottom: 12px; line-height: 1.7; }
+    #risk-stress-panel summary { cursor: pointer; }
+    .stress-toolbar, .stress-toolbar label, #risk-presets { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+    .stress-toolbar { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; }
+    .stress-toolbar :is(button, input, select) { font-size: 12px; padding: 6px 10px; min-height: 32px; width: auto; }
+    #risk-radius { width: 88px; }
+    #risk-presets button[aria-pressed="true"] { color: white; background: var(--green); }
+    #risk-curve { cursor: crosshair; touch-action: pan-y; margin-top: 10px; }
+    #risk-curve svg { width: 100%; display: block; overflow: visible; }
+    #risk-curve text { font-size: 11px; fill: #59665e; }
+    #risk-contributions summary {
+      display: grid;
+      grid-template-columns: 12px 84px 1fr minmax(94px, auto);
+      gap: 6px;
+      align-items: center;
+      font-size: 13px;
+      padding: 13px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    #risk-contributions summary::-webkit-details-marker { display: none; }
+    #risk-contributions summary::before { content: "›"; color: var(--muted); font-size: 17px; }
+    #risk-contributions details[open] summary::before { transform: rotate(90deg); }
+    #risk-contributions strong { text-align: right; font-variant-numeric: tabular-nums; }
+    .stress-track { height: 22px; position: relative; background: linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat; }
+    .stress-track i { position: absolute; top: 6px; height: 10px; border-radius: 3px; }
+    #risk-contributions table { width: 100%; min-width: 740px; font-size: 13px; }
+    #risk-contributions :is(td,th) { text-align: right; padding: 10px 7px; }
+    #risk-contributions th button { white-space: nowrap; }
+    @media (max-width: 680px) {
+      .stress-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #risk-contributions summary { font-size: 12px; grid-template-columns: 9px 63px 1fr minmax(80px, auto); }
+      .stress-toolbar :is(button, input, select) { padding: 5px 7px; }
+    }
