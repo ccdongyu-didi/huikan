@@ -62,6 +62,16 @@ type service struct {
 // Run opens the local database and starts the HTTP service.
 func Run() error {
 	dbPath := envOr("DB_PATH", "./data/trades.db")
+	addr := envOr("LISTEN_ADDR", "127.0.0.1:8080")
+	origin, err := parseOrigin(envOr("APP_ORIGIN", "http://"+addr))
+	if err != nil {
+		return err
+	}
+	authDB, err := openIdentity(envOr("AUTH_DB_PATH", filepath.Join(filepath.Dir(dbPath), "system.db")), dbPath)
+	if err != nil {
+		return err
+	}
+	defer authDB.Close()
 	db, err := openDatabase(dbPath)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -76,10 +86,9 @@ func Run() error {
 	mux.HandleFunc("/api/", app.handleAPI)
 	mux.HandleFunc("/", serveApp)
 
-	addr := envOr("LISTEN_ADDR", "127.0.0.1:8080")
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           &authServer{db: authDB, origin: origin, next: mux},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

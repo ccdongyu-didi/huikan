@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6f8">
+  <script src="/assets/session.js"></script>
   <title>回看 · 交易复盘工作台</title>
   <link rel="stylesheet" href="/assets/app.css">
 </head>
@@ -41,7 +42,9 @@
     <main class="main">
       <header class="topbar">
         <div><div class="eyebrow">YOUR TRADING JOURNAL · <span id="journal-year"></span></div><h1 id="page-title">复盘总览</h1></div>
-        <div class="top-actions">
+        <div class="top-actions" style="flex-wrap:wrap">
+          <a class="button-secondary" style="text-decoration:none" href="/admin">系统管理</a>
+          <button class="button-secondary" type="button" data-logout>退出</button>
           <div class="date-chip" id="today-chip">—</div>
           <button class="button-primary" id="new-trade"><span class="plus">+</span> 记录交易</button>
         </div>

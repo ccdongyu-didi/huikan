@@ -22,7 +22,7 @@
 flowchart TB
     UI["浏览器 · index.html<br/>复盘总览 / 交易记录 / 盈亏日历 / 买卖点 / 市场温度 / 抄底信号 / 复盘助手"]
 
-    subgraph Backend["本地 Go 服务"]
+    subgraph Backend["Go 服务 · 本机运行或 Docker 单容器"]
         API["同源 HTTP API"]
         Trades["交易管理与 IBKR 批量导入"]
         Market["行情与市场事件"]
@@ -32,8 +32,10 @@ flowchart TB
         API --> Risk & Trades & Market & Review & LEAPS
     end
 
-    UI <-->|请求与响应| API
-    Trades -->|读写交易| DB[("SQLite · 交易与复盘偏好")]
+    UI <-->|登录 / 注册 / 邀请管理| Auth["身份认证与权限检查"]
+    Auth <-->|用户 / 邀请码 / 会话| SystemDB[("SQLite · system.db")]
+    Auth <-->|管理员已完成改密| API
+    Trades -->|读写交易| DB[("SQLite · 本机 data 或 Docker 命名卷 huikan-data<br/>业务数据 / 同步进度与运行记录 / 复盘偏好")]
     Risk -->|读取净值 / 资金 / 持仓与同账户合约成交| DB
     Risk -->|读取同日 SPY 收盘| Market
     Risk -->|逐合约校准与重估| Pricing[美式 Call / Put 定价]
@@ -48,7 +50,16 @@ flowchart TB
 
 ## 运行
 
-需要 Go 1.23 或更高版本。进入项目目录后执行：
+需要 Go 1.23 或更高版本。首次部署时，在项目目录创建私密配置。已有配置请保留，勿覆盖。
+
+```sh
+mkdir -p data
+(umask 077 && cp -n huikan.env.example data/huikan.env)
+```
+
+新身份库需要在 `data/huikan.env` 填入 `ADMIN_PASSWORD`，也可直接提供同名环境变量，环境变量优先。本机文件使用单行无引号的 `KEY=value`。选用随机且唯一的初始密码（8–64 个字符）。已初始化时无需再次提供。
+
+启动服务。
 
 ```sh
 go run .
@@ -62,12 +73,38 @@ go run .
 LISTEN_ADDR=127.0.0.1:8080 DB_PATH=./data/trades.db go run .
 ```
 
-服务默认只监听本机，且没有用户认证；不要将监听地址改为公网可访问地址，除非先配置认证和访问控制。需要部署到云端时，应使用持久化磁盘保存 SQLite 文件，并做好备份。
+### 账号与邀请
+
+- 首次启动自动创建唯一管理员 `dongyu`。先在本机登录并设置不同的新密码，再用新密码重新登录。删除配置中的初始密码。重启不会重置账号。
+- 在顶部进入「系统管理」，生成邀请码并立即私下复制给朋友。每个码只能注册一次，未使用时可撤销。朋友打开同一站点的 `/register`，填写用户名、两次密码和邀请码。当前版本普通用户只看到待开放提示，无法访问管理员的交易、同步或 AI 服务。
+- 管理页可禁用或恢复普通账号。禁用清除全部会话，恢复后须重新登录。登录有效期 7 天，退出仅结束当前会话。登录注册失败过多时请稍后重试。
+- 使用与浏览器完全一致的 `APP_ORIGIN`，包括协议、主机和端口，不带路径。默认由本机监听地址推导。公网须设置 HTTPS 来源，例如 `https://tradeview.work`，反向代理须保留 Host，禁止缓存私有页面。完成本机首次改密后再发布。
+- 身份库默认位于交易库同目录的 `system.db`，可设置 `AUTH_DB_PATH`，两库必须分离。备份时停止服务，安全保存整个数据目录和两个 SQLite 库及其日志文件。恢复时先关闭公网入口，停服恢复配套文件，用 SQLite 在身份库执行 `DELETE FROM sessions`，核对账号状态并撤销不再需要的邀请码，再恢复公网访问。不要通过删除身份库重置密码。
+
+### Docker Compose 运行
+
+先按上文为容器准备 `data/huikan.env` 和初始密码，再在项目根目录执行以下命令。
+
+```sh
+docker compose up -d --build
+docker compose ps
+curl -fsS http://127.0.0.1:18080/api/health
+```
+
+访问 <http://127.0.0.1:18080>。默认使用独立的空数据库，不挂载本机交易库，凭证由环境文件提供。容器内监听 8080，宿主机只绑定回环地址，避免与本地开发服务冲突。可用 `HUIKAN_PORT=18081 docker compose up -d --build` 更换宿主机端口。公网使用前先设置带身份验证的 HTTPS 入口，保护页面及所有 API。
+
+SQLite 文件位于容器的 `/app/data/trades.db`。命名卷 `huikan-data` 在重建及 `docker compose down` 后保留。避免执行 `docker compose down -v`，该操作会删除数据卷。迁移旧数据时请使用 SQLite 一致性备份，确保容器用户 UID 10001 对数据库和目录可读写。
+
+Compose 读取 `data/huikan.env`，首次创建容器身份库前单独填写初始密码。变更配置后执行 `docker compose up -d --force-recreate`，完成首次改密后移除初始密码并重建容器。配置文件由 Git 和 Docker 构建上下文排除。拥有 Docker 管理权限的人可以查看容器环境变量。公网来源通过宿主环境的 `APP_ORIGIN` 传入。
+
+用 `docker compose logs --tail=100 huikan` 查看日志。代码更新后重新运行 `docker compose up -d --build`。
 
 ## API
 
 | 功能 | 路由 |
 | --- | --- |
+| 登录注册 | `POST /api/auth/register`、`/api/auth/login`、`/api/auth/change-password`、`/api/auth/logout`，`GET /api/me` |
+| 系统管理 | `GET /admin`、`GET/POST /api/admin/invites`、`POST /api/admin/invites/revoke`、`GET/POST /api/admin/users` |
 | 服务健康 | `GET /api/health` |
 | 交易记录 | `GET /api/trades`、`POST /api/trades`、`PUT /api/trades/{id}`、`DELETE /api/trades/{id}` |
 | IBKR 批量导入 | `POST /api/import/ibkr` |

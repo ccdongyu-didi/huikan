@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>回看 · TradeView</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;color:#202822;background:radial-gradient(ellipse at 12% 8%,#e1eee5,transparent 55%),#f5f6f4;font:15px/1.6 system-ui,sans-serif;padding:24px 14px}
+main{width:min(414px,100%);min-width:0;background:white;padding:clamp(22px,5vw,38px);border:1px solid #e2e8e4;border-radius:22px;box-shadow:0 18px 60px #21382a0d}
+header,.row,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{font-weight:700;letter-spacing:1px;color:#216f56}
+header b{background:#216f56;color:white;padding:5px 10px;border-radius:11px;font-size:18px}
+h1{font-size:26px;margin:26px 0 4px} h2{font-size:17px}
+p,small{color:#68786e;margin:4px 0 14px}
+label{display:block;font-size:14px;font-weight:550;margin-top:14px}
+input,button{font:inherit;border-radius:10px;padding:11px 14px}
+input{display:block;border:1px solid #d8e1db;width:100%;margin-top:5px;font-size:16px;font-weight:400}
+:focus-visible{outline:3px solid #82c6a9}
+button{border:none;background:#216f56;color:white;cursor:pointer}
+button:disabled{opacity:.55}
+form button{width:100%;margin:22px 0 10px}
+a,.light{color:#216f56;text-decoration:none;font-weight:600}
+.light{background:#e8f4ef;padding:6px 12px}
+footer{text-align:center;margin-top:12px;font-size:14px}
+#notice{color:#a84339;overflow-wrap:anywhere}
+.wide{width:min(760px,100%)}
+.row{justify-content:space-between}
+.line{padding:12px 0;border-top:1px solid #e6ebe7;overflow-wrap:anywhere}
+.line span{flex:1;min-width:70px}
+section{margin-top:24px}
+#secret{background:#eff7f3;padding:16px;border-radius:12px;overflow-wrap:anywhere}
+code{user-select:all;font-size:16px}
+</style>
+<script src="/assets/session.js"></script>
+</head><body>
+<main>
+<header><b>回</b> 回看 · TradeView</header>
+<h1 id="title"></h1>
+<div id="notice" role="alert"></div>
+<div id="content"></div>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const root=el('content');
+const showError=e=>el('notice').textContent=e.message;
+const logout='<button class="light" data-logout>退出登录</button>';
+function form(mode){
+  const register=mode==='register',change=mode==='change-password';
+  const title=change?'设置新密码':register?'受邀注册':'登录工作台';
+  el('title').textContent=title;
+  const password=change||register?'new-password':'current-password';
+  root.innerHTML=`
+    <p>${change?'首次登录请修改初始密码，保存后重新登录。':register?'请使用管理员分享的一次性邀请码。':'使用你的 TradeView 账号继续。'}</p>
+    <form>
+      ${change?'':'<label>用户名<input name="username" required autocomplete="username" maxlength="32" placeholder="用户名"></label>'}
+      ${register?'<small>2–32 个汉字、英文字母、数字、下划线或短横线</small>':''}
+      <label>${change?'新密码':'密码'}<input name="password" required type="password" autocomplete="${password}" minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>
+      ${change||register?'<label>确认密码<input name="confirm" required type="password" autocomplete="new-password" minlength="8" maxlength="128"></label>':''}
+      ${register?'<label>邀请码<input name="invite" required autocomplete="off"></label>':''}
+      <button>${change?'保存并重新登录':register?'注册并登录':'登录'}</button>
+    </form>
+    <footer>${change?logout:register?'<a href="/login">已有账号，返回登录</a>':'<a href="/register">使用邀请码注册</a>'}</footer>`;
+  root.querySelector('form').onsubmit=async e=>{
+    e.preventDefault();
+    const data=Object.fromEntries(new FormData(e.target)),btn=e.target.querySelector('button');
+    if(data.confirm!==undefined && data.confirm!==data.password)return showError(Error('两次密码不一致'));
+    btn.disabled=true;
+    try{await authAPI('/api/auth/'+mode,data);authChanged()}
+    catch(err){showError(err);btn.disabled=false}
+  };
+}
+async function manage(){
+  document.querySelector('main').className='wide';
+  el('title').textContent='系统管理';
+  root.innerHTML=`<div class="row"><a href="/">← 返回工作台</a>${logout}</div>
+    <section><div class="row"><h2>邀请码</h2><button id="create">生成邀请码</button></div>
+    <div id="secret" hidden><p>完整邀请码仅显示一次，请私下分享。</p><div class="row"><code id="code"></code><button class="light" id="copy">复制</button><button class="light" id="close">完成</button></div></div>
+    <div id="invites"></div></section><section><h2>用户管理</h2><div id="users"></div></section>`;
+  function action(btn,fn){
+    btn.onclick=async()=>{
+      btn.disabled=true;el('notice').textContent='';
+      try{await fn()}catch(e){showError(e)}finally{btn.disabled=false}
+    };
+  }
+  async function list(kind){
+    const path='/api/admin/'+kind, rows=await authAPI(path), box=el(kind), invites=kind==='invites';
+    box.textContent=rows.length?'':invites?'尚未生成邀请码':'暂无普通用户';
+    for(const item of rows){
+      const row=document.createElement('div'),name=document.createElement('span'),status=document.createElement('span');
+      row.className='line';
+      name.textContent=invites?'INV-'+item.id:item.username;
+      status.textContent=invites?(item.username?'已使用 · '+item.username:item.enabled?'未使用':'已撤销'):item.enabled?'正常':'已禁用';
+      row.append(name,status);box.append(row);
+      if(invites&&!item.enabled)continue;
+      const btn=document.createElement('button');
+      btn.className='light';btn.textContent=invites?'撤销':item.enabled?'禁用':'恢复';row.append(btn);
+      action(btn,async()=>{
+        await authAPI(path+(invites?'/revoke':''),{id:item.id,enabled:!item.enabled});
+        if(invites)el('close').click();
+        await list(kind);
+      });
+    }
+  }
+  el('close').onclick=()=>{el('secret').hidden=true;el('code').textContent='';el('create').hidden=false};
+  action(el('copy'),async()=>{await navigator.clipboard.writeText(el('code').textContent);el('copy').textContent='已复制'});
+  action(el('create'),async()=>{
+    const result=await authAPI('/api/admin/invites',{});
+    el('code').textContent=result.invite;el('secret').hidden=false;el('create').hidden=true;el('copy').textContent='复制';
+    await list('invites');
+  });
+  await Promise.all([list('invites'),list('users')]);
+}
+async function init(){
+  if(['/login','/register'].includes(location.pathname))return form(location.pathname.slice(1));
+  const me=await authAPI('/api/me');
+  if(me.mustChangePassword)return form('change-password');
+  if(me.workspaceAvailable)return manage();
+  el('title').textContent='欢迎，'+me.username;
+  root.innerHTML='<p>个人工作台尚未开放。</p>'+logout;
+}
+init().catch(showError);
+</script></body></html>
