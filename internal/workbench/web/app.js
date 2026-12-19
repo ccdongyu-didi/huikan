@@ -4227,7 +4227,7 @@
       $("#market-refresh").addEventListener("click", loadMarketSnapshot);
 
       const openLEAPS = setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateLabels });
-      const openRisk = setupRiskWorkspace({
+      const openRisk = setupRiskWorkspace({ chartMonthTicks, chartDateLabels,
         $, apiRequest, escapeHTML, accountDrawdowns, drawdownDays,
         openImport: () => navigateView("import", "risk"),
         openDrawdown: async (account) => {
@@ -4265,6 +4265,7 @@
         const risk = view === "risk";
         $("#risk-view").hidden = !risk;
         if (risk) openRisk();
+        else openRisk.close();
         $("#leaps-view").hidden = !leaps;
         if (leaps) openLEAPS();
         $("#pmcc-view").hidden = !pmcc;

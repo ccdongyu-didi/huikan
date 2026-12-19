@@ -19,6 +19,9 @@ var appJS []byte
 //go:embed web/leaps.js
 var leapsJS []byte
 
+//go:embed web/sizing.js
+var sizingJS []byte
+
 //go:embed web/risk.js
 var riskJS []byte
 
@@ -41,6 +44,8 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 		name, contentType, content = "app.js", "text/javascript; charset=utf-8", appJS
 	case "/assets/leaps.js":
 		name, contentType, content = "leaps.js", "text/javascript; charset=utf-8", leapsJS
+	case "/assets/sizing.js":
+		name, contentType, content = "sizing.js", "text/javascript; charset=utf-8", sizingJS
 	case "/assets/risk.js":
 		name, contentType, content = "risk.js", "text/javascript; charset=utf-8", riskJS
 	case "/assets/pmcc-scenario.js":

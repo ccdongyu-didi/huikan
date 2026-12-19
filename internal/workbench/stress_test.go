@@ -114,9 +114,36 @@ func TestAccountStress(t *testing.T) {
 		}
 		return a
 	}
+	snapshot := func() string {
+		t.Helper()
+		var raw string
+		if err := s.db.QueryRow(`SELECT (SELECT group_concat(payload) FROM pmcc_position_days) ||
+            (SELECT group_concat(payload) FROM (SELECT payload FROM ibkr_trade_executions ORDER BY trade_id))`).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	before := snapshot()
 	a := read("account=A")
 	if a.Date != d.Date || a.Covered != 4 || len(a.Points) != 21 || a.Base != -2000 || a.Points[5].Spot != 95 || a.NAV == nil || *a.NAV != 10000 {
 		t.Fatal(a)
+	}
+	narrow := read("account=A&range=.05")
+	read("account=A&view=heatmap")
+	if snapshot() != before {
+		t.Fatal("stress read altered source data")
+	}
+	for i, c := range a.Contracts {
+		u := narrow.Contracts[i].Unit
+		m, err := c.calibrate(a.Date, a.Spot)
+		if err != nil || u == nil {
+			t.Fatal(err, c.ID)
+		}
+		v := m.option.Valuation(a.Spot, m.iv)
+		scale := c.Quantity * c.Multiplier
+		if u.Delta != v.Delta || u.Theta != v.Theta || math.Abs(u.Down*scale-c.Changes[0]) > 1e-7 || math.Abs(u.Up*scale-c.Changes[20]) > 1e-7 {
+			t.Fatal(c.ID, u)
+		}
 	}
 	for i, p := range a.Points {
 		var legs, groups float64
@@ -156,7 +183,7 @@ func TestAccountStress(t *testing.T) {
 	}
 	save()
 	partial := read("account=A")
-	if partial.Covered != 3 || len(partial.Contracts) != 4 || partial.Base != 2000 {
+	if partial.Covered != 3 || len(partial.Contracts) != 4 || partial.Contracts[3].Unit != nil || partial.Base != 2000 {
 		t.Fatal(partial)
 	}
 	d.Date = "2025-12-19"

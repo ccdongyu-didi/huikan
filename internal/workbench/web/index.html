@@ -440,7 +440,7 @@
             <div><span>优先核对</span><strong id="risk-priority"></strong><small id="risk-priority-note"></small>
               <button class="leaps-link" id="risk-open-alerts" type="button" hidden>查看待办</button></div>
             <div><span id="risk-shock-label">SPY 期权 · 估值变化</span><strong id="risk-shock"></strong><small id="risk-shock-note"></small>
-              <button class="leaps-link" id="risk-open-stress" type="button">查看压力曲线</button></div>
+              <button class="leaps-link" id="risk-open-stress" type="button">查看压力测试</button></div>
           </div>
         </section>
         <section class="panel" id="risk-alerts-panel" aria-labelledby="risk-alerts-title" hidden>
@@ -453,7 +453,11 @@
           </form>
         </section>
         <section class="panel" id="risk-stress-panel" aria-labelledby="risk-stress-title" hidden>
-          <h2 class="panel-title" id="risk-stress-title" tabindex="-1">SPY 期权压力测试</h2>
+          <div class="size-row">
+            <h2 class="panel-title" id="risk-stress-title" tabindex="-1">SPY 期权压力测试</h2>
+            <button class="button-secondary" id="risk-size" type="button" disabled>模拟调仓</button>
+          </div>
+          <div id="risk-size-note" role="status"></div>
           <p class="panel-subtitle" id="risk-stress-status" role="status"></p>
           <div id="risk-stress-base" class="stress-metrics"></div>
           <details id="risk-exclusions" hidden>
@@ -462,6 +466,41 @@
             <button class="leaps-link" type="button" id="risk-history">补齐历史成交</button>
           </details>
           <div id="risk-simulation" hidden>
+            <section id="risk-plan" hidden aria-label="模拟调仓">
+              <div class="size-row">
+                <strong id="risk-cash" aria-live="polite"></strong>
+                <div><button id="risk-fold" class="leaps-link" aria-expanded="true">收起编辑</button>
+                <button id="risk-restore" class="leaps-link">全部重置</button></div>
+              </div>
+              <div id="risk-editor"></div>
+              <div id="risk-size-error" role="alert"></div>
+              <div id="risk-stats"></div>
+              <small>按快照日终价模拟，不下单。未计费用和滑点，未校验现金、保证金或指派风险。</small>
+            </section>
+            <div class="stress-tabs" role="group" aria-label="压力测试视图">
+              <button id="risk-line-tab" type="button" aria-pressed="true">盈亏曲线</button>
+              <button id="risk-heat-tab" type="button" aria-pressed="false">价格 × 时间</button>
+            </div>
+            <section id="risk-heat" hidden aria-label="SPY 价格与时间热力图">
+              <div class="stress-toolbar">
+                <label>幅度 <select class="period-select" id="risk-span"><option value="5">±5%</option><option value="10">±10%</option><option value="20" selected>±20%</option><option value="30">±30%</option></select></label>
+                <label>期限 <select class="period-select" id="risk-days"><option value="30">1 个月</option><option value="90">3 个月</option><option value="180" selected>6 个月</option><option value="365">1 年</option></select></label>
+                <label>路径 <select class="period-select" id="risk-path"><option value="linear">线性到价</option><option value="instant">立即到价</option></select></label>
+                <label>显示 <select class="period-select" id="risk-display"><option value="usd">盈亏金额 ($)</option><option value="nav">净值影响 (%)</option></select></label>
+              </div>
+              <p class="panel-subtitle" id="risk-assumption">每格独立测算，SPY 在指定天数内线性到达目标价。按自然日计，固定各合约隐含波动率。</p>
+              <div id="risk-views" class="size-row" hidden>
+                <div class="stress-tabs" role="group" aria-label="持仓对比">
+                  <button data-book="actual">实际持仓</button><button data-book="simulated">模拟持仓</button><button data-book="impact">调仓影响</button>
+                </div>
+                <button class="button-secondary" id="risk-hold">按住查看原仓位</button>
+              </div>
+              <div id="risk-tip" hidden role="tooltip"></div>
+              <div id="risk-grid" role="region" aria-label="情景盈亏，可滚动"></div>
+              <div id="risk-balance" hidden><i></i> 估算盈亏平衡价 · 由相邻格插值，选中格子查看当列价格</div>
+              <div id="risk-expiry-note" role="status"></div>
+              <div id="risk-cell-label" aria-live="polite"></div>
+            </section>
             <form id="risk-range" class="stress-toolbar">
               <label>SPY 涨跌
                 <select class="period-select" id="risk-unit"><option value="range">百分比</option><option value="amount">美元</option></select>
@@ -470,12 +509,15 @@
               <label>自定义 ± <input class="period-select" type="number" required step="any" min="0" id="risk-radius"><span id="risk-suffix">%</span></label>
               <button type="submit" class="button-secondary">重算</button>
             </form>
+            <div id="risk-legend" hidden>实际持仓 ━━━　 <span>模拟持仓 ┄┄┄</span></div>
             <div id="risk-curve" tabindex="0" role="slider" aria-label="SPY 压力情景，左右方向键切换" aria-valuemin="0" aria-valuemax="20"></div>
             <div id="risk-values" class="stress-metrics"></div>
+            <div id="risk-compare" hidden></div>
             <h3 class="panel-title">风险贡献</h3>
             <div id="risk-contributions"></div>
           </div>
-          <p class="panel-subtitle">以日终持仓和期权估值为基准，保持到期时间和隐含波动率固定。模型采用年化利率 4%、股息率 1%，估算的盈亏变化未计入假设平仓的价差和费用。</p>
+          <p id="risk-curve-note" class="panel-subtitle">以日终持仓和期权估值为基准，保持到期时间和隐含波动率固定。模型采用年化利率 4%、股息率 1%，估算的盈亏变化未计入假设平仓的价差和费用。</p>
+          <p class="panel-subtitle" id="risk-heat-note" hidden>年化利率 4%，股息率 1%。到期按路径上的内在价值模拟结算并保留损益，未模拟提前行权、指派、正股交割、滚仓、费用或结算资金利息。情景账户净值假设其他资产不变。</p>
         </section>
       </section>
 
@@ -1012,6 +1054,7 @@
 
   <script src="/assets/leaps.js"></script>
   <script src="/assets/pmcc-scenario.js"></script>
+  <script src="/assets/sizing.js"></script>
   <script src="/assets/risk.js"></script>
   <script src="/assets/app.js"></script>
 </body>

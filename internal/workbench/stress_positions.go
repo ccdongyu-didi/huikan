@@ -11,7 +11,16 @@ import (
 	"time"
 )
 
+// Unit values exclude direction, contract count and multiplier.
+type stressUnit struct {
+	Delta float64 `json:"delta"`
+	Theta float64 `json:"theta"`
+	Down  float64 `json:"down"`
+	Up    float64 `json:"up"`
+}
+
 type stressContract struct {
+	Unit *stressUnit `json:"unit,omitempty"`
 	pmccPosition
 	ID      string    `json:"id"`
 	Right   string    `json:"right"`

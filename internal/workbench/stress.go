@@ -13,23 +13,26 @@ import (
 )
 
 type stressPoint struct {
-	Spot   float64            `json:"spot"`
-	Change float64            `json:"change"`
-	Total  float64            `json:"total"`
-	Groups map[string]float64 `json:"groups"`
+	Spot    float64            `json:"spot"`
+	Change  float64            `json:"change"`
+	Total   float64            `json:"total"`
+	Invalid string             `json:"invalid,omitempty"`
+	Settled float64            `json:"settled,omitempty"`
+	Groups  map[string]float64 `json:"groups"`
 }
 
 type accountStress struct {
 	stressBook
-	Target  string        `json:"target"`
-	Date    string        `json:"date"`
-	Spot    float64       `json:"spot,omitempty"`
-	Source  string        `json:"source,omitempty"`
-	NAV     *float64      `json:"nav,omitempty"`
-	Covered int           `json:"covered"`
-	Base    float64       `json:"base"`
-	Points  []stressPoint `json:"points"`
-	Message string        `json:"message,omitempty"`
+	Target  string         `json:"target"`
+	Date    string         `json:"date"`
+	Spot    float64        `json:"spot,omitempty"`
+	Source  string         `json:"source,omitempty"`
+	NAV     *float64       `json:"nav,omitempty"`
+	Covered int            `json:"covered"`
+	Base    float64        `json:"base"`
+	Columns []stressColumn `json:"columns,omitempty"`
+	Points  []stressPoint  `json:"points"`
+	Message string         `json:"message,omitempty"`
 }
 
 func (s *service) stressSnapshot(ctx context.Context, account, currency, target string) (accountStress, error) {
@@ -71,7 +74,13 @@ func (s *service) stressSnapshot(ctx context.Context, account, currency, target 
 	return result, tx.Commit()
 }
 
-func (c *stressContract) reprice(date string, spot float64, points []stressPoint) error {
+type stressModel struct {
+	option       optionpricing.Option
+	iv, baseline float64
+	expiryDays   int
+}
+
+func (c *stressContract) calibrate(date string, spot float64) (stressModel, error) {
 	expiry, _ := time.Parse(time.DateOnly, c.Expiry)
 	day, _ := time.Parse(time.DateOnly, date)
 	option := optionpricing.Option{
@@ -82,16 +91,21 @@ func (c *stressContract) reprice(date string, spot float64, points []stressPoint
 	mark := *c.Mark
 	iv, err := option.ImpliedVolatility(spot, mark)
 	if err != nil {
-		return err
+		return stressModel{}, err
 	}
 	baseline := option.Price(spot, iv)
 	if iv <= 0 || !finite(baseline) || math.Abs(baseline-mark) > .005 {
-		return errors.New("无法可靠反推隐含波动率")
+		return stressModel{}, errors.New("无法可靠反推隐含波动率")
 	}
+	return stressModel{option, iv, baseline, int(expiry.Sub(day).Hours() / 24)}, nil
+}
+
+func (c *stressContract) reprice(model stressModel, points []stressPoint) error {
+	mark := *c.Mark
 	prices := make([]float64, len(points))
 	changes := make([]float64, len(points))
 	for i, p := range points {
-		delta := option.Price(p.Spot, iv) - baseline
+		delta := model.option.Price(p.Spot, model.iv) - model.baseline
 		prices[i] = mark + delta
 		if !finite(prices[i]) || prices[i] < -.005 {
 			return errors.New("情景价格无效")
@@ -106,11 +120,12 @@ func (c *stressContract) reprice(date string, spot float64, points []stressPoint
 	return nil
 }
 
-func (a *accountStress) calculate(ctx context.Context, span float64) error {
+func (a *accountStress) calculate(ctx context.Context, span float64, grid heatRequest) error {
 	const halfSteps = 10
 	for i := -halfSteps; i <= halfSteps; i++ {
 		a.Points = append(a.Points, stressPoint{Spot: a.Spot + span*float64(i)/halfSteps, Groups: map[string]float64{"Long Call": 0, "Short Call": 0, "Long Put": 0, "Short Put": 0}})
 	}
+	models := make([]stressModel, len(a.Contracts))
 	for i := range a.Contracts {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -119,23 +134,29 @@ func (a *accountStress) calculate(ctx context.Context, span float64) error {
 		if c.Reason != "" {
 			continue
 		}
-		if err := c.reprice(a.Date, a.Spot, a.Points); err != nil {
+		model, err := c.calibrate(a.Date, a.Spot)
+		if err == nil {
+			err = c.reprice(model, a.Points)
+		}
+		if err != nil {
 			c.Reason = err.Error()
 			continue
 		}
+		models[i] = model
+		v := model.option.Valuation(a.Spot, model.iv)
+		// Fixed shocks remain comparable even when the displayed range is narrower.
+		shock := func(factor float64) float64 {
+			return max(-*c.Mark, model.option.Price(a.Spot*factor, model.iv)-model.baseline)
+		}
+		u := stressUnit{Delta: v.Delta, Theta: v.Theta, Down: shock(.9), Up: shock(1.1)}
+		if finite(u.Delta) && finite(u.Theta) && finite(u.Down) && finite(u.Up) {
+			c.Unit = &u
+		}
 		a.Covered++
 		a.Base += *c.Mark * c.Quantity * c.Multiplier
-		side, right := "Long", "Call"
-		if c.Quantity < 0 {
-			side = "Short"
-		}
-		if c.Right == "P" {
-			right = "Put"
-		}
-		group := side + " " + right
 		for j, change := range c.Changes {
 			a.Points[j].Change += change
-			a.Points[j].Groups[group] += change
+			a.Points[j].Groups[c.group()] += change
 		}
 	}
 	if a.Covered == 0 {
@@ -144,6 +165,9 @@ func (a *accountStress) calculate(ctx context.Context, span float64) error {
 	}
 	for i := range a.Points {
 		a.Points[i].Total = a.Base + a.Points[i].Change
+	}
+	if grid.days > 0 && a.Covered > 0 {
+		return a.project(ctx, models, grid)
 	}
 	return nil
 }
@@ -180,6 +204,11 @@ func (s *service) handleAccountStress(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	grid, err := parseHeatRequest(q, &radius)
+	if err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
 	result, err := s.stressSnapshot(r.Context(), account, currency, pmccTargetDate())
 	if err != nil {
 		writeError(w, 500, "读取期权持仓与历史成交失败")
@@ -198,7 +227,7 @@ func (s *service) handleAccountStress(w http.ResponseWriter, r *http.Request) {
 				writeError(w, 400, "请调整范围，最低目标价须大于零且各点可区分")
 				return
 			}
-			if err := result.calculate(r.Context(), span); err != nil {
+			if err := result.calculate(r.Context(), span, grid); err != nil {
 				return
 			}
 		}
