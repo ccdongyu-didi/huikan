@@ -30,3 +30,28 @@ const invalid = budgetResults({...report,stress:{...stress,points:[{invalid:"mis
 assert.equal(invalid.worst,null);
 assert.equal(invalid.rows[1].left,-200000);
 assert.equal(budgetResults({...report,date:"2026-12-17"}).room,null);
+
+// Load the same sizing helpers as the embedded page.
+const {sizingBands, sizingKey} = require("./web/sizing.js");
+const {budgetColumn, heatBudget} = require("./web/budget.js");
+global.sizingKey = sizingKey;
+global.sizingBands = sizingBands;
+const scope = {id:"A",currency:"USD"};
+const configured = {...report,account:"A"};
+assert.equal(heatBudget(configured,scope,stress).room,5000000);
+assert.equal(heatBudget({...configured,floor:0},scope,stress).room,23000000);
+for (const update of [{nav:0},{spot:200},{target:"2026-12-17"},{unknown:["missing"]},{covered:0}])
+  assert.ok(heatBudget(configured,scope,{...stress,...update}).reason);
+assert.ok(heatBudget(report,scope,stress).reason);
+assert.ok(heatBudget(configured,{...scope,currency:"EUR"},stress).reason);
+assert.ok(heatBudget({...configured,floor:null},scope,stress).reason);
+const column = (...changes) => budgetColumn(changes.map((change,i)=>({spot:510+i*30,change,invalid:change==null})),5000000);
+assert.deepEqual(column(-55000,-40000).bands,[{low:520,high:520}]);
+assert.deepEqual(column(-55000,null,-40000).bands,[]);
+assert.deepEqual(column(-50000,-50000,-40000).bands,[{low:510,high:540}]);
+assert.equal(column(-55000,-40000,-55000).bands.length,2);
+assert.equal(column(-55000,-40000,-55000).single,false);
+assert.equal(column(-55000,-40000,null).single,false);
+assert.equal(column(-50000,-40000).single,true);
+assert.match(column(-55000,-52000).note,/超限/);
+assert.match(column(0,10000).note,/余量/);

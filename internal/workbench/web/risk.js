@@ -17,7 +17,7 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
     el("open-drawdown").hidden = !current;
   }
 
-  const budget = setupRiskBudget({ el, apiRequest, escapeHTML });
+  const budget = setupRiskBudget({ el, apiRequest, escapeHTML, onChange: () => stress.refreshBudget() });
   const stress = setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiRequest, escapeHTML, percent, openImport });
 
   function renderSyncGaps(account) {
@@ -104,12 +104,10 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   const usd = (n) => Number.isFinite(n) ? dollars.format(n) : "—";
   const signed = (n) => (n > 0 ? "+" : "") + usd(n);
   const tone = (n) => n < 0 ? "negative" : n > 0 ? "positive" : "";
-  const curve = el("curve");
   const groups = el("contributions");
-  const amount = () => el("unit").value === "amount";
   const sortBy = new Map();
   let account, data, selected, version = 0, controller;
-  let heat = false, locked, curveSpot, curveRadius = .1;
+  let locked, limit, boundaries = [];
   const grid = el("grid");
   let actual, plan, projection, frame, held = false;
   const editor = el("editor"), hold = el("hold"), tip = el("tip");
@@ -127,7 +125,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     data = actual;
     el("size").textContent = "模拟调仓";
     el("size-note").textContent = note;
-    for (const id of ["plan","views","compare","legend","tip"]) el(id).hidden = true;
+    for (const id of ["plan","views","compare","tip"]) el(id).hidden = true;
     editor.replaceChildren();
     el("size-error").textContent = "";
   }
@@ -185,6 +183,9 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       if (!actual.unknown.length && actual.covered===actual.contracts.length)
         rows.push(["情景账户净值",pair.map(v=>n+v),usd,signed]);
     }
+    if (limit.room != null)
+      rows.push(["剩余风险预算", pair.map(v => (limit.room + budgetCents(v)) / 100), usd, signed]);
+    el("compare").hidden = !!p.invalid;
     el("compare").innerHTML = p.invalid ? "" : table(rows);
   }
 
@@ -205,8 +206,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       row.querySelector("[data-act=plus]").disabled = n===Number.MAX_SAFE_INTEGER;
     });
     el("plan").hidden = false;
-    el("legend").hidden = heat;
-    el("views").hidden = !heat;
+    el("views").hidden = el("compare").hidden = false;
   }
 
   function updatePlan() {
@@ -214,8 +214,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     tip.hidden = true;
     el("expiry-note").textContent = "";
     if (plan) summarize();
-    if (heat) renderHeat();
-    else draw();
+    renderHeat();
   }
   el("size").onclick = () => {
     if (plan) closePlan();
@@ -249,7 +248,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   };
 
   function peek(on) {
-    if (held===on || !plan || !heat || !actual || plan.view==="actual") return;
+    if (held===on || !plan || !actual || plan.view==="actual") return;
     held = on;
     renderHeat();
   }
@@ -285,33 +284,18 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   for (const ev of ["pointerleave","focusout","click","scroll"]) grid.addEventListener(ev,()=>tip.hidden=true);
   window.addEventListener("scroll",()=>tip.hidden=true);
 
-  function viewMode(next) {
-    heat = next;
-    el("heat").hidden = el("heat-note").hidden = !heat;
-    el("range").hidden = curve.hidden = el("curve-note").hidden = heat;
-    el("heat-tab").setAttribute("aria-pressed", String(heat));
-    el("line-tab").setAttribute("aria-pressed", String(!heat));
-    for (const [name,[col]] of sortBy) if (!heat && col === 8) sortBy.delete(name);
-    groups.replaceChildren();
-  }
-  function reloadView() {
-    load(account, heat ? Number(el("span").value) / 100 : curveRadius, heat ? "range" : el("unit").value);
-  }
-  el("heat-tab").onclick = () => { if (!heat || !data) { viewMode(true); reloadView(); } };
-  el("line-tab").onclick = () => { if (heat || !data) { viewMode(false); reloadView(); } };
+  function reloadView() { load(account); }
   for (const id of ["span","days","path"]) el(id).onchange = reloadView;
   el("display").onchange = () => { if (data?.columns) renderHeat(); };
-  let width, left, right, x, y;
 
   function reset() {
     version++;
     controller?.abort();
     actual = undefined;
+    observer.disconnect();
     closePlan();
     el("size").disabled = true;
-    viewMode(false);
-    locked = curveSpot = undefined;
-    curveRadius = .1;
+    locked = undefined;
     for (const id of ["span","days","path","display"]) {
       const select = el(id);
       select.selectedIndex = [...select.options].findIndex(o => o.defaultSelected);
@@ -319,7 +303,6 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     }
     sortBy.clear();
     groups.replaceChildren();
-    el("unit").value = "range";
     el("exclusions").open = false;
   }
 
@@ -349,45 +332,29 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     el("positions").hidden = !excluded.some(c => c.reason === "缺少日终报价");
   }
 
-  async function load(scope, radius = .1, unit = "range") {
+  async function load(scope) {
     const request = ++version;
     controller?.abort();
     controller = new AbortController();
     account = scope;
-    const params = new URLSearchParams({account: scope.id, currency: scope.currency, [unit]: radius});
-    if (heat) {
-      params.set("view","heatmap");
-      params.set("days",el("days").value);
-      params.set("path",el("path").value);
-      const path = el("path").value === "linear" ? "在指定天数内线性到达目标价" : "立即到达目标价并保持不变";
-      el("assumption").textContent = "每格独立测算，SPY " + path + "。按自然日计，固定各合约隐含波动率。";
-    }
-    const changingView = heat || !!data?.columns;
+    const params = new URLSearchParams({
+      account: scope.id, currency: scope.currency, view: "heatmap",
+      range: Number(el("span").value) / 100, days: el("days").value, path: el("path").value
+    });
+    const path = el("path").value === "linear" ? "在指定天数内线性到达目标价" : "立即到达目标价并保持不变";
+    el("assumption").textContent = "每格独立测算，SPY " + path + "。按自然日计，固定各合约隐含波动率。";
     el("size").disabled = true;
     held = false;
     tip.hidden = true;
     cancelAnimationFrame(frame);
-    if (changingView) {
-      actual = projection = undefined;
-      el("plan").hidden = el("compare").hidden = el("views").hidden = el("legend").hidden = true;
-    }
+    actual = data = projection = undefined;
+    for (const id of ["plan","compare","views","balance","exclusions","boundary"]) el(id).hidden = true;
     const scroll = [grid.scrollLeft,grid.scrollTop];
-    if (changingView || !data) {
-      data = undefined;
-      el("balance").hidden = true;
-      grid.replaceChildren();
-      el("expiry-note").replaceChildren();
-      el("cell-label").textContent = "";
-      el("values").replaceChildren();
-      groups.replaceChildren();
-      curve.replaceChildren();
-    }
+    observer.disconnect();
+    grid.replaceChildren();
+    for (const id of ["expiry-note","cell-label","values","stress-base"]) el(id).replaceChildren();
+    groups.replaceChildren();
     el("stress-status").textContent = "正在核对持仓与同日收盘价…";
-    if (!data) {
-      el("stress-base").replaceChildren();
-      el("simulation").hidden = !changingView;
-      el("exclusions").hidden = true;
-    }
     try {
       const result = await apiRequest("/api/risk/stress?" + params, {signal: controller.signal});
       if (version !== request) return;
@@ -400,101 +367,16 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
         summarize();
       }
       baseline();
-      if (!data.covered) {
-        groups.replaceChildren();
-        el("values").replaceChildren();
-        curve.replaceChildren();
-        return;
-      }
-      if (heat) {
-        const available = data.nav > 0;
-        el("display").options[1].disabled = !available;
-        if (!available) el("display").value = "usd";
-        renderHeat();
-        grid.scrollTo(...scroll);
-        return;
-      }
-      const previous = curveSpot;
-      selected = 5;
-      if (previous != null) {
-        selected = data.points.reduce((best, p, i) =>
-          Math.abs(p.spot - previous) < Math.abs(data.points[best].spot - previous) ? i : best, 0);
-      }
-      controls();
-      draw();
+      if (!data.covered) return;
+      el("display").options[1].disabled = !(data.nav > 0);
+      if (!(data.nav > 0)) el("display").value = "usd";
+      renderHeat();
+      grid.scrollTo(...scroll);
     } catch (error) {
       if (version !== request) return;
-      el("stress-status").textContent = error.message + (data ? " · 仍显示上次结果" : "");
-      if (data?.covered) el("size").disabled = false;
-      if (!data) {
-        if (plan) closePlan("估值加载失败，请重新选择情景。");
-      }
-      else if (!heat && data.covered) controls();
+      el("stress-status").textContent = error.message;
+      if (plan) closePlan("估值加载失败，请重新选择情景。");
     }
-  }
-
-  function controls() {
-    const span = data.points.at(-1).spot - data.spot;
-    curveRadius = amount() ? span : span/data.spot;
-    el("suffix").textContent = amount() ? "$" : "%";
-    el("radius").value = Number((amount() ? span : span / data.spot * 100).toFixed(6));
-    el("presets").innerHTML = [5, 10, 20].map(n =>
-      `<button type="button" class="button-secondary" data-radius="${n}" aria-pressed="${Math.abs(span / data.spot * 100 - n) < 1e-6}">±${n}%</button>`).join("");
-  }
-
-  function move(point) {
-    const delta = point.spot - data.spot;
-    return amount() ? signed(delta) : percent.format(delta / data.spot);
-  }
-
-  function draw() {
-    if (heat || !data?.covered || !curve.clientWidth) return;
-    width = curve.clientWidth;
-    left = width < 500 ? 49 : 74;
-    right = width - (width < 500 ? 36 : 48);
-    const last = data.points.length - 1;
-    const limit = Math.max(projection?.peak || .01, ...data.points.map(p => Math.abs(p.change)));
-    x = i => left + i / last * (right - left);
-    y = n => 126 - n / limit * 104;
-    const line = data.points.map((p, i) => `${x(i)},${y(p.change)}`).join(" ");
-    const ticks = width < 500 ? [0,10,20] : [0,5,10,15,20];
-    curve.innerHTML = `<svg viewBox="0 0 ${width} 270" aria-hidden="true">
-      <defs><linearGradient id="stress-colors" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="252">
-        <stop offset="50%" stop-color="var(--green)"/><stop offset="50%" stop-color="var(--red)"/>
-      </linearGradient></defs>
-      ${[-1,-.5,0,.5,1].map(k => `<line x1="${left}" x2="${right}" y1="${y(k*limit)}" y2="${y(k*limit)}" stroke="${k ? "var(--line)" : "#84938a"}"/>
-        <text text-anchor="end" x="${left-7}" y="${y(k*limit)+4}">${compact.format(k*limit)}</text>`).join("")}
-      <line x1="${x(10)}" x2="${x(10)}" y1="15" y2="235" stroke="#84938a" stroke-dasharray="4 4"/>
-      <polygon points="${left},126 ${line} ${right},126" fill="url(#stress-colors)" opacity=".10"/>
-      <polyline points="${line}" stroke="url(#stress-colors)" fill="none" stroke-width="2.5"/>
-      ${ticks.map(i => `<text text-anchor="middle" x="${x(i)}" y="254">${i === 10 ? "基准 "+usd(data.spot) : move(data.points[i])}</text>`).join("")}
-      ${projection ? `<polyline points="${projection.simulated.points.map((p,i)=>x(i)+","+y(p.change)).join(" ")}" fill="none" stroke="#365ca5" stroke-width="2.5" stroke-dasharray="6 4"/>` : ""}
-      <g id="risk-pointer"><line y1="12" y2="235" stroke="currentColor" opacity=".5"/><circle r="5" stroke="white" stroke-width="2"/></g>
-    </svg>`;
-    show(selected);
-  }
-
-  function show(i) {
-    if (heat || !data?.covered) return;
-    const point = data.points[i];
-    const pointer = el("pointer");
-    pointer.setAttribute("transform", `translate(${x(i)},0)`);
-    const dot = pointer.querySelector("circle");
-    dot.setAttribute("cy", y(point.change));
-    dot.setAttribute("fill", point.change < 0 ? "var(--red)" : "var(--green)");
-    const change = signed(point.change);
-    const share = data.nav > 0 ? percent.format(point.change / data.nav) : "—";
-    const partial = data.unknown.length || data.covered < data.contracts.length;
-    curve.setAttribute("aria-valuenow", i);
-    curve.setAttribute("aria-valuetext", `SPY ${move(point)}，估值变化 ${change}`);
-    metrics(el("values"), [
-      ["SPY 目标价 · " + move(point), usd(point.spot)],
-      [partial ? "已覆盖持仓的估值变化" : "组合估值变化", change, tone(point.change)],
-      ["占账户净值", share], ["情景净市值", usd(point.total)]
-    ]);
-    if (i === selected) curveSpot = point.spot;
-    compare(i);
-    contributions(i);
   }
 
   function expirySpot(target, days, horizon) {
@@ -543,7 +425,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
         const title = col.date + " · SPY " + usd(price) + " (" + move + ") · " + (p.invalid || signed(p.change));
         if (tableNode) {
           const button = tableNode.tBodies[0].rows[20-r].cells[j+1].firstElementChild;
-          button.textContent = p.invalid ? "—" : value;
+          button.firstElementChild.textContent = p.invalid ? "—" : value;
           button.title = projection ? "" : title;
           button.setAttribute("aria-label",title);
           button.style.background = bg;
@@ -551,16 +433,18 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
           return;
         }
         rows += `<td><button type="button" data-cell="${k}" title="${projection?"":escapeHTML(title)}" aria-label="${escapeHTML(title)}"
-          style="background:${bg};color:${strength > .69 ? "white" : "var(--ink)"}" aria-pressed="false">${p.invalid ? "—" : value}</button></td>`;
+          style="background:${bg};color:${strength > .69 ? "white" : "var(--ink)"}" aria-pressed="false"><span>${p.invalid ? "—" : value}</span></button></td>`;
       });
       rows += "</tr>";
     }
     if (tableNode) tableNode.tHead.rows[0].innerHTML = `<th scope="col">SPY · 涨跌幅</th>${header}`;
     else grid.innerHTML = `<table aria-label="SPY 情景盈亏"><thead><tr><th scope="col">SPY · 涨跌幅</th>${header}</tr></thead><tbody>${rows}</tbody></table>`;
+    if (!tableNode) observer.observe(grid.querySelector("table"));
     const day = columns.findIndex(c => c.days === locked?.days);
     const row = points.slice(0,21).findIndex(p => Math.abs(p.spot - locked?.spot) < 1e-7);
     el("balance").hidden = view==="impact";
     if (view!=="impact") markBalance();
+    updateBoundaries();
     pickCell(day >= 0 && row >= 0 ? day*21+row : columns.findIndex(c => c.days === 30)*21+10);
   }
 
@@ -595,6 +479,19 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     info.className = "heat-breaks";
     info.textContent = "当列盈亏平衡 · " + (balanceText(col) || "范围内未检测到交点");
     if (currentView()!=="impact") el("cell-label").append(info);
+    if (limit.room != null && currentView() !== "impact") {
+      const remaining = limit.room + budgetCents(p.change);
+      const boundary = boundaries[Math.floor(k/21)];
+      const line = document.createElement("div");
+      const label = remaining < 0 ? "预算缺口 " : remaining === 0 ? "触线 · 剩余 " : "剩余预算 ";
+      const amount = document.createElement("strong");
+      amount.className = remaining <= 0 ? "negative" : "positive";
+      amount.textContent = label + usd(Math.abs(remaining)/100);
+      const prices = balanceText({balance:boundary.bands});
+      line.append("手动底线 " + usd(limit.floor/100) + " · ", amount,
+        " · 当列预算耗尽价 · " + [prices,boundary.note].filter(Boolean).join(" · "));
+      el("cell-label").append(line);
+    }
     contributions(k);
   }
 
@@ -646,13 +543,90 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     });
   }
 
+  function updateBoundaries() {
+    limit = heatBudget(budget.report, account, actual);
+    const impact = currentView() === "impact";
+    boundaries = limit.room == null || impact ? [] : data.columns.map((_,j) =>
+      budgetColumn(data.points.slice(j*21,j*21+21),limit.room));
+    const legend = el("boundary");
+    legend.hidden = false;
+    legend.replaceChildren();
+    if (data.points[0].spot <= data.spot * .9 + 1e-8) {
+      const reference = document.createElement("span");
+      reference.className = "heat-reference";
+      reference.textContent = "SPY −10%";
+      legend.append(reference);
+    }
+    if (impact) legend.append("调仓影响仅显示差额");
+    else if (limit.reason) legend.append(limit.reason);
+    else {
+      const key = document.createElement("span");
+      key.className = "heat-limit";
+      key.textContent = "预算耗尽线 · 底线 " + usd(limit.floor/100);
+      legend.append(key, boundaries.some(c => c.bands.length)
+        ? "相邻格插值估算，选格查看临界价" : "范围内未检测到交点");
+    }
+    drawBoundaries();
+  }
+
+  // The SVG scrolls with the table. Measure the actual cells so inserted
+  // expiries, sticky headers, and responsive row heights do not shift prices.
+  function drawBoundaries() {
+    grid.querySelector(".heat-overlay")?.remove();
+    const table = grid.querySelector("table");
+    if (!table || !data?.columns || !table.clientWidth) return;
+    const rows = table.tBodies[0].rows;
+    const origin = grid.getBoundingClientRect();
+    const cells = Array.from(rows[0].cells).slice(1).map(cell => cell.getBoundingClientRect());
+    const centers = Array.from(rows, row => {
+      const rect = row.cells[1].getBoundingClientRect();
+      return rect.top + rect.height/2 - origin.top + grid.scrollTop;
+    }).reverse();
+    const first = data.points[0].spot, step = (data.points[20].spot-first)/20;
+    const y = price => {
+      const pos = Math.max(0,Math.min(20,(price-first)/step));
+      const i = Math.min(19,Math.floor(pos));
+      return centers[i] + (centers[i+1]-centers[i])*(pos-i);
+    };
+    const edge = j => cells[j].left - origin.left + grid.scrollLeft;
+    // Reserve the left gutter for budget marks and the right for break-even.
+    const x = j => edge(j) + 10;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("class","heat-overlay");
+    svg.setAttribute("width",table.offsetWidth);
+    svg.setAttribute("height",table.offsetHeight);
+    svg.setAttribute("aria-hidden","true");
+    const parts = [];
+    if (data.spot*.9 >= first-1e-8) {
+      const line = y(data.spot*.9);
+      parts.push(`<path class="shock-guide" d="M${edge(0)} ${line} H${edge(cells.length-1)+cells.at(-1).width}"/>`);
+    }
+    boundaries.forEach(({bands,single},j) => {
+      const previous = boundaries[j-1];
+      if (single && previous?.single)
+        parts.push(`<path d="M${x(j-1)} ${y(previous.bands[0].low)} L${x(j)} ${y(bands[0].low)}"/>`);
+      for (const {low,high} of bands) {
+        if (low !== high) parts.push(`<path d="M${x(j)} ${y(low)} V${y(high)}"/>`);
+        parts.push(`<circle cx="${x(j)}" cy="${y(low)}" r="3.2"/>`);
+      }
+    });
+    svg.innerHTML = parts.join("");
+    grid.append(svg);
+  }
+  const observer = new ResizeObserver(drawBoundaries);
+  function refreshBudget() {
+    if (!actual?.covered || !grid.querySelector("table")) return;
+    updateBoundaries();
+    pickCell(selected);
+  }
+
   function contributions(i) {
-    const source = !heat && projection ? projection.simulated : data;
+    const source = data;
     const totals = source.points[i].groups;
-    el("contributions").previousElementSibling.textContent = "风险贡献" + (plan ? " · "+(!heat?"模拟持仓":({actual:"实际持仓",simulated:"模拟持仓",impact:"调仓影响"})[currentView()]) : "");
+    el("contributions").previousElementSibling.textContent = "风险贡献" + (plan ? " · "+(({actual:"实际持仓",simulated:"模拟持仓",impact:"调仓影响"})[currentView()]) : "");
     const max = Math.max(.01, ...Object.values(totals).map(Math.abs));
     const headings = ["到期日", "行权价", "类型", "方向", "张数", "日终价", "情景价", "盈亏变化"];
-    if (heat) headings.push("到期标的价");
+    headings.push("到期标的价");
     const column = data.columns?.[Math.floor(i / 21)];
     for (const name of ["Long Call","Short Call","Long Put","Short Put"]) {
       let section = groups.querySelector(`[data-group="${name}"]`);
@@ -677,12 +651,10 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       const rows = source.contracts.map((c,index)=>[c,actual.contracts[index]])
         .filter(([c,orig]) => c.changes && (orig.quantity > 0) === (direction === "Long") && c.right === type[0])
         .map(([c,orig]) => {
-          const row = [c.expiry, c.strike, type, direction, heat && currentView()==="impact" ? Math.abs(orig.quantity)+" → "+Math.abs(c.quantity) : Math.abs(c.quantity), c.mark, c.prices[i], c.changes[i]];
-          if (heat) {
-            const expiry = data.columns.find(col => col.date === c.expiry);
-            const settled = expiry && expiry.days <= column.days;
-            row.push(settled ? expirySpot(data.points[i].spot, expiry.days, column.days) : null);
-          }
+          const row = [c.expiry, c.strike, type, direction, currentView()==="impact" ? Math.abs(orig.quantity)+" → "+Math.abs(c.quantity) : Math.abs(c.quantity), c.mark, c.prices[i], c.changes[i]];
+          const expiry = data.columns.find(col => col.date === c.expiry);
+          const settled = expiry && expiry.days <= column.days;
+          row.push(settled ? expirySpot(data.points[i].spot, expiry.days, column.days) : null);
           return row;
         });
       const [col, order] = sortBy.get(name) || [7, 1];
@@ -705,36 +677,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     sortBy.set(name, [col, col === old ? -order : 1]);
     contributions(selected);
   });
-  function indexAt(event) {
-    const offset = event.clientX - curve.getBoundingClientRect().left;
-    return Math.min(20, Math.max(0, Math.round((offset-left) * 20 / (right-left))));
-  }
-  curve.addEventListener("pointermove", event => {
-    if (event.pointerType === "mouse") show(indexAt(event));
-  });
-  curve.addEventListener("pointerleave", () => { if (data?.covered) show(selected); });
-  curve.addEventListener("click", event => {
-    selected = indexAt(event);
-    show(selected);
-  });
-  curve.addEventListener("keydown", event => {
-    if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
-    event.preventDefault();
-    if (event.key === "Home") selected = 0;
-    else if (event.key === "End") selected = 20;
-    else selected = Math.max(0, Math.min(20, selected + (event.key === "ArrowLeft" ? -1 : 1)));
-    show(selected);
-  });
-  el("unit").addEventListener("change", () => { controls(); draw(); });
-  el("range").addEventListener("submit", event => {
-    event.preventDefault();
-    load(account, Number(el("radius").value) / (amount() ? 1 : 100), el("unit").value);
-  });
-  el("presets").addEventListener("click", event => {
-    if (event.target.dataset.radius) load(account, Number(event.target.dataset.radius)/100);
-  });
   el("positions").addEventListener("click", () => openImport("positions", account));
   el("history").addEventListener("click", () => openImport("trades", account));
-  new ResizeObserver(() => { if (curve.clientWidth !== width) draw(); }).observe(curve);
-  return { load, reset };
+  return { load, reset, refreshBudget };
 }

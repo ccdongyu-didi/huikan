@@ -679,14 +679,9 @@
     #risk-values { padding: 16px; background: #f5f8f5; border-radius: 10px; margin: 4px 0 22px; }
     #risk-exclusions { font-size: 13px; color: #876329; margin-bottom: 12px; line-height: 1.7; }
     #risk-stress-panel summary { cursor: pointer; }
-    .stress-toolbar, .stress-toolbar label, #risk-presets { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+    .stress-toolbar, .stress-toolbar label { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
     .stress-toolbar { border-top: 1px solid var(--line); padding-top: 14px; font-size: 13px; }
     .stress-toolbar :is(button, input, select) { font-size: 12px; padding: 6px 10px; min-height: 32px; width: auto; }
-    #risk-radius { width: 88px; }
-    #risk-presets button[aria-pressed="true"] { color: white; background: var(--green); }
-    #risk-curve { cursor: crosshair; touch-action: pan-y; margin-top: 10px; }
-    #risk-curve svg { width: 100%; display: block; overflow: visible; }
-    #risk-curve text { font-size: 11px; fill: #59665e; }
     #risk-contributions summary {
       display: grid;
       grid-template-columns: 12px 84px 1fr minmax(94px, auto);
@@ -722,7 +717,7 @@
 #risk-grid :is(td,th) { padding:1px; border:0; letter-spacing:0; }
 #risk-grid th { background:#f6f8f6; font-size:11px; min-width:86px; padding:5px 2px; }
 #risk-grid thead th { position:sticky; top:0; z-index:2; vertical-align:top; }
-#risk-grid th:first-child { position:sticky; left:0; min-width:112px; z-index:1; color:var(--ink); text-align:right; padding-right:9px; vertical-align:middle; }
+#risk-grid th:first-child { position:sticky; left:0; min-width:112px; z-index:2; color:var(--ink); text-align:right; padding-right:9px; vertical-align:middle; }
 #risk-grid thead th:first-child { z-index:3; }
 #risk-grid th span { display:inline-block; width:42px; color:#53665b; }
 #risk-grid th svg { display:block; margin:auto; fill:#637367; }
@@ -759,7 +754,7 @@
 #risk-size:disabled, #risk-hold:disabled, .size-step button:disabled { opacity:.55; cursor:default; }
 #risk-plan, #risk-compare { border:1px solid #dbe6df; border-radius:12px; padding:14px; margin-bottom:16px; font-size:13px; }
 #risk-plan { background:#f8fbf9; }
-#risk-plan small, #risk-legend { display:block; font-size:12px; color:#59685e; line-height:1.6; }
+#risk-plan small { display:block; font-size:12px; color:#59685e; line-height:1.6; }
 #risk-plan .leaps-link { margin-left:8px; }
 #risk-editor { margin:10px 0; max-height:300px; overflow:auto; }
 .size-leg { display:grid; grid-template-columns:minmax(170px,1fr) auto 80px auto; gap:10px; padding:9px 0; align-items:center; border-top:1px solid var(--line); }
@@ -774,7 +769,7 @@
 .size-table :is(th,td) { padding:8px 4px; text-align:right; font-size:12px; color:var(--ink); overflow-wrap:anywhere; }
 .size-table th:first-child { text-align:left; }
 .size-table thead th { background:var(--green-soft); color:#456052; }
-.size-table td:nth-child(3), #risk-legend span { color:#365ca5; font-weight:650; }
+.size-table td:nth-child(3) { color:#365ca5; font-weight:650; }
 #risk-stats { margin:12px 0; }
 #risk-views { margin-bottom:10px; }
 #risk-hold { touch-action:none; user-select:none; -webkit-touch-callout:none; }
@@ -823,3 +818,16 @@
 
     .risk-gap-list { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; }
     .risk-gap-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+
+#risk-grid { position:relative; isolation:isolate; }
+#risk-grid .heat-overlay { position:absolute; top:0; left:0; pointer-events:none; fill:none; stroke:#b51c42; stroke-width:2; }
+.heat-overlay path { filter:drop-shadow(0 1px 0 #fffe) drop-shadow(0 -1px 0 #fffe); }
+.heat-overlay .shock-guide { stroke:#344959; stroke-dasharray:5 5; stroke-width:1.5; }
+.heat-overlay circle { fill:#b51c42; stroke:white; stroke-width:1.5; }
+#risk-boundary { display:flex; gap:8px 16px; flex-wrap:wrap; margin:10px 0; }
+#risk-boundary span { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
+#risk-boundary span::before { content:""; width:24px; border-top:2px solid #b51c42; }
+#risk-boundary .heat-reference::before { border-top:2px dashed #344959; }
+#risk-grid td button span { position:relative; z-index:1; background:inherit; padding:1px 3px; border-radius:3px; pointer-events:none; }
+#risk-grid td.heat-hover, #risk-grid tbody tr:hover { filter:none; }
+#risk-grid td.heat-hover button, #risk-grid tbody tr:hover button { outline:1px solid #21382e44; outline-offset:-1px; }

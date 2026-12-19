@@ -1,7 +1,9 @@
+const budgetCents = value => Math.sign(value) * Math.round(Math.abs(value) * 100);
+
 // Currency comparisons use integer cents. Round only the portfolio sum.
 function budgetResults(report, targets) {
   const { nav, floor, stress, target, date } = report;
-  const cents = value => Math.sign(value) * Math.round(Math.abs(value) * 100);
+  const cents = budgetCents;
   const current = Number.isFinite(nav) && date === target;
   const room = current && floor != null ? cents(nav) - floor : null;
   const issues = [];
@@ -41,7 +43,7 @@ function budgetResults(report, targets) {
   return { room, rows, issues, worst, periods };
 }
 
-function setupRiskBudget({ el, apiRequest, escapeHTML }) {
+function setupRiskBudget({ el, apiRequest, escapeHTML, onChange }) {
   const panel = el("budget"), form = el("budget-form"), input = el("floor");
   const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const usd = n => n == null ? "—" : dollars.format(n / 100);
@@ -104,6 +106,7 @@ function setupRiskBudget({ el, apiRequest, escapeHTML }) {
     const request = ++version;
     scope = account;
     report = undefined;
+    if (account) onChange();
     panel.hidden = !account;
     form.hidden = true;
     el("budget-content").hidden = true;
@@ -119,6 +122,7 @@ function setupRiskBudget({ el, apiRequest, escapeHTML }) {
       if (request !== version) return;
       report = result;
       render();
+      onChange();
       el("budget-message").textContent = "";
       el("budget-content").hidden = el("budget-edit").hidden = false;
     } catch (error) {
@@ -145,7 +149,35 @@ function setupRiskBudget({ el, apiRequest, escapeHTML }) {
       if (request === version) el("budget-message").textContent = error.message;
     } finally { buttons.forEach(b => b.disabled = false); }
   };
-  return {load, compare(plan) { simulation = plan; render(); }};
+  return {load, get report() { return report; }, compare(plan) { simulation = plan; render(); }};
 }
 
-if (typeof module !== "undefined") module.exports = {budgetResults};
+// Validate against the original snapshot, even while a simulated book is visible.
+function heatBudget(report, scope, actual) {
+  if (scope.currency !== "USD") return {reason:"预算线仅适用于美元账户"};
+  if (!report || report.account !== scope.id) return {reason:"等待同账户预算数据"};
+  if (report.floor == null) return {reason:"设置最低净值后可查看预算耗尽线"};
+  if (actual.unknown.length || !actual.covered || actual.covered !== actual.contracts.length)
+    return {reason:"合约覆盖不全，无法核对预算"};
+  if (!(actual.nav > 0) || report.nav !== actual.nav || report.date !== actual.date ||
+      report.target !== actual.target || actual.date !== actual.target)
+    return {reason:"需要目标日同一份持仓和正美元净值"};
+  if (!report.stress || sizingKey(scope,report.stress) !== sizingKey(scope,actual))
+    return {reason:"估值基准不一致，请刷新风险"};
+  return {floor: report.floor, room: budgetCents(actual.nav) - report.floor};
+}
+
+function budgetColumn(points, room) {
+  const samples = points.map(p => {
+    const change = room + budgetCents(p.change);
+    return {spot:p.spot, change, invalid:p.invalid || !Number.isSafeInteger(change)};
+  });
+  const bands = sizingBands(samples);
+  const incomplete = samples.some(p => p.invalid);
+  const single = !incomplete && bands.length === 1 && bands[0].low === bands[0].high;
+  const note = incomplete ? "部分格子不可估值" : bands.length ? "" :
+    samples[0].change > 0 ? "采样点均有余量" : "采样点均已超限";
+  return {bands, single, note};
+}
+
+if (typeof module !== "undefined") module.exports = {budgetResults, heatBudget, budgetColumn};
