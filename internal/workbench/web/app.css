@@ -575,18 +575,8 @@
     .risk-heading { align-items: center; flex-wrap: wrap; }
     .risk-account { display: flex; gap: 8px; align-items: center; font-size: 12px; }
     .risk-heading .period-select { min-height: 34px; font-size: 12px; }
-    #risk-status:empty, #risk-alerts:empty, #risk-stress-rows:empty { display: none; }
-    .risk-page .risk-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 0; }
-    .risk-summary small { display: block; margin-top: 6px; color: #59665e; font-size: 12px; line-height: 1.5; }
-    .risk-summary button { margin-top: 5px; }
-    .risk-summary strong { overflow-wrap: anywhere; font-size: clamp(15px, 2.5vw, 24px); }
-    .risk-list li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) auto; align-items: start; gap: 8px; padding: 10px 0; }
-    .risk-list li div { display: grid; gap: 3px; }
-    #risk-alerts-title, #risk-stress-title { scroll-margin-top: 16px; }
-    #pmcc-holdings [data-holding]:focus { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
-    @media (max-width: 620px) {
-      .risk-page .risk-summary, .risk-list li { grid-template-columns: minmax(0, 1fr); }
-    }
+    #risk-status:empty { display: none; }
+    .budget-drawdown { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0; }
     @media (max-width: 620px) {
       .leaps-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .leaps-chart-header .chart-controls { justify-content: flex-start; }
@@ -830,3 +820,6 @@
   #risk-budget-table .budget-row { grid-template-columns: 1fr 1fr; text-align: left; gap: 10px; }
   .budget-row span::before { display:block; content:attr(data-label); color:#58685e; font-weight:400; font-size:11px; }
 }
+
+    .risk-gap-list { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; }
+    .risk-gap-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }

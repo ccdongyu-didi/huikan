@@ -1,28 +1,13 @@
 package workbench
 
 import (
+	"encoding/json"
 	"math"
 	"reflect"
 	"testing"
 
 	"huikan/internal/optionpricing"
 )
-
-func TestRiskAlertsPrioritizeUncoveredAndKeepConcurrentReasons(t *testing.T) {
-	const day = "2026-12-11"
-	spot := 105.0
-	strategy := riskStrategy{pmccStrategy: pmccStrategy{ID: 7, Name: "SPY PMCC"}, Asset: "SPY",
-		pmccStatus: pmccStatus{Holdings: []pmccHolding{
-			{ID: "long", Side: "long", Expiration: "2026-12-16", Strike: 90, Quantity: 1, Days: 5},
-			{ID: "short", Side: "short", Expiration: "2026-12-18", Strike: 100, Quantity: 2, Covered: 1, Days: 7, Multiplier: 100},
-		}},
-	}
-	alerts := riskAlerts([]riskStrategy{strategy}, day, "2026-12-17", &spot)
-	if len(alerts) != 2 || alerts[0].HoldingID != "short" || alerts[0].StrategyID != 7 ||
-		!reflect.DeepEqual(alerts[0].Reasons, []string{"1 张未覆盖", "距到期 7 个自然日", "实值 · SPY 收盘 $105.00", "持仓跨手填 SPY 除息日 2026-12-17"}) {
-		t.Fatalf("unexpected alerts: %+v", alerts)
-	}
-}
 
 func TestRiskStressMatchesPMCCModelAndReportsPartialCoverage(t *testing.T) {
 	const day = "2026-12-11"
@@ -52,5 +37,51 @@ func TestRiskStressMatchesPMCCModelAndReportsPartialCoverage(t *testing.T) {
 	}
 	if result := buildRiskStress(strategies, legs, snapshot, day, "", nil); result.Change != nil || result.Covered != 0 {
 		t.Fatalf("missing price must not produce a stress value: %+v", result)
+	}
+}
+
+func TestRiskDataGapsDistinguishFundingHoldings(t *testing.T) {
+	const target = "2026-12-11"
+	const previous = "2026-12-10"
+	account := riskAccount{ID: "A", NAVDate: target, Currency: "EUR"}
+	adjusted := []ibkrAdjustedPoint{{ibkrNAVPoint: ibkrNAVPoint{Date: previous}}}
+	want := []riskDataGap{
+		{Kind: "cash", Target: target, Through: previous},
+		{Kind: "positions", Target: target, Through: previous},
+	}
+	if got := riskDataGaps(account, target, previous, adjusted); !reflect.DeepEqual(got, want) {
+		t.Fatalf("risk gaps did not distinguish funding from positions: %+v", got)
+	}
+}
+
+func TestRiskPageSummary(t *testing.T) {
+	s, day := stressFixture(t)
+	// The dashboard must not parse strategy executions or reject obsolete form parameters.
+	if _, err := s.db.Exec("INSERT INTO ibkr_trade_executions VALUES ('test','A','123',?,'invalid')", day.Date); err != nil {
+		t.Fatal(err)
+	}
+	w := serveAPI(t, s, "GET", "/api/risk?account=A&currency=USD&exDate=invalid", "")
+	var fields map[string]json.RawMessage
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &fields) != nil || fields["account"] == nil || fields["snapshotDate"] == nil {
+		t.Fatal(w.Body.String())
+	}
+	for _, key := range []string{"alerts", "stress", "exDate"} {
+		if fields[key] != nil {
+			t.Fatal(key)
+		}
+	}
+}
+
+func TestRiskKeepsUnreportedStrategyAccount(t *testing.T) {
+	s, day := stressFixture(t)
+	stressFill(t, s, "B", day.Date, "2", "123", "C", "100")
+	stressFill(t, s, "C", day.Date, "3", "124", "C", "100")
+	if _, err := s.db.Exec("INSERT INTO pmcc_strategy_legs VALUES (?,1)", ibkrCloseKey("B", "123")); err != nil {
+		t.Fatal(err)
+	}
+	w := serveAPI(t, s, "GET", "/api/risk?account=B&currency=USD", "")
+	var got riskReport
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Account == nil || got.Account.ID != "B" || len(got.Accounts) != 2 || len(got.DataGaps) != 2 {
+		t.Fatal(w.Body.String())
 	}
 }

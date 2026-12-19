@@ -1927,7 +1927,6 @@
       const pmccMoney = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "USD" });
       let pmccData = { legs: [], strategies: [] };
       let pmccSelectedID = 0;
-      let riskPMCCLink;
       let pmccEditing;
       let pmccPicked = new Set();
       let pmccCandidates = [];
@@ -2111,8 +2110,6 @@
           list.className = "pmcc-list";
           for (const leg of holdings) {
             const row = document.createElement("li");
-            row.dataset.holding = leg.id;
-            row.tabIndex = -1;
             const contract = document.createElement("strong");
             const details = document.createElement("span");
             const mark = document.createElement("span");
@@ -4228,7 +4225,7 @@
 
       const openLEAPS = setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateLabels });
       const openRisk = setupRiskWorkspace({ chartMonthTicks, chartDateLabels,
-        $, apiRequest, escapeHTML, accountDrawdowns, drawdownDays,
+        $, apiRequest, escapeHTML, accountDrawdowns,
         openImport: () => navigateView("import", "risk"),
         openDrawdown: async (account) => {
           if (!account) return;
@@ -4241,10 +4238,6 @@
             await loadAdjustedNAV();
           }
           if (currentView === "overview") $("#drawdown-panel").scrollIntoView({ block: "start" });
-        },
-        openPMCC: (strategy, holding) => {
-          riskPMCCLink = { strategy, holding };
-          navigateView("pmcc");
         }
       });
 
@@ -4270,14 +4263,7 @@
         if (leaps) openLEAPS();
         $("#pmcc-view").hidden = !pmcc;
         if (pmcc) {
-          const link = riskPMCCLink;
-          riskPMCCLink = undefined;
-          loadPMCC(link?.strategy).then((loaded) => {
-            if (!loaded || !link || currentView !== "pmcc" || pmccSelectedID !== link.strategy) return;
-            const row = [...$("#pmcc-holdings").querySelectorAll("[data-holding]")].find((item) => item.dataset.holding === link.holding);
-            (row || $("#pmcc-title")).scrollIntoView({ block: "center" });
-            row?.focus({ preventScroll: true });
-          });
+          loadPMCC();
         }
         $("#ibkr-import-page").hidden = !importing;
         $("#new-trade").hidden = importing || pmcc || leaps || risk;

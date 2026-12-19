@@ -437,6 +437,7 @@
           </div>
           <p class="panel-subtitle" id="risk-dates"></p>
           <p class="review-feedback" id="risk-status" role="status"></p>
+          <ul class="risk-gap-list" id="risk-sync-gaps" hidden></ul>
           <section id="risk-budget" hidden aria-label="风险预算">
             <div class="panel-heading risk-heading">
               <h2 class="panel-title">风险预算</h2>
@@ -447,6 +448,10 @@
               <button class="button-secondary">保存</button>
               <button class="leaps-link" id="risk-budget-clear" formnovalidate>清除底线</button>
             </form>
+            <div class="budget-drawdown">
+              <span id="risk-drawdown"></span>
+              <button class="leaps-link" type="button" id="risk-open-drawdown" hidden>查看回撤详情</button>
+            </div>
             <div id="risk-budget-message" role="status"></div>
             <div id="risk-budget-content" hidden>
               <strong id="risk-budget-result" role="status"></strong>
@@ -466,23 +471,6 @@
               </details>
             </div>
           </section>
-          <div id="risk-summary" class="leaps-metrics risk-summary" hidden>
-            <div><span>当前回撤</span><strong id="risk-drawdown"></strong><small id="risk-drawdown-note"></small>
-              <button class="leaps-link" id="risk-open-drawdown" type="button">查看账户回撤</button></div>
-            <div><span>优先核对</span><strong id="risk-priority"></strong><small id="risk-priority-note"></small>
-              <button class="leaps-link" id="risk-open-alerts" type="button" hidden>查看待办</button></div>
-            <div><span id="risk-shock-label">SPY 期权 · 估值变化</span><strong id="risk-shock"></strong><small id="risk-shock-note"></small>
-              <button class="leaps-link" id="risk-open-stress" type="button">查看压力测试</button></div>
-          </div>
-        </section>
-        <section class="panel" id="risk-alerts-panel" aria-labelledby="risk-alerts-title" hidden>
-          <h2 class="panel-title" id="risk-alerts-title" tabindex="-1">持仓待办</h2>
-          <p class="panel-subtitle" id="risk-alerts-status"></p>
-          <ul class="pmcc-list risk-list" id="risk-alerts"></ul>
-          <form class="review-form" id="risk-ex-form">
-            <label>SPY 下一除息日（美东，可选）<input type="date" class="period-select" id="risk-ex-date"></label>
-            <button class="button-secondary" type="submit">更新除息提醒</button>
-          </form>
         </section>
         <section class="panel" id="risk-stress-panel" aria-labelledby="risk-stress-title" hidden>
           <div class="size-row">
@@ -495,6 +483,7 @@
           <details id="risk-exclusions" hidden>
             <summary id="risk-coverage"></summary>
             <ul id="risk-reasons"></ul>
+            <button class="leaps-link" type="button" id="risk-positions" hidden>补齐持仓估值</button>
             <button class="leaps-link" type="button" id="risk-history">补齐历史成交</button>
           </details>
           <div id="risk-simulation" hidden>

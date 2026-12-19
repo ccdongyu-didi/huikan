@@ -1,62 +1,43 @@
-function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, escapeHTML, accountDrawdowns, drawdownDays, openImport, openDrawdown, openPMCC }) {
+function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, escapeHTML, accountDrawdowns, openImport, openDrawdown }) {
   const el = (name) => $("#risk-" + name);
-  const exDateKey = "huikan.risk.spyExDate";
   const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
   const money = (currency) => new Intl.NumberFormat("zh-CN", { style: "currency", currency, maximumFractionDigits: 2 });
   const key = ({ id, currency }) => JSON.stringify([id, currency]);
-  const focusSection = (name) => {
-    const title = el(name + "-title");
-    title.scrollIntoView({ block: "start" });
-    title.focus({ preventScroll: true });
-  };
   let report, requestVersion = 0;
-  let exDate = "";
-  try { exDate = localStorage.getItem(exDateKey) || ""; } catch {}
-  el("ex-date").value = exDate;
 
   function renderDrawdown() {
-    const { account, adjusted = [] } = report;
+    const { account, adjusted } = report;
     const points = adjusted || [];
-    const last = points.at(-1);
-    const date = last?.date;
-    const { byDate, episodes } = accountDrawdowns(points);
-    const current = byDate.get(date);
-    const amount = money(account?.currency || "USD");
-    el("drawdown").textContent = current ? amount.format(current.amount) : "—";
-    el("drawdown").classList.toggle("negative", current?.amount > 0);
-    const maximum = episodes.reduce((max, item) => Math.max(max, item.depth), 0);
-    const note = current ? [
-      `已核对至 ${date}`, `区间最大 ${amount.format(maximum)}`,
-      current.amount > 0 ? `距峰值 ${drawdownDays(current.peak, date)} 天` : "位于区间高点",
-      date < account.navDate ? "后续出入金待核对" : ""
-    ].filter(Boolean).join(" · ") : "等待已核对出入金的净值";
-    el("drawdown-note").textContent = note;
+    const date = points.at(-1)?.date;
+    const current = accountDrawdowns(points).byDate.get(date);
+    const amount = money(account.currency);
+    el("drawdown").textContent = current
+      ? `金额回撤 ${amount.format(current.amount)} · 截至 ${date}（美东）${date < account.navDate ? " · 后续出入金待核对" : ""}`
+      : "金额回撤待核对";
     el("open-drawdown").hidden = !current;
-  }
-
-  function renderAlerts() {
-    const { alerts, snapshotDate, targetDate, stress, exDate } = report;
-    const first = alerts[0];
-    el("priority").textContent = first?.strategy || (snapshotDate === targetDate ? "暂无待办" : "待同步持仓");
-    el("priority-note").textContent = first
-      ? [first.contract, first.reasons[0], alerts.length > 1 ? `另有 ${alerts.length - 1} 项` : ""].filter(Boolean).join(" · ")
-      : snapshotDate === targetDate ? "依据已归档 PMCC 持仓" : "待核对最新交易日的快照";
-    el("open-alerts").hidden = !first;
-    const notes = ["到期提醒为 7 个自然日 · 实值检查覆盖 SPY 短 Call"];
-    if (snapshotDate !== targetDate) notes.push("持仓快照缺失或滞后，待办按本地归档推算");
-    if (!stress.spot) notes.push("同日 SPY 价格暂不可用，实值未核对");
-    if (!exDate) notes.push("未填写 SPY 除息日");
-    if (!first) notes.push("暂无已识别待办");
-    el("alerts-status").textContent = notes.join(" · ");
-    el("alerts").innerHTML = alerts.map((item) => `<li>
-      <div><strong>${escapeHTML(item.strategy)}</strong>${item.contract ? `<span>${escapeHTML(item.contract)}</span>` : ""}</div>
-      <span>${escapeHTML(item.reasons.join(" · "))}</span>
-      <button class="leaps-link" type="button" data-strategy="${item.strategyId}" data-holding="${escapeHTML(item.holdingId || "")}">查看持仓</button>
-    </li>`).join("");
   }
 
   const budget = setupRiskBudget({ el, apiRequest, escapeHTML });
   const stress = setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiRequest, escapeHTML, percent, openImport });
+
+  function renderSyncGaps(account) {
+    const list = el("sync-gaps");
+    const names = {nav: "账户净值", cash: "资金流水核对", positions: "持仓及估值"};
+    const gaps = report.dataGaps || [];
+    list.hidden = !gaps.length;
+    list.replaceChildren(...gaps.map(({kind, target, through}) => {
+      const row = document.createElement("li");
+      const text = document.createElement("span");
+      text.textContent = [names[kind], `目标 ${target}`, through ? `实际至 ${through}` : "待补齐"].join(" · ");
+      const action = document.createElement("button");
+      action.className = "leaps-link";
+      action.type = "button";
+      action.textContent = `查看${names[kind]}`;
+      action.addEventListener("click", () => openImport(kind, account));
+      row.append(text, action);
+      return row;
+    }));
+  }
 
   function render() {
     const account = report.account;
@@ -64,17 +45,15 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
       new Option(`账户 · ${item.id.slice(-4)} · ${item.currency}`, key(item))));
     if (account) el("account").value = key(account);
     el("account").disabled = report.accounts.length < 2;
-    el("ex-date").min = report.targetDate;
-    el("ex-date").value = report.exDate;
     el("dates").textContent = [
       `目标 ${report.targetDate}（美东）`, account?.navDate ? `净值 ${account.navDate}` : "净值待同步",
       report.snapshotDate ? `持仓快照 ${report.snapshotDate}` : "持仓快照待同步"
     ].join(" · ");
     el("status").textContent = account ? "" : "暂无可用账户，请先导入或同步 IBKR 数据。";
-    for (const name of ["summary", "alerts-panel", "stress-panel"]) el(name).hidden = !account;
+    el("stress-panel").hidden = !account;
+    renderSyncGaps(account);
     if (!account) return;
     renderDrawdown();
-    renderAlerts();
     budget.load(account);
     stress.load(account);
   }
@@ -90,8 +69,8 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
       params.set("account", account);
       params.set("currency", currency);
     }
-    if (exDate) params.set("exDate", exDate);
-    for (const name of ["summary", "alerts-panel", "stress-panel"]) el(name).hidden = true;
+    el("stress-panel").hidden = true;
+    el("sync-gaps").hidden = true;
     el("dates").textContent = "";
     el("status").textContent = "正在读取净值、持仓与压力测算…";
     el("refresh").disabled = true;
@@ -99,18 +78,10 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
       const next = await apiRequest("/api/risk?" + params);
       if (version !== requestVersion) return;
       report = next;
-      exDate = report.exDate;
-      try {
-        if (exDate) localStorage.setItem(exDateKey, exDate);
-        else localStorage.removeItem(exDateKey);
-      } catch {}
       render();
     } catch (error) {
       if (version === requestVersion) {
-        if (report) {
-          exDate = report.exDate;
-          render();
-        }
+        if (report && current === key(report.account || {})) render();
         el("status").textContent = error.message;
       }
     } finally {
@@ -122,17 +93,6 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
   el("refresh").addEventListener("click", load);
   el("import").addEventListener("click", () => openImport(undefined, report?.account));
   el("open-drawdown").addEventListener("click", () => openDrawdown(report?.account));
-  el("open-alerts").addEventListener("click", () => focusSection("alerts"));
-  el("open-stress").addEventListener("click", () => focusSection("stress"));
-  el("ex-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    exDate = el("ex-date").value;
-    load();
-  });
-  el("alerts").addEventListener("click", (event) => {
-    const target = event.target.closest("[data-strategy]");
-    if (target) openPMCC(Number(target.dataset.strategy), target.dataset.holding);
-  });
   load.close = () => { requestVersion++; budget.load(); stress.reset(); };
   return load;
 }
@@ -386,10 +346,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     el("reasons").innerHTML = reasons.map(reason => `<li>${escapeHTML(reason)}</li>`).join("");
     el("history").hidden = !unknown.length && !excluded.some(c => c.reason.includes("历史成交"));
     el("simulation").hidden = !covered;
-    if (!covered) {
-      el("shock-label").textContent = "SPY 期权 · 估值变化";
-      el("shock-note").textContent = message;
-    }
+    el("positions").hidden = !excluded.some(c => c.reason === "缺少日终报价");
   }
 
   async function load(scope, radius = .1, unit = "range") {
@@ -427,9 +384,6 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     }
     el("stress-status").textContent = "正在核对持仓与同日收盘价…";
     if (!data) {
-      el("shock-label").textContent = "SPY 期权 · 估值变化";
-      el("shock").textContent = "—";
-      el("shock-note").textContent = "正在测算…";
       el("stress-base").replaceChildren();
       el("simulation").hidden = !changingView;
       el("exclusions").hidden = true;
@@ -450,7 +404,6 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
         groups.replaceChildren();
         el("values").replaceChildren();
         curve.replaceChildren();
-        el("shock").textContent = "—";
         return;
       }
       if (heat) {
@@ -474,7 +427,6 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       el("stress-status").textContent = error.message + (data ? " · 仍显示上次结果" : "");
       if (data?.covered) el("size").disabled = false;
       if (!data) {
-        el("shock-note").textContent = error.message;
         if (plan) closePlan("估值加载失败，请重新选择情景。");
       }
       else if (!heat && data.covered) controls();
@@ -540,13 +492,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       [partial ? "已覆盖持仓的估值变化" : "组合估值变化", change, tone(point.change)],
       ["占账户净值", share], ["情景净市值", usd(point.total)]
     ]);
-    if (i === selected) {
-      curveSpot = point.spot;
-      el("shock-label").textContent = `SPY ${move(point)} · 期权估值变化`;
-      el("shock").textContent = change;
-      el("shock").className = tone(point.change);
-      el("shock-note").textContent = `${data.date} · 已覆盖 ${data.covered} 个合约${partial ? "（部分）" : ""} · 占净值 ${share}`;
-    }
+    if (i === selected) curveSpot = point.spot;
     compare(i);
     contributions(i);
   }
@@ -628,11 +574,6 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     const partial = data.unknown.length || data.covered < data.contracts.length;
     const share = data.nav > 0 ? percent.format(p.change/data.nav) : "—";
     el("cell-label").textContent = `${col.date} · ${col.days ? "+"+col.days+" 天" : "当前"} · SPY ${usd(p.spot)}（${move}）`;
-    const prefix = projection ? ({actual:"实际",simulated:"模拟",impact:"调仓影响"})[currentView()] + " · " : "";
-    el("shock-label").textContent = `${prefix}SPY ${move} · +${col.days} 天`;
-    el("shock").textContent = p.invalid ? "—" : signed(p.change);
-    el("shock").className = p.invalid ? "" : tone(p.change);
-    el("shock-note").textContent = p.invalid || `${col.date} · ${partial ? "部分覆盖" : "期权盈亏"} · 占净值 ${share}`;
     compare(k);
     if (p.invalid) {
       el("values").textContent = p.invalid;
@@ -792,6 +733,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   el("presets").addEventListener("click", event => {
     if (event.target.dataset.radius) load(account, Number(event.target.dataset.radius)/100);
   });
+  el("positions").addEventListener("click", () => openImport("positions", account));
   el("history").addEventListener("click", () => openImport("trades", account));
   new ResizeObserver(() => { if (curve.clientWidth !== width) draw(); }).observe(curve);
   return { load, reset };

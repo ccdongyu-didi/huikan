@@ -3,19 +3,11 @@ package workbench
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log"
-	"math"
 	"net/http"
-	"sort"
-	"time"
-
-	"huikan/internal/leaps"
 )
 
 const (
-	riskSPYShock      = .05
-	riskExpiryDays    = 7
 	riskScenarioRate  = .04
 	riskScenarioYield = .01
 )
@@ -26,49 +18,19 @@ type riskAccount struct {
 	NAVDate  string `json:"navDate"`
 }
 
-type riskAlert struct {
-	StrategyID int64    `json:"strategyId"`
-	Strategy   string   `json:"strategy"`
-	HoldingID  string   `json:"holdingId,omitempty"`
-	Contract   string   `json:"contract,omitempty"`
-	Reasons    []string `json:"reasons"`
-	priority   int
-}
-
-type riskStressRow struct {
-	ID     int64    `json:"id"`
-	Name   string   `json:"name"`
-	Asset  string   `json:"asset,omitempty"`
-	Change *float64 `json:"change,omitempty"`
-	Reason string   `json:"reason,omitempty"`
-}
-
-type riskStress struct {
-	Shock     float64         `json:"shock"`
-	Spot      *float64        `json:"spot,omitempty"`
-	Source    string          `json:"source,omitempty"`
-	Change    *float64        `json:"change,omitempty"`
-	NAVShare  *float64        `json:"navShare,omitempty"`
-	Covered   int             `json:"covered"` // Fully modeled USD option contracts in the broker snapshot.
-	Contracts *int            `json:"contracts,omitempty"`
-	Rows      []riskStressRow `json:"rows"`
+type riskDataGap struct {
+	Kind    string `json:"kind"`
+	Target  string `json:"target"`
+	Through string `json:"through,omitempty"`
 }
 
 type riskReport struct {
+	DataGaps     []riskDataGap       `json:"dataGaps"`
 	Accounts     []riskAccount       `json:"accounts"`
 	Account      *riskAccount        `json:"account,omitempty"`
 	TargetDate   string              `json:"targetDate"`
 	SnapshotDate string              `json:"snapshotDate"`
 	Adjusted     []ibkrAdjustedPoint `json:"adjusted"`
-	Alerts       []riskAlert         `json:"alerts"`
-	Stress       riskStress          `json:"stress"`
-	ExDate       string              `json:"exDate"`
-}
-
-type riskStrategy struct {
-	pmccStrategy
-	Asset, Account string
-	pmccStatus
 }
 
 func readRiskAccounts(ctx context.Context, tx *sql.Tx) ([]riskAccount, error) {
@@ -89,130 +51,22 @@ func readRiskAccounts(ctx context.Context, tx *sql.Tx) ([]riskAccount, error) {
 	return accounts, rows.Err()
 }
 
-func riskStrategies(strategies []pmccStrategy, legs []pmccLeg, snapshots map[string]pmccPositionDay, target string) ([]riskStrategy, map[string]pmccLeg) {
-	byID := make(map[string]pmccLeg, len(legs))
-	for _, leg := range legs {
-		byID[leg.ID] = leg
+func riskDataGaps(account riskAccount, target, snapshot string, adjusted []ibkrAdjustedPoint) []riskDataGap {
+	gaps := []riskDataGap{}
+	if account.NAVDate < target {
+		gaps = append(gaps, riskDataGap{Kind: "nav", Target: target, Through: account.NAVDate})
 	}
-	statuses := pmccStatuses(strategies, legs, snapshots, target)
-	result := make([]riskStrategy, 0, len(strategies))
-	for _, strategy := range strategies {
-		for _, id := range strategy.Legs {
-			if leg, ok := byID[id]; ok {
-				result = append(result, riskStrategy{strategy, leg.Asset, leg.Account, statuses[strategy.ID]})
-				break
-			}
-		}
+	var reconciled string
+	if len(adjusted) > 0 {
+		reconciled = adjusted[len(adjusted)-1].Date
 	}
-	return result, byID
-}
-
-func riskAlerts(strategies []riskStrategy, target, exDate string, spySpot *float64) []riskAlert {
-	alerts := make([]riskAlert, 0)
-	for _, strategy := range strategies {
-		if strategy.RealizedPartial || (strategy.State == "待核对" && len(strategy.Holdings) == 0) {
-			reasons := strategy.Review
-			if len(reasons) == 0 {
-				reasons = []string{"策略持仓或结算待核对"}
-			}
-			alerts = append(alerts, riskAlert{StrategyID: strategy.ID, Strategy: strategy.Name, Reasons: reasons, priority: 0})
-		}
-		for _, holding := range strategy.Holdings {
-			side := "长腿"
-			if holding.Side == "short" {
-				side = "短腿"
-			}
-			alert := riskAlert{StrategyID: strategy.ID, Strategy: strategy.Name, HoldingID: holding.ID, priority: 3,
-				Contract: fmt.Sprintf("%s %s %g Call · %s %g 张", strategy.Asset, holding.Expiration, holding.Strike, side, holding.Quantity)}
-			if holding.Unrealized == nil && holding.Status != "" {
-				alert.Reasons = append(alert.Reasons, holding.Status)
-				alert.priority = 0
-			}
-			if holding.Side == "short" && holding.Days > 0 && holding.Multiplier == 100 && holding.Quantity-holding.Covered > 1e-7 {
-				alert.Reasons = append(alert.Reasons, fmt.Sprintf("%g 张未覆盖", holding.Quantity-holding.Covered))
-				alert.priority = 0
-			}
-			if holding.Days > 0 && holding.Days <= riskExpiryDays {
-				alert.Reasons = append(alert.Reasons, fmt.Sprintf("距到期 %d 个自然日", holding.Days))
-				alert.priority = min(alert.priority, 1)
-			}
-			if strategy.Asset == "SPY" && holding.Side == "short" && holding.Days > 0 {
-				if spySpot != nil && *spySpot > holding.Strike {
-					alert.Reasons = append(alert.Reasons, fmt.Sprintf("实值 · SPY 收盘 $%.2f", *spySpot))
-					alert.priority = min(alert.priority, 1)
-				}
-				if exDate >= target && exDate <= holding.Expiration {
-					alert.Reasons = append(alert.Reasons, "持仓跨手填 SPY 除息日 "+exDate)
-					if pmccDays(target, exDate) <= riskExpiryDays {
-						alert.priority = min(alert.priority, 1)
-					}
-				}
-			}
-			if len(alert.Reasons) > 0 {
-				alerts = append(alerts, alert)
-			}
-		}
+	if account.NAVDate != "" && reconciled < account.NAVDate {
+		gaps = append(gaps, riskDataGap{Kind: "cash", Target: account.NAVDate, Through: reconciled})
 	}
-	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].priority < alerts[j].priority })
-	return alerts
-}
-
-func buildRiskStress(strategies []riskStrategy, legs map[string]pmccLeg, snapshot pmccPositionDay, target, source string, spot *float64) riskStress {
-	stress := riskStress{Shock: -riskSPYShock, Spot: spot, Source: source, Rows: make([]riskStressRow, 0)}
-	if snapshot.Date == target {
-		n := len(snapshot.Positions)
-		stress.Contracts = &n
+	if snapshot != target {
+		gaps = append(gaps, riskDataGap{Kind: "positions", Target: target, Through: snapshot})
 	}
-	modeled := make(map[string]float64)
-	var total float64
-	hasModel := false
-	for _, strategy := range strategies {
-		if len(strategy.Holdings) == 0 && !strategy.RealizedPartial && strategy.State != "待核对" {
-			continue
-		}
-		row := riskStressRow{ID: strategy.ID, Name: strategy.Name, Asset: strategy.Asset}
-		position := pmccScenarioPosition{pmccStatus: strategy.pmccStatus, Asset: strategy.Asset}
-		available := pmccScenarioPositionsAvailable(position, target)
-		switch {
-		case strategy.Asset != "SPY":
-			row.Reason = "标的未纳入 SPY 压力测试"
-		case available != nil:
-			row.Reason = available.Error()
-		case spot == nil:
-			row.Reason = "缺少同日 SPY 收盘价"
-		default:
-			points, err := calculatePMCCScenario(*spot, *spot*riskSPYShock, riskScenarioRate, riskScenarioYield, true, position)
-			if err != nil {
-				row.Reason = err.Error()
-				break
-			}
-			change := points[0].Change
-			row.Change, hasModel = &change, true
-			total += change
-			for _, holding := range strategy.Holdings {
-				contract := legs[holding.ID].contract
-				if holding.Side == "short" {
-					modeled[contract] -= holding.Quantity
-				} else {
-					modeled[contract] += holding.Quantity
-				}
-			}
-		}
-		stress.Rows = append(stress.Rows, row)
-	}
-	if hasModel {
-		stress.Change = &total
-	}
-	for contract, quantity := range modeled {
-		if position, ok := snapshot.Positions[contract]; ok && math.Abs(position.Quantity-quantity) < 1e-7 {
-			stress.Covered++
-		}
-	}
-	sort.SliceStable(stress.Rows, func(i, j int) bool {
-		a, b := stress.Rows[i].Change, stress.Rows[j].Change
-		return a != nil && (b == nil || *a < *b)
-	})
-	return stress
+	return gaps
 }
 
 func (s *service) handleRisk(w http.ResponseWriter, r *http.Request) {
@@ -220,18 +74,7 @@ func (s *service) handleRisk(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	query := r.URL.Query()
-	target := pmccTargetDate()
-	exDate := query.Get("exDate")
-	if exDate != "" && (!leaps.ValidRange(exDate, exDate) || !leaps.IsSession(exDate)) {
-		writeError(w, http.StatusBadRequest, "除息日须是有效的美股交易日")
-		return
-	}
-	if exDate < target {
-		exDate = ""
-	}
-
-	report, err := s.loadRisk(r, target, exDate)
+	report, err := s.loadRisk(r, pmccTargetDate())
 	if err != nil {
 		log.Printf("read risk workspace: %v", err)
 		writeError(w, http.StatusInternalServerError, "暂时无法读取风险数据")
@@ -240,9 +83,9 @@ func (s *service) handleRisk(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
-func (s *service) loadRisk(r *http.Request, target, exDate string) (riskReport, error) {
+func (s *service) loadRisk(r *http.Request, target string) (riskReport, error) {
 	ctx := r.Context()
-	report := riskReport{TargetDate: target, ExDate: exDate, Alerts: []riskAlert{}, Stress: riskStress{Shock: -riskSPYShock, Rows: []riskStressRow{}}}
+	report := riskReport{TargetDate: target, DataGaps: []riskDataGap{}}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return report, err
@@ -252,91 +95,110 @@ func (s *service) loadRisk(r *http.Request, target, exDate string) (riskReport, 
 	if err != nil {
 		return report, err
 	}
-	strategies, err := readPMCCStrategies(ctx, tx)
+
+	// Select snapshot dates without decoding strategy legs or valuing the portfolio.
+	rows, err := tx.QueryContext(ctx, `SELECT account,MAX(report_date) FROM pmcc_position_days
+		WHERE report_date<=? GROUP BY account ORDER BY account`, target)
 	if err != nil {
 		return report, err
 	}
-	legs, err := readPMCCLegs(ctx, tx, flexTradeKey(loadFlexCredentials()))
-	if err != nil {
-		return report, err
-	}
-	snapshots, err := readPMCCPositionDays(ctx, tx, target)
-	if err != nil {
-		return report, err
-	}
-	positions, byID := riskStrategies(strategies, legs, snapshots, target)
+	defer rows.Close()
+	dates := make(map[string]string)
 	known := make(map[string]bool)
 	for _, account := range accounts {
 		known[account.ID] = true
 	}
-	for _, item := range positions {
-		if !known[item.Account] {
-			accounts = append(accounts, riskAccount{ID: item.Account, Currency: "USD"})
-			known[item.Account] = true
-		}
-	}
-	var snapshotOnly []string
-	for id := range snapshots {
-		if !known[id] {
-			snapshotOnly = append(snapshotOnly, id)
-		}
-	}
-	sort.Strings(snapshotOnly)
-	for _, id := range snapshotOnly {
-		accounts = append(accounts, riskAccount{ID: id, Currency: "USD"})
-	}
-	report.Accounts = accounts
-	if len(accounts) == 0 {
-		return report, nil
-	}
-	report.Account = &accounts[0]
-	for i := range accounts {
-		if accounts[i].ID == r.URL.Query().Get("account") && accounts[i].Currency == r.URL.Query().Get("currency") {
-			report.Account = &accounts[i]
-			break
-		}
-	}
-	account := report.Account
-	snapshot := snapshots[account.ID]
-	report.SnapshotDate = snapshot.Date
-	var nav float64
-	if account.Currency == "USD" && account.NAVDate == target {
-		if err := tx.QueryRowContext(ctx, `SELECT nav FROM ibkr_daily_nav WHERE account=? AND currency=? AND report_date=?`,
-			account.ID, account.Currency, target).Scan(&nav); err != nil {
+	for rows.Next() {
+		var id, date string
+		if err := rows.Scan(&id, &date); err != nil {
 			return report, err
 		}
+		dates[id] = date
+		if !known[id] {
+			accounts = append(accounts, riskAccount{ID: id, Currency: "USD"})
+		}
 	}
+	if err := rows.Err(); err != nil {
+		return report, err
+	}
+	// Accounts with assigned trades but no reports still need a sync entry.
+	unreported, err := unreportedStrategyAccounts(ctx, tx, target)
+	if err != nil {
+		return report, err
+	}
+	accounts = append(accounts, unreported...)
 	if err := tx.Commit(); err != nil {
 		return report, err
 	}
+	report.Accounts = accounts
+	report.Account = selectRiskAccount(r, accounts)
+	if report.Account == nil {
+		return report, nil
+	}
+	account := report.Account
+	report.SnapshotDate = dates[account.ID]
 	report.Adjusted, err = s.readIBKRAdjustedNAV(ctx, account.ID, account.Currency)
 	if err != nil {
 		return report, err
 	}
 
-	selected := make([]riskStrategy, 0, len(positions))
-	needsSpot := false
-	for _, position := range positions {
-		if position.Account == account.ID {
-			selected = append(selected, position)
-			needsSpot = needsSpot || (position.Asset == "SPY" && len(position.Holdings) > 0)
-		}
-	}
-	var spot *float64
-	var source string
-	if needsSpot {
-		quoteCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		price, name, quoteErr := s.pmccScenarioSpot(r.WithContext(quoteCtx), "SPY", target)
-		cancel()
-		if quoteErr == nil {
-			spot, source = &price, name
-		}
-	}
-	report.Alerts = riskAlerts(selected, target, exDate, spot)
-	report.Stress = buildRiskStress(selected, byID, snapshot, target, source, spot)
-	if report.Stress.Change != nil && nav > 0 {
-		share := *report.Stress.Change / nav
-		report.Stress.NAVShare = &share
-	}
+	report.DataGaps = riskDataGaps(*account, target, report.SnapshotDate, report.Adjusted)
 	return report, nil
+}
+
+func selectRiskAccount(r *http.Request, accounts []riskAccount) *riskAccount {
+	if len(accounts) == 0 {
+		return nil
+	}
+	q := r.URL.Query()
+	id, currency := q.Get("account"), q.Get("currency")
+	for i, a := range accounts {
+		if a.ID == id && (currency == "" || a.Currency == currency) {
+			return &accounts[i]
+		}
+	}
+	return &accounts[0]
+}
+
+// Match only trade identifiers. Reading full fills would couple the dashboard
+// to PMCC parsing and pricing even when it only needs the account selector.
+func unreportedStrategyAccounts(ctx context.Context, tx *sql.Tx, target string) ([]riskAccount, error) {
+	legs, err := tx.QueryContext(ctx, "SELECT open_id FROM pmcc_strategy_legs")
+	if err != nil {
+		return nil, err
+	}
+	defer legs.Close()
+	assigned := map[string]bool{}
+	for legs.Next() {
+		var id string
+		if err := legs.Scan(&id); err != nil {
+			return nil, err
+		}
+		assigned[id] = true
+	}
+	if err := legs.Err(); err != nil || len(assigned) == 0 {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT account,trade_id FROM ibkr_trade_executions
+   WHERE account NOT IN (SELECT account FROM ibkr_daily_nav)
+     AND account NOT IN (SELECT account FROM pmcc_position_days WHERE report_date<=?)
+   ORDER BY account`, target)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var accounts []riskAccount
+	for rows.Next() {
+		var account, id string
+		if err := rows.Scan(&account, &id); err != nil {
+			return nil, err
+		}
+		if len(accounts) > 0 && accounts[len(accounts)-1].ID == account {
+			continue
+		}
+		if assigned[ibkrCloseKey(account, id)] {
+			accounts = append(accounts, riskAccount{ID: account, Currency: "USD"})
+		}
+	}
+	return accounts, rows.Err()
 }
