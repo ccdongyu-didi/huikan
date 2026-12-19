@@ -437,6 +437,35 @@
           </div>
           <p class="panel-subtitle" id="risk-dates"></p>
           <p class="review-feedback" id="risk-status" role="status"></p>
+          <section id="risk-budget" hidden aria-label="风险预算">
+            <div class="panel-heading risk-heading">
+              <h2 class="panel-title">风险预算</h2>
+              <button class="button-secondary" id="risk-budget-edit" hidden>设置最低净值</button>
+            </div>
+            <form id="risk-budget-form" class="risk-heading" hidden>
+              <label>最低净值（美元） <input id="risk-floor" inputmode="decimal" required maxlength="15" placeholder="例如 180000.00"></label>
+              <button class="button-secondary">保存</button>
+              <button class="leaps-link" id="risk-budget-clear" formnovalidate>清除底线</button>
+            </form>
+            <div id="risk-budget-message" role="status"></div>
+            <div id="risk-budget-content" hidden>
+              <strong id="risk-budget-result" role="status"></strong>
+              <div class="budget-metrics">
+                <span>日终净值 <b id="risk-budget-nav"></b></span>
+                <span>手动底线 <b id="risk-budget-floor"></b></span>
+                <span>当前余量 <b id="risk-budget-room"></b></span>
+              </div>
+              <div id="risk-budget-table" hidden></div>
+              <strong id="risk-budget-compare"></strong>
+              <p id="risk-budget-meta"></p>
+              <p id="risk-budget-warning"></p>
+              <details><summary>计算口径 · 20% 回撤仅预警</summary>
+                按美东日终净值计算，出入金视为日末发生。手动底线固定，当前余量为净值减底线。
+                仅重估已覆盖 SPY 期权，其他资产不变。固定隐含波动率，30 和 90 个自然日分别线性跌至基准价的 90%，途中到期按内在价值结算。
+                仅比较三个终点，未检查途中是否触线。负余量表示缺口。
+              </details>
+            </div>
+          </section>
           <div id="risk-summary" class="leaps-metrics risk-summary" hidden>
             <div><span>当前回撤</span><strong id="risk-drawdown"></strong><small id="risk-drawdown-note"></small>
               <button class="leaps-link" id="risk-open-drawdown" type="button">查看账户回撤</button></div>
@@ -1058,6 +1087,7 @@
   <script src="/assets/leaps.js"></script>
   <script src="/assets/pmcc-scenario.js"></script>
   <script src="/assets/sizing.js"></script>
+  <script src="/assets/budget.js"></script>
   <script src="/assets/risk.js"></script>
   <script src="/assets/app.js"></script>
 </body>

@@ -129,7 +129,12 @@ func openDatabase(path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("connect to SQLite: %w", err)
 	}
 	const schema = `
-		CREATE TABLE IF NOT EXISTS trades (
+		CREATE TABLE IF NOT EXISTS risk_budgets (
+            account TEXT NOT NULL, currency TEXT NOT NULL CHECK(currency='USD'),
+            floor_cents INTEGER NOT NULL CHECK(floor_cents >= 0),
+            PRIMARY KEY(account,currency)
+        );
+        CREATE TABLE IF NOT EXISTS trades (
 			id TEXT PRIMARY KEY NOT NULL,
 			asset TEXT NOT NULL,
 			market TEXT NOT NULL,
@@ -333,6 +338,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/risk/budget":
+		s.handleBudget(w, r)
+		return
 	case "/api/risk/stress":
 		s.handleAccountStress(w, r)
 		return

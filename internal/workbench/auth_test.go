@@ -158,7 +158,8 @@ func TestInviteOnlyAuth(t *testing.T) {
 	if u.Admin || u.Available || u.ID != 2 {
 		t.Fatal("unexpected role")
 	}
-	for _, p := range []string{invites, users, "/api/trades", "/api/review", "/api/import/ibkr", "/admin", "/assets/app.js"} {
+	check("/api/risk/budget", "", key, 403)
+	for _, p := range []string{invites, users, "/api/risk/budget", "/api/trades", "/api/review", "/api/import/ibkr", "/admin", "/assets/app.js"} {
 		check(p, "{}", key, 403)
 	}
 	code = invite()

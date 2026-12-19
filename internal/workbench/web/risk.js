@@ -55,7 +55,8 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
     </li>`).join("");
   }
 
-  const stress = setupAccountStress({ chartMonthTicks, chartDateLabels, el, apiRequest, escapeHTML, percent, openImport });
+  const budget = setupRiskBudget({ el, apiRequest, escapeHTML });
+  const stress = setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiRequest, escapeHTML, percent, openImport });
 
   function render() {
     const account = report.account;
@@ -74,10 +75,12 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
     if (!account) return;
     renderDrawdown();
     renderAlerts();
+    budget.load(account);
     stress.load(account);
   }
 
   async function load() {
+    budget.load();
     stress.reset();
     const version = ++requestVersion;
     const params = new URLSearchParams();
@@ -130,12 +133,12 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
     const target = event.target.closest("[data-strategy]");
     if (target) openPMCC(Number(target.dataset.strategy), target.dataset.holding);
   });
-  load.close = () => { requestVersion++; stress.reset(); };
+  load.close = () => { requestVersion++; budget.load(); stress.reset(); };
   return load;
 }
 
 // Bind the account snapshot to a single scenario grid. Preview and selection stay local.
-function setupAccountStress({ chartMonthTicks, chartDateLabels, el, apiRequest, escapeHTML, percent, openImport }) {
+function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiRequest, escapeHTML, percent, openImport }) {
   const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
   const usd = (n) => Number.isFinite(n) ? dollars.format(n) : "—";
@@ -159,6 +162,7 @@ function setupAccountStress({ chartMonthTicks, chartDateLabels, el, apiRequest, 
   function closePlan(note = "") {
     cancelAnimationFrame(frame);
     plan = projection = undefined;
+    budget.compare();
     held = false;
     data = actual;
     el("size").textContent = "模拟调仓";
@@ -226,6 +230,7 @@ function setupAccountStress({ chartMonthTicks, chartDateLabels, el, apiRequest, 
 
   function summarize() {
     projection = sizePositions(actual,plan.targets);
+    budget.compare(plan);
     const {cash,stats} = projection;
     const partial = actual.unknown.length || actual.covered!==actual.contracts.length;
     el("cash").textContent = `模拟中 · 已调整 ${plan.targets.size} 项 · ${cash<0?"净支出":cash>0?"净回笼":"净现金流"} ${usd(Math.abs(cash))}${partial?" · 部分覆盖":""}`;
