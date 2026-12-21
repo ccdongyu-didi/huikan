@@ -855,3 +855,7 @@
 .ag-selected td { background:var(--green-soft); }
 @media(min-width:1300px){body.ag-visible {padding-right:390px}}
 @media(max-width:760px){#ag-open{bottom:84px;right:14px} #ag-panel{padding-bottom:max(16px,env(safe-area-inset-bottom))}}
+
+#ag-ranks { display:flex; flex-wrap:wrap; gap:6px; width:100%; }
+#ag-ranks button { font-size:13px; font-variant-numeric:tabular-nums; }
+#ag-ranks button[aria-pressed="true"] { color:white; background:var(--green); border-color:var(--green); }

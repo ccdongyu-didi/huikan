@@ -6,12 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
-type agentRange struct{ From, To, Account, Asset, Side, Result, Search string }
+type agentRange struct {
+	Keys                                           []string
+	From, To, Account, Asset, Side, Result, Search string
+}
 type agentMatch struct {
 	Trade reviewClosing
 	Key   string
@@ -25,8 +30,47 @@ var followWords = regexp.MustCompile("这个标的|该标的|其中|它的|这�
 var tickerWord = regexp.MustCompile(`\b[A-Z][A-Z0-9.-]{1,12}\b`)
 var otherPeriod = regexp.MustCompile(`[0-9一二三四五六七八九十半]+\s*个?[年月周天日]|今年|去年|本月|上月|本周|季度|昨天|今天|\d{4}-`)
 
+var rankCount = regexp.MustCompile(`(?i)(?:top|前)\s*([0-9]+|十一|十二|[一二三四五六七八九十])`)
+var profitWord = regexp.MustCompile("盈利|获利|赚钱|收益")
+var lossWord = regexp.MustCompile("亏损|亏钱|亏得")
+var compoundRank = regexp.MustCompile("收益率|百分比|回报率|按标的|每个|分别|不要|胜率|持仓时间|交易日|账户间")
+
+func rankedPlan(in agentInput) (agentPlan, bool) {
+	q := in.Question
+	count := rankCount.FindStringSubmatch(q)
+	if count == nil || profitWord.MatchString(q) == lossWord.MatchString(q) || compoundRank.MatchString(q) {
+		return agentPlan{}, false
+	}
+	rest := rankCount.ReplaceAllString(q, "")
+	if otherPeriod.MatchString(strings.ReplaceAll(threeMonths.ReplaceAllString(rest, ""), "今年", "")) {
+		return agentPlan{}, false
+	}
+	n, e := strconv.Atoi(count[1])
+	if e != nil {
+		for i, v := range []string{"一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"} {
+			if v == count[1] {
+				n = i + 1
+			}
+		}
+	}
+	if n < 1 || n > 12 {
+		n = -1
+	}
+	p := agentPlan{Action: "locate", Limit: n, Sort: "largest_gain", Asset: tickerWord.FindString(rest)}
+	if lossWord.MatchString(q) {
+		p.Sort = "largest_loss"
+	}
+	if chartWords.MatchString(q) {
+		p.Action = "chart"
+	}
+	return p, true
+}
+
 func localTradePlan(in agentInput) (agentPlan, bool) {
 	q := in.Question
+	if rankCount.MatchString(q) {
+		return rankedPlan(in)
+	}
 	p := agentPlan{}
 	if strings.Contains(q, "交易") && (strings.Contains(q, "全部") || strings.Contains(q, "所有")) {
 		if followWords.MatchString(q) {
@@ -55,6 +99,7 @@ func localTradePlan(in agentInput) (agentPlan, bool) {
 }
 
 func (s *service) agentMatches(ctx context.Context, in agentInput, p agentPlan) ([]agentMatch, agentRange, error) {
+	in.resolvePeriod(&p)
 	var page struct {
 		From, To, Asset, Side, Result, Search string
 		Batch                                 bool
@@ -102,9 +147,7 @@ func (s *service) agentMatches(ctx context.Context, in agentInput, p agentPlan) 
 	if p.From != "" || p.To != "" {
 		scope.From, scope.To = p.From, p.To
 	}
-	if threeMonths.MatchString(in.Question) {
-		p.Months = 3
-	}
+
 	if p.Months < 0 || p.Months > 1200 {
 		return nil, scope, errors.New("月份范围无效")
 	}
@@ -147,6 +190,7 @@ func (s *service) agentMatches(ctx context.Context, in agentInput, p agentPlan) 
 		matches = append(matches, agentMatch{t, keys[t.Ref], scope})
 	}
 	if p.Action == "group" {
+		in.decision.tool("按标的汇总")
 		filtered := make([]reviewClosing, len(matches))
 		for i, m := range matches {
 			filtered[i] = m.Trade
@@ -212,13 +256,47 @@ func agentTarget(m agentMatch, action string) agentReply {
 	r.Asset = t.Asset
 	return agentReply{Action: action, Keys: []string{m.Key}, Samples: []string{label}, Text: label, Scope: &r, Asset: t.Asset, PnL: t.NetPnL}
 }
+
+type agentChartItem struct {
+	Key, Asset, Date string
+	PnL              float64
+}
+
+func agentTargets(rows []agentMatch, action string, requested int) agentReply {
+	if len(rows) == 1 && requested == 1 {
+		return agentTarget(rows[0], action)
+	}
+	r := rows[0].Scope
+	out := agentReply{Action: action, Scope: &r}
+	lines := []string{r.label()}
+	if len(rows) < requested {
+		lines = append(lines, fmt.Sprintf("只有 %d 笔符合条件。", len(rows)))
+	}
+	for i, m := range rows {
+		t := m.Trade
+		label := fmt.Sprintf("%d. %s %s %s %.2f 到期 %s · %s 平仓 · %.2f USD", i+1, t.Asset, t.Side, t.OptionType, t.Strike, t.Expiration, t.Date, t.NetPnL)
+		lines = append(lines, label)
+		out.Keys = append(out.Keys, m.Key)
+		out.Samples = append(out.Samples, label)
+		if action == "chart" {
+			out.Charts = append(out.Charts, agentChartItem{m.Key, t.Asset, t.Date, t.NetPnL})
+		}
+	}
+	out.Text = strings.Join(lines, "\n")
+	return out
+}
+
 func (s *service) resolveAgentTrade(ctx context.Context, in agentInput, p agentPlan) (agentReply, error) {
+	in.decision.tool("交易查询")
+	if p.Limit < 0 {
+		return agentReply{}, errors.New("请指定 1 到 12 笔交易")
+	}
 	rows, r, err := s.agentMatches(ctx, in, p)
 	if err != nil {
 		return agentReply{}, err
 	}
 	if len(rows) == 0 {
-		return agentReply{Text: r.label() + " · 没有匹配的已平仓交易。"}, nil
+		return agentReply{Scope: &r, Text: r.label() + " · 没有匹配的已平仓交易。"}, nil
 	}
 	if p.Action == "group" {
 		t := rows[0].Trade
@@ -236,6 +314,9 @@ func (s *service) resolveAgentTrade(ctx context.Context, in agentInput, p agentP
 			}
 		}
 		return out, nil
+	}
+	if p.Limit > 0 {
+		return agentTargets(rows[:min(p.Limit, len(rows))], p.Action, p.Limit), nil
 	}
 	return agentTarget(rows[0], p.Action), nil
 }
@@ -258,10 +339,14 @@ func agentDefinitions() []any {
 		}
 		tools = append(tools, agentTool(spec[0], spec[1]+"。日期 YYYY-MM-DD，未指定沿用当前范围或全部历史。", props, "sort"))
 	}
-	query["action"] = map[string]any{"type": "string", "enum": []string{"overview", "trades", "check", "selected", "suggest", "chart", "locate"}}
+	tools = append(tools, agentTool("previous_trades", "按原始顺序核对当前会话上一组交易。用于跨轮追问，返回可用于画图的临时 ref。", map[string]any{}))
+	query["action"] = map[string]any{"type": "string", "enum": agentActions}
+	query["display_mode"] = map[string]any{"type": "string", "enum": []string{"detail", "fit"}}
+	query["order"] = map[string]any{"type": "string", "enum": []string{"date_desc", "pnl_asc", "pnl_desc"}}
 	query["ref"] = str
+	query["refs"] = map[string]any{"type": "array", "items": str, "maxItems": 12}
 	query["suggestion"] = str
-	return append(tools, agentTool("workbench", "终止查询并执行动作。chart 展示开平仓日K、locate 定位交易，必须提供 search_trades 的 ref。trades 展示列表，check 核对理念，suggest 建议记忆。", query, "action"))
+	return append(tools, agentTool("workbench", "终止查询并执行动作。chart 展示开平仓日K、locate 定位交易，必须提供 search_trades 或 previous_trades 的 ref，多笔画图请按排名提供 refs 数组。trades 展示列表，check 核对理念，suggest 建议记忆。", query, "action"))
 }
 
 func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, messages []reviewMessage) (agentPlan, string, error) {
@@ -281,6 +366,42 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 		if len(msg.ToolCalls) == 0 {
 			return agentPlan{resolved: &agentReply{Text: msg.Content, Scope: scope}}, msg.Content, nil
 		}
+		if msg.ToolCalls[0].Function.Name == "workbench" {
+			var first agentPlan
+			if json.Unmarshal([]byte(msg.ToolCalls[0].Function.Arguments), &first) == nil && first.Action == "chart" {
+				var targets []agentMatch
+				seen := map[string]bool{}
+				for _, call := range msg.ToolCalls {
+					var c agentPlan
+					if call.Function.Name != "workbench" || json.Unmarshal([]byte(call.Function.Arguments), &c) != nil || c.Action != "chart" {
+						return first, "", bad
+					}
+					ids := c.Refs
+					if c.Ref != "" {
+						ids = append([]string{c.Ref}, ids...)
+					}
+					if len(ids) == 0 {
+						return first, "", errors.New("图表缺少交易引用，请先查询交易")
+					}
+					for _, id := range ids {
+						m, ok := refs[id]
+						if !ok {
+							return first, "", errors.New("图表引用不在本次查询结果中，请重新查询")
+						}
+						if !seen[id] {
+							targets = append(targets, m)
+							seen[id] = true
+						}
+					}
+				}
+				if len(targets) > 12 {
+					return first, "", errors.New("一次最多展示 12 笔交易")
+				}
+				reply := agentTargets(targets, "chart", len(targets))
+				first.resolved = &reply
+				return first, "", nil
+			}
+		}
 		if len(msg.ToolCalls) > 4 {
 			return agentPlan{}, "", bad
 		}
@@ -295,26 +416,39 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 				if len(msg.ToolCalls) != 1 {
 					return p, "", bad
 				}
-				if p.Action == "chart" || p.Action == "locate" {
+				if p.Action == "locate" {
 					m, ok := refs[p.Ref]
 					if !ok {
 						return p, "", bad
 					}
 					result := agentTarget(m, p.Action)
 					p.resolved = &result
-				} else if !agentActions[p.Action] {
+				} else if !slices.Contains(agentActions, p.Action) {
 					return p, "", bad
 				}
 				return p, "", nil
-			case "search_trades", "group_trades":
-				if p.Sort != "largest_loss" && p.Sort != "largest_gain" && p.Sort != "recent" {
-					return p, "", bad
+			case "search_trades", "group_trades", "previous_trades":
+				var rows []agentMatch
+				var r agentRange
+				var e error
+				if call.Function.Name == "previous_trades" {
+					rows, e = s.previousMatches(ctx, in)
+					if e != nil {
+						return p, "", e
+					}
+					r = *in.Scope
+					in.decision.tool("上次交易")
+				} else {
+					in.decision.tool("交易查询")
+					if p.Sort != "largest_loss" && p.Sort != "largest_gain" && p.Sort != "recent" {
+						return p, "", bad
+					}
+					p.Action = "search"
+					if call.Function.Name == "group_trades" {
+						p.Action = "group"
+					}
+					rows, r, e = s.agentMatches(ctx, in, p)
 				}
-				p.Action = "search"
-				if call.Function.Name == "group_trades" {
-					p.Action = "group"
-				}
-				rows, r, e := s.agentMatches(ctx, in, p)
 				if e != nil {
 					return p, "", e
 				}
@@ -326,8 +460,14 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 					brief = append(brief, m.Trade)
 				}
 				scope = &r
-				if len(rows) > 0 {
+				if call.Function.Name == "group_trades" && len(rows) > 0 {
 					r.Asset = rows[0].Trade.Asset
+				}
+				if call.Function.Name == "search_trades" {
+					r.Keys = nil
+					for _, m := range rows[:min(12, len(rows))] {
+						r.Keys = append(r.Keys, m.Key)
+					}
 				}
 				body, _ := json.Marshal(map[string]any{"count": len(rows), "results": brief, "from": r.From, "to": r.To})
 				messages = append(messages, reviewMessage{Role: "tool", ToolCallID: call.ID, Content: string(body)})

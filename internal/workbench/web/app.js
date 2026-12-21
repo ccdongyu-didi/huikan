@@ -3313,6 +3313,7 @@
       let agentFocus, agentChartReady;
       function clearAgentFocus() {
         agentFocus = undefined;
+        $("#ag-ranks")?.remove();
         $("#ag-focus").hidden = true;
       }
       $("#ag-reset").onclick = () => {
@@ -4395,7 +4396,44 @@
         row.focus({preventScroll:true});
         row.scrollIntoView({block:"center",behavior:"instant"});
       }
-      async function agentChart(reply) {
+      async function agentRankedChart(items,mode) {
+        const panel = $("#ag-focus");
+        const tabs = document.createElement("div");
+        tabs.id = "ag-ranks";
+        tabs.setAttribute("aria-label","按排名切换交易");
+        tabs.setAttribute("role","group");
+        $("#ag-ranks")?.remove();
+        panel.prepend(tabs);
+        const select = async index => {
+          const item = items[index];
+          const buttons = [...tabs.children];
+          for (const [i,button] of buttons.entries()) {
+            button.disabled = true;
+            button.setAttribute("aria-pressed",String(i===index));
+          }
+          try {
+            const result = await agentChart({Keys:[item.Key],Asset:item.Asset,PnL:item.PnL,Mode:mode},true);
+            if (tabs.isConnected && !panel.hidden && agentFocus?.key !== item.Key) {
+              $("#ag-focus-label").textContent = result+" 图表仍为上次交易。";
+              buttons.forEach((button,i)=>button.setAttribute("aria-pressed",String(items[i].Key===agentFocus?.key)));
+            }
+            return result;
+          } finally { buttons.forEach(button=>button.disabled=false); }
+        };
+        items.forEach((item,index)=>{
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button-secondary";
+          button.textContent = (index+1)+". "+item.Asset+" · "+money(item.PnL);
+          button.title = item.Date+" 平仓";
+          button.onclick = ()=>select(index).catch(error=>showToast(error.message));
+          tabs.append(button);
+        });
+        const receipt = await select(0);
+        return items.length>1 && !panel.hidden ? "第 1 笔 · "+receipt+"。点击图表上方排名切换交易。" : receipt;
+      }
+      async function agentChart(reply, ranked=false) {
+        if (!ranked) $("#ag-ranks")?.remove();
         const key = reply.Keys[0];
         const lots = trades.filter(t => reviewTradeKey(t) === key);
         const points = spyEvidenceDates(lots, key);
@@ -4417,13 +4455,14 @@
         spySymbol = points[0].symbol;
         spySymbols.add(spySymbol);
         setSPYCustomRange(shift(first,-pad),end>localDateString()?localDateString():end);
-        $("#spy-scale").value = "fit";
+        $("#spy-scale").value = reply.Mode==="detail" ? "detail" : "fit";
         $("#spy-position").value = points[0].side;
         $("#ag-focus").hidden = false;
         $("#ag-focus-label").textContent = "正在核对 "+spySymbol+" 开平仓标记…";
         navigateView("spy");
         await agentChartReady;
         if (currentView !== "spy" || focus !== agentFocus) return "页面已变化，未确认展示。";
+        if ($("#spy-scale").value !== reply.Mode) return "图表模式已变化，请重新确认。";
         const labels = [], missing = [];
         if (lots.some(t=>!t.openDate || !(t.entry>0))) missing.push("部分开仓明细缺失");
         for (const point of points) {
@@ -4437,11 +4476,11 @@
         const result = [labels.length ? "已标记 "+labels.join("、") : "未能显示交易标记",
           missing.length ? "未展示："+missing.join("、") : "",
           !labels.length ? $("#spy-status").textContent : ""].filter(Boolean).join(" · ");
-        $("#ag-focus-label").textContent = spySymbol+" · 仅当前平仓 · "+result;
+        $("#ag-focus-label").textContent = spySymbol+" · "+($("#spy-scale").value==="detail"?"逐日明细":"全景")+" · 仅当前平仓 · "+result;
         return result;
       }
       function agentApply(reply) {
-        if (reply.Action === "chart") return agentChart(reply);
+        if (reply.Action === "chart") return reply.Charts?.length ? agentRankedChart(reply.Charts,reply.Mode) : agentChart(reply);
         if (reply.Action === "locate") {
           agentLocate(reply.Keys[0]);
           return "已定位交易。";
@@ -4464,6 +4503,13 @@
         $("#trade-search").value = "";
         $("#side-filter").value = $("#result-filter").value = "all";
         tradePage = 1;
+        if (["pnl_asc","pnl_desc","date_desc"].includes(reply.Order)) {
+          const field = reply.Order==="date_desc" ? "date" : "pnl";
+          const descending = reply.Order!=="pnl_asc";
+          tradeSort = {field,descending};
+          $("#trade-head th[aria-sort]")?.removeAttribute("aria-sort");
+          $('#trade-head [data-sort="'+field+'"]').parentElement.setAttribute("aria-sort",descending?"descending":"ascending");
+        }
         navigateView("trades");
         const rows = filteredTrades();
         if (currentView !== "trades" || !matches(rows)) throw Error("页面筛选与查询不一致，请刷新后重试");

@@ -59,8 +59,9 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     if (memories) {
       list.replaceChildren();
       button(list,"＋ 新增记忆",()=>edit(element(list,"article"),{}));
+      element(list,"p","可记住「K 线默认使用逐日明细」「默认查询今年交易」「默认按净盈亏降序」。同类偏好以最近更新为准。");
       for (const item of data.memories) {
-        const card = element(list,"article",item.Kind+" · "+item.Body+"\n");
+        const card = element(list,"article",item.Usage+"\n"+item.Kind+" · "+item.Body+"\n");
         button(card,"编辑",()=>edit(card,item));
         button(card,"删除",async()=>{
           if (!confirm("删除这条长期记忆？历史对话将保留。")) return;
@@ -112,7 +113,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
       let answer, reply;
       if (remember && !/[？?]/.test(q)) {
         const body = remember[1].trim();
-        const kind = /规则|必须|禁止|不得|VIX/i.test(body) ? "规则" : /偏好|喜欢/.test(body) ? "偏好" : /经验|教训/.test(body) ? "经验" : "理念";
+        const kind = /规则|必须|禁止|不得|VIX/i.test(body) ? "规则" : /偏好|喜欢|默认/.test(body) ? "偏好" : /经验|教训/.test(body) ? "经验" : "理念";
         await api("save",{kind,body});
         answer = "已记住 · "+kind+"\n"+body;
       } else if (/按天.*盈亏|每日.*盈亏/.test(q)) {
@@ -134,6 +135,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
           refresh();
         }
       }
+      if (reply?.Trace) answer+="\n\n"+reply.Trace;
       const card = message(answer);
       if (reply?.Action==="chart" && innerWidth<1300 && document.getElementById("ag-focus").hidden===false) close();
       if (reply?.Suggestion) {

@@ -35,6 +35,9 @@ func TestAgentBrowser(t *testing.T) {
 		s := service{db: db}
 		if i == 0 {
 			seedAgent(t, &s)
+			if _, err := db.Exec("UPDATE trades SET asset='AAPL',exit=2.5 WHERE id='demo-01'; UPDATE trades SET asset='MSFT',exit=1.5 WHERE id='demo-02'; UPDATE trades SET asset='QQQ',exit=2.2 WHERE id='demo-03'; UPDATE trades SET exit=1.8 WHERE id='demo-04'"); err != nil {
+				t.Fatal(err)
+			}
 			for i, day := range []string{"2025-10-28", "2025-10-29"} {
 				item := trade{ID: fmt.Sprint("short-", i), Asset: "SPY", Market: "美股期权", OptionType: "put", Side: "short", OpenDate: day, Date: "2025-10-31", Expiration: "2025-12-31", Strike: 490, Entry: 5, Exit: 1, Quantity: 1, Multiplier: 100, IBKRCloseID: "short-close", IBKROpenID: day}
 				if _, e := insertTrade(context.Background(), db, item); e != nil {

@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS agent_memories(id INTEGER PRIMARY KEY AUTOINCREMENT,o
 `
 
 type agentInput struct {
+	decision                                                   *agentDecision
 	Scope                                                      *agentRange
 	Op, Question, Answer, Kind, Body, Account, Selected, Today string
 	Thread, ID                                                 int64
@@ -25,6 +26,7 @@ type agentInput struct {
 	Page                                                       json.RawMessage
 }
 type agentItem struct {
+	Usage      string
 	ID         int64
 	Kind, Body string
 }
@@ -82,9 +84,9 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 		if in.Op == "delete" {
 			res, err = s.db.ExecContext(ctx, "DELETE FROM agent_memories WHERE owner=? AND id=?", owner, in.ID)
 		} else if in.ID != 0 {
-			res, err = s.db.ExecContext(ctx, "UPDATE agent_memories SET kind=?,body=?,updated=CURRENT_TIMESTAMP,source='编辑' WHERE owner=? AND id=?", in.Kind, in.Body, owner, in.ID)
+			res, err = s.db.ExecContext(ctx, "UPDATE agent_memories SET kind=?,body=?,updated=strftime('%Y-%m-%d %H:%M:%f','now'),source='编辑' WHERE owner=? AND id=?", in.Kind, in.Body, owner, in.ID)
 		} else {
-			res, err = s.db.ExecContext(ctx, "INSERT INTO agent_memories(owner,kind,body,source) VALUES(?,?,?,'用户确认')", owner, in.Kind, in.Body)
+			res, err = s.db.ExecContext(ctx, "INSERT INTO agent_memories(owner,kind,body,source,updated) VALUES(?,?,?,'用户确认',strftime('%Y-%m-%d %H:%M:%f','now'))", owner, in.Kind, in.Body)
 		}
 		if err == nil {
 			if n, _ := res.RowsAffected(); n != 1 {
@@ -175,6 +177,12 @@ func (s *service) agentItems(ctx context.Context, owner int64, memory bool) ([]a
 		var v agentItem
 		if err := rows.Scan(&v.ID, &v.Kind, &v.Body); err != nil {
 			return nil, err
+		}
+		if memory {
+			v.Usage = "认知记忆"
+			if setting := memorySetting(v); setting.Key != "" {
+				v.Usage = "工具偏好 · " + setting.Label
+			}
 		}
 		out = append(out, v)
 	}

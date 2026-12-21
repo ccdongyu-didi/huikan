@@ -245,6 +245,9 @@ func TestAgentComposition(t *testing.T) {
 			}
 			name = "workbench"
 			args = fmt.Sprintf(`{"action":"chart","ref":%q}`, ref)
+			if mode == "multi" {
+				args = fmt.Sprintf(`{"action":"chart","display_mode":"fit","refs":[%q,%q]}`, ref, result.Results[1].Ref)
+			}
 		}
 		payloadText := deepSeekTestEvents(fmt.Sprintf(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t%d","type":"function","function":{"name":%q,"arguments":%q}}]},"finish_reason":"tool_calls"}]}`, calls, name, args))
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payloadText))}, nil
@@ -252,6 +255,17 @@ func TestAgentComposition(t *testing.T) {
 	a = ask("画出表现最差的那一笔")
 	if calls != 2 || a.Action != "chart" || a.Keys[0] != "trade:demo-01" {
 		t.Fatal(a, calls)
+	}
+	if _, err := db.Exec("INSERT INTO agent_memories(owner,kind,body,source) VALUES(1,'理念','K线图打开时默认使用逐日明细','确认')"); err != nil {
+		t.Fatal(err)
+	}
+	mode = "multi"
+	a = ask("把最差的两笔都画出来")
+	if a.Mode != "detail" || !strings.Contains(a.Trace, "DeepSeek") || !strings.Contains(a.Trace, "长期偏好") || len(a.Charts) != 2 || a.Charts[0].PnL != -801 || a.Charts[1].PnL != -601 {
+		t.Fatal(a)
+	}
+	if v := ask("这次用全景画出最差的两笔"); v.Mode != "fit" || !strings.Contains(v.Trace, "本次要求") {
+		t.Fatal(v)
 	}
 	mode = "invalid"
 	if _, e := s.askAgent(ctx, 1, in); e == nil {
@@ -261,5 +275,24 @@ func TestAgentComposition(t *testing.T) {
 	calls = 0
 	if _, e := s.askAgent(ctx, 1, in); e == nil || calls != 5 {
 		t.Fatal("missing limit", calls)
+	}
+}
+
+func TestAgentYearRanking(t *testing.T) {
+	db, err := openDatabase(filepath.Join(t.TempDir(), "ranking.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := service{db: db}
+	seedAgent(t, &s)
+	if _, err = db.Exec("UPDATE trades SET exit=1; UPDATE trades SET exit=99 WHERE id='demo-00'; UPDATE trades SET exit=5,trade_date='2026-01-01' WHERE id='demo-01'; UPDATE trades SET exit=3,trade_date='2026-12-21' WHERE id='demo-02'; UPDATE trades SET exit=50,trade_date='2026-12-22' WHERE id='demo-03'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"找出今年盈利的Top3交易，并展示买卖点", "今年盈利 TOP 3 交易看 K 线", "今年盈利前三笔交易的买卖点"} {
+		out, e := s.askAgent(context.Background(), 1, agentInput{Question: q, Today: "2026-12-21", Page: []byte(`{"from":"2026-10-01","to":"2026-11-01"}`)})
+		if e != nil || out.Action != "chart" || len(out.Charts) != 2 || out.Charts[0].PnL != 399 || out.Charts[1].PnL != 199 || !strings.Contains(out.Text, "只有 2 笔") {
+			t.Fatal(q, out, e)
+		}
 	}
 }

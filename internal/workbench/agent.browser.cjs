@@ -70,7 +70,7 @@ const assert=require("node:assert/strict");
   assert.match(await p.innerText("#ag-status"),/未执行/);
   assert.equal(await p.innerText("#page-title"),"交易记录");
  }
- await p.route("**/api/market/candles?*",route=>route.fulfill({json:{source:"fixture",candles:["2025-10-29","2025-10-30","2025-10-31"].map(date=>({date,open:500,close:501,high:504,low:495,volume:200}))}}));
+ await p.route("**/api/market/candles?*",route=>route.fulfill({json:{source:"fixture",candles:["2025-10-29","2025-10-30","2025-10-31","2026-10-30","2026-11-01"].map(date=>({date,open:500,close:501,high:504,low:495,volume:200}))}}));
  await send("打开复盘总览");
  await send("找到亏损最大的交易，并在K线图上展示买入和平仓点");
  await p.waitForSelector("#ag-focus");
@@ -89,6 +89,44 @@ const assert=require("node:assert/strict");
  assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
  await p.click("#ag-reset");
  assert.equal(await p.isVisible("#ag-focus"),false);
+ if(mobile) await p.click("#ag-open");
+ if(!mobile){
+   await send("记住K线图打开时默认使用逐日明细");
+   await p.click("#ag-memory");
+   await p.getByText(/工具偏好 · K 线 · 逐日明细/).first().waitFor();
+   await p.click("#ag-new");
+   await p.waitForSelector("#ag-log article button");
+ }
+ await send("找出今年盈利的Top3交易，并展示买卖点");
+ assert.equal(await p.inputValue("#spy-scale"),"detail");
+ assert.match(await p.textContent("#ag-log"),/长期偏好 · K 线 · 逐日明细/);
+ await p.waitForSelector("#ag-ranks button");
+ const ranks=p.locator("#ag-ranks button");
+ assert.equal(await ranks.count(),3);
+ assert.match(await p.innerText("#ag-log"),/2026-01-01 至 2026-12-21/);
+ for(let i=0;i<3;i++){
+   await ranks.nth(i).click();
+   await p.waitForSelector("#ag-ranks button:enabled");
+   assert.equal(await p.inputValue("#spy-scale"),"detail");
+   assert.equal(await ranks.nth(i).getAttribute("aria-pressed"),"true");
+   assert.match(await p.innerText("#ag-focus-label"),/2026-10-30 买入开仓、2026-11-01 卖出平仓/);
+   assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
+ }
+ console.log(await ranks.allTextContents());
+ if(mobile) await p.click("#ag-open");
+ await send("这次用全景打开第二笔");
+ assert.equal(await p.inputValue("#spy-scale"),"fit");
+ assert.match(await p.innerText("#ag-focus-label"),/QQQ/);
+ if(mobile) await p.click("#ag-open");
+ await send("打开第三笔");
+ assert.equal(await p.inputValue("#spy-scale"),"detail");
+ assert.match(await p.innerText("#ag-focus-label"),/SPY/);
+ if(mobile) await p.click("#ag-open");
+ await send("这些交易符合我的交易理念吗？");
+ assert.match(await p.innerText("#visible-count"),/共 3 笔/);
+ await send("记住默认按净盈亏降序");
+ await send("查看交易记录");
+ assert.equal(await p.getAttribute('#trade-head [aria-sort] button','data-sort'),'pnl');
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
