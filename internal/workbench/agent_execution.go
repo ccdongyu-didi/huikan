@@ -94,12 +94,8 @@ func (d *agentDecision) choose(key, explicit, proposed, fallback string) string 
 func (in agentInput) resolvePeriod(p *agentPlan) {
 	q := in.Question
 	switch {
-	case threeMonths.MatchString(q):
-		p.From, p.To, p.Months = "", "", 3
-	case strings.Contains(q, "全部历史") || strings.Contains(q, "所有历史"):
-		p.From, p.To, p.Months = "0001-01-01", in.Today, 0
-	case strings.Contains(q, "今年") || strings.Contains(q, "本年"):
-		p.From, p.To, p.Months = in.Today[:4]+"-01-01", in.Today, 0
+	case in.period.from != "":
+		p.From, p.To, p.Months = in.period.from, in.period.to, 0
 	case p.From == "" && p.To == "" && p.Months == 0 || (in.decision != nil && in.decision.model && !otherPeriod.MatchString(q) && in.decision.settings["period"].Key != ""):
 		var page struct{ From, To string }
 		json.Unmarshal(in.Page, &page)
@@ -147,6 +143,10 @@ func (in agentInput) finish(p agentPlan, out agentReply) (agentReply, error) {
 			d.tool("定位交易")
 		}
 	case "trades", "check":
+		if out.ResultKind != "" {
+			d.tool("筛选交易记录")
+			break
+		}
 		d.tool("交易列表")
 		if out.Action == "check" {
 			d.tool("核对理念")

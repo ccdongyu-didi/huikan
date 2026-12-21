@@ -268,11 +268,18 @@
               (pnl !== null && result === "loss" && pnl < 0) || (pnl !== null && result === "flat" && pnl === 0);
           })
           .filter((trade) => !query || `${trade.asset} ${trade.market} ${trade.optionType} ${trade.strike} ${trade.expiration} ${trade.note}`.toLocaleLowerCase().includes(query));
+        const rank = currentView === "trades" && drawdownTradeRange?.rank;
+        if (rank) return filtered.sort((a,b) => rank.get(reviewTradeKey(a)) - rank.get(reviewTradeKey(b)));
         return sortTrades(filtered, tradeSort);
       }
 
       function renderTrades(resetScroll = false) {
         if (resetScroll) $("#trade-scroll").scrollTop = 0;
+        const ranked = currentView === "trades" && drawdownTradeRange?.rank;
+        $("#trade-head th[aria-sort]")?.removeAttribute("aria-sort");
+        const column = ranked ? (drawdownTradeRange.resultSort==="recent" ? "date" : "pnl") : tradeSort.field;
+        const descending = ranked ? drawdownTradeRange.resultSort!=="largest_loss" : tradeSort.descending;
+        $('#trade-head [data-sort="'+column+'"]')?.parentElement.setAttribute("aria-sort", descending?"descending":"ascending");
         const filtered = filteredTrades();
         const pageSize = Number($("#trade-page-size").value);
         const pageCount = Math.ceil(filtered.length / pageSize);
@@ -585,6 +592,7 @@
         const descending = field === tradeSort.field
           ? !tradeSort.descending
           : ["date", "openDate", "holdingDays", "entry", "quantity", "pnl", "ratio"].includes(field);
+        if (drawdownTradeRange?.rank) delete drawdownTradeRange.rank;
         tradeSort = { field, descending };
         $("#trade-head th[aria-sort]")?.removeAttribute("aria-sort");
         button.parentElement.setAttribute("aria-sort", descending ? "descending" : "ascending");
@@ -4375,7 +4383,7 @@
           currentView === "review" ? $("#review-account")?.value : range?.account;
         const selected = currentView==="spy" && agentFocus?.shown ? agentFocus.key :
           ["overview","trades"].includes(currentView) && $("#trade-rows .ag-selected") ? agentSelection : "";
-        const page = {accountFiltered:Boolean(account),view:currentView, title:$("#page-title").textContent, selected:Boolean(selected)};
+        const page = {closed:currentView==="trades" && !$("#closed-panel").hidden,accountFiltered:Boolean(account),view:currentView, title:$("#page-title").textContent, selected:Boolean(selected)};
         if (["trades","overview"].includes(currentView)) Object.assign(page, {
           from:range?.from, to:range?.to, asset:range?.asset, side:$("#side-filter").value,
           result:$("#result-filter").value, search:$("#trade-search").value, batch:Boolean(ibkrBatchClosings || range?.ids)
@@ -4452,7 +4460,12 @@
       }
       function agentApply(reply) {
         const item = reply.Charts?.[0];
-        if (item) {
+        if (reply.ResultKind && (reply.Keys?.length !== reply.Charts?.length ||
+            new Set(reply.Keys).size !== reply.Keys.length ||
+            reply.Charts.some((card,i) => card.Key !== reply.Keys[i]))) {
+          throw Error("交易排名与卡片不一致，请重新查询。");
+        }
+        for (const item of reply.Charts || []) {
           const lots = trades.filter(t=>reviewTradeKey(t)===item.Key);
           const dates = [...new Set(lots.map(t=>t.openDate).filter(Boolean))].sort();
           if (!lots.length || lots.some(t=>t.asset!==item.Asset || t.date!==item.Date ||
@@ -4482,7 +4495,11 @@
         if (!matches(groupClosedTrades(trades).filter(t=>keys.has(reviewTradeKey(t))))) throw Error("本地交易已变化，请刷新后重试");
         clearIBKRBatch();
         drawdownTradeRange = {from:reply.From,to:reply.To,account:reply.Account,asset:reply.Asset,keys};
-        $("#drawdown-trade-range").textContent = label;
+        if (reply.ResultKind) {
+          drawdownTradeRange.resultSort = reply.Sort;
+          drawdownTradeRange.rank = new Map(reply.Keys.map((key,i) => [key,i]));
+        }
+        $("#drawdown-trade-range").textContent = reply.ResultKind ? label + " · 按对话结果筛选 " + keys.size + " 笔" : label;
         $("#trade-search").value = "";
         $("#side-filter").value = $("#result-filter").value = "all";
         tradePage = 1;
@@ -4496,7 +4513,7 @@
         positions.locateClosed();
         navigateView("trades");
         const rows = filteredTrades();
-        if (currentView !== "trades" || !matches(rows)) throw Error("页面筛选与查询不一致，请刷新后重试");
+        if (currentView !== "trades" || !matches(rows) || (reply.ResultKind && rows.some((t,i) => reviewTradeKey(t)!==reply.Keys[i]))) throw Error("页面筛选与查询不一致，请刷新后重试");
         return label + "\n" + (rows.length ? "已平仓 " + rows.length + " 笔 · 净盈亏 " + money(reply.PnL) : "无已平仓样本");
       }
       const agent = window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);

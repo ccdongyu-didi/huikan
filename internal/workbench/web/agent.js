@@ -187,9 +187,14 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         }
         answer = reply.Text;
         if (reply.Action && reply.Action !== "suggest") {
-          if (panel.hidden || token !== pending || JSON.stringify(snapshot)!==JSON.stringify(context())) throw Error("页面或筛选已变化，未执行，请重试。");
-          const receipt = await apply(reply);
-          answer = [receipt,reply.Action==="selected" ? reply.Samples[0] : "",answer].filter(Boolean).join("\n");
+          try {
+            if (panel.hidden || token !== pending || JSON.stringify(snapshot)!==JSON.stringify(context())) throw Error("页面或筛选已变化，未执行，请重试。");
+            const receipt = await apply(reply);
+            answer = [receipt,reply.Action==="selected" ? reply.Samples[0] : "",answer].filter(Boolean).join("\n");
+          } catch (error) {
+            if (!reply.Charts?.length) throw error;
+            answer = [answer,"页面操作未完成 · "+error.message].filter(Boolean).join("\n");
+          }
           refresh();
         }
       }

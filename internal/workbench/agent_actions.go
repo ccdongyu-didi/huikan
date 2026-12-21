@@ -12,6 +12,7 @@ import (
 )
 
 type agentPlan struct {
+	ResultID                            string `json:"result_id"`
 	Mode                                string `json:"display_mode"`
 	Order                               string
 	Index                               int
@@ -24,6 +25,8 @@ type agentPlan struct {
 	Months                              int
 }
 type agentReply struct {
+	ResultKind, Sort                                   string
+	Requested, Matched                                 int
 	Mode, Order, Trace                                 string
 	Charts                                             []agentChartItem
 	Scope                                              *agentRange
@@ -35,7 +38,7 @@ type agentReply struct {
 
 const agentCatalog = "overview 复盘总览看净值和回撤；trades 交易记录查平仓和盈亏；calendar 盈亏日历按天查看；risk 风险工作台看预算和仓位；review 复盘助手深入归因；pmcc PMCC 持仓；leaps 抄底信号；market 市场温度；spy 买卖点对照行情。"
 
-var agentActions = []string{"overview", "trades", "check", "selected", "suggest", "chart", "locate"}
+var agentActions = []string{"results", "overview", "trades", "check", "selected", "suggest", "chart", "locate"}
 var threeMonths = regexp.MustCompile(`(?:最近|近|过去)\s*[三3]\s*个?月`)
 var checkIdea = regexp.MustCompile("符合|遵守|违反|违背|偏离|执行情况|核对")
 var vixRule = regexp.MustCompile(`(?i)VIX\s*(>=|≥|>|大于等于|大于|高于)\s*([0-9]+(?:\.[0-9]+)?)`)
@@ -155,9 +158,13 @@ func (s *service) agentPlanFor(ctx context.Context, in agentInput, notes string)
 
 func (s *service) askAgent(ctx context.Context, owner int64, in agentInput) (agentReply, error) {
 	var out agentReply
-	_, err := time.Parse(time.DateOnly, in.Today)
+	today, err := time.Parse(time.DateOnly, in.Today)
 	if err != nil {
 		return out, errors.New("工作台日期无效")
+	}
+	in.period, err = parseAgentPeriod(in.Question, today)
+	if err != nil {
+		return out, err
 	}
 	items, err := s.agentItems(ctx, owner, true)
 	if err != nil {
@@ -200,7 +207,7 @@ func (s *service) executeAgentPlan(ctx context.Context, in agentInput, p agentPl
 	if p.resolved != nil {
 		return *p.resolved, nil
 	}
-	if p.Action == "chart" || p.Action == "locate" || p.Action == "group" || p.Action == "follow" {
+	if p.Action == "results" || p.Action == "chart" || p.Action == "locate" || p.Action == "group" || p.Action == "follow" {
 		return s.resolveAgentTrade(ctx, in, p)
 	}
 	out.Action, out.Text = p.Action, text

@@ -153,6 +153,38 @@ const assert=require("node:assert/strict");
  assert.match(await p.innerText("#spy-title"),/AAPL/);
  assert.equal(await p.inputValue("#spy-scale"),"detail");
  assert.equal(asks,count);
+ await send("打开复盘总览");
+ const question="近半年盈利 Top10";
+ await send(question);
+ assert.equal(await p.innerText("#page-title"),"复盘总览");
+ const recent=p.locator("#ag-log article:last-child .ag-trade");
+ assert.equal(await recent.count(),10);
+ const keys=async rows=>rows.evaluateAll(nodes=>nodes.map(n=>n.dataset.key||n.dataset.reviewRow));
+ const ordered=await keys(recent);
+ await recent.last().scrollIntoViewIfNeeded();
+ assert.equal(await p.locator("#ag-log").evaluate(el=>el.scrollTop>0),true);
+ await send("在交易记录中筛选"+question);
+ assert.equal(await p.innerText("#page-title"),"交易记录");
+ const table=p.locator("#trade-rows [data-review-row]");
+ assert.deepEqual(await keys(table),ordered);
+ await p.click("#ag-close");
+ await p.click("#drawdown-clear-filter");
+ assert.match(await p.innerText("#visible-count"),/共 15 笔/);
+ await p.click("#ag-open");
+ await send("打开复盘总览");
+ await p.route("**/api/agent",async route=>{
+   if (route.request().postDataJSON().op!=="ask") return route.fallback();
+   const response=await route.fetch();
+   const json=await response.json();
+   // Simulate two stale amounts whose combined P&L did not change.
+   json.Charts[1].PnL+=5;
+   json.Charts[2].PnL-=5;
+   await route.fulfill({response,json});
+ },{times:1});
+ await send("在交易记录中筛选"+question);
+ assert.equal(await p.innerText("#page-title"),"复盘总览");
+ assert.match(await p.innerText("#ag-log article:last-child"),/页面操作未完成/);
+ assert.equal(await recent.count(),10);
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

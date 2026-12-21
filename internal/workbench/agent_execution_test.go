@@ -103,3 +103,46 @@ func TestAgentCognitiveMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentRollingYearLossRanking(t *testing.T) {
+	db, err := openDatabase(filepath.Join(t.TempDir(), "ranking.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := service{db: db}
+	seedAgent(t, &s)
+	// Eleven in-range losses, one gain and two larger losses outside the period.
+	_, err = db.Exec(`UPDATE trades SET entry=3+CAST(substr(id,6) AS INTEGER);
+ UPDATE trades SET trade_date='2025-12-21',open_date='2025-12-20',entry=90 WHERE id='demo-00';
+ UPDATE trades SET trade_date='2026-12-23',entry=80 WHERE id='demo-01';
+ UPDATE trades SET entry=1 WHERE id='demo-02';
+ UPDATE trades SET trade_date='2025-12-22',open_date='2025-12-20' WHERE id='demo-13';
+ UPDATE trades SET trade_date='2026-12-22' WHERE id='demo-12';
+ INSERT INTO agent_memories(owner,kind,body,source) VALUES(1,'偏好','交易默认查看今年','确认')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"近一年，已平仓的交易中，亏损Top10", "最近 12 个月已平仓亏损 TOP 10", "过去1年亏损前十笔"} {
+		out, err := s.askAgent(context.Background(), 1, agentInput{Question: q, Today: "2026-12-22", Page: []byte(`{"from":"2026-11-01","to":"2026-11-30"}`)})
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if out.Action != "" || out.ResultKind != "trade_ranking" || out.Scope == nil || out.Scope.From != "2025-12-22" || out.Scope.To != "2026-12-22" || len(out.Charts) != 10 || len(out.Scope.Keys) != 10 || !strings.HasPrefix(out.Trace, "本地") {
+			t.Fatalf("%s: %+v", q, out)
+		}
+		for i, c := range out.Charts {
+			if c.PnL != float64(-1401+100*i) || c.Key != out.Scope.Keys[i] {
+				t.Fatalf("%s #%d: %+v", q, i+1, c)
+			}
+		}
+	}
+
+	if _, err := db.Exec("UPDATE trades SET exit=entry+1 WHERE id<'demo-12'"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.askAgent(context.Background(), 1, agentInput{Question: "近一年，已平仓的交易中，亏损Top10", Today: "2026-12-22"})
+	if err != nil || len(out.Charts) != 2 || !strings.Contains(out.Text, "只有 2 笔") {
+		t.Fatal(out, err)
+	}
+}
