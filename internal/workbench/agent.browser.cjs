@@ -1,0 +1,94 @@
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+(async()=>{
+ const browser=await chromium.launch({channel:"chrome"});
+ try{
+ const mobile=process.argv[3]==="1",base=process.argv[2];
+ const p=await browser.newPage({viewport:{width:mobile?390:1460,height:880}});
+ p.setDefaultTimeout(4500);
+ const errors=[];
+ p.on("pageerror",e=>errors.push(e.message));
+ p.on("dialog",dialog=>dialog.accept());
+ await p.clock.setFixedTime(new Date("2026-12-21T08:00:00Z"));
+ await p.goto(base);
+ await p.click("#ag-open");
+ await p.waitForSelector("#ag-log article");
+ const send=async text=>{
+  await p.fill("#ag-input",text);
+  await p.click("#ag-send");
+  await p.waitForSelector("#ag-send:enabled",{state:"attached"});
+  const status=await p.textContent("#ag-status");
+  if(status)throw Error(status);
+ };
+ assert.equal((await (await p.request.get(base+"/api/health")).json()).status,"ok");
+ if(!mobile){
+  await send("记住我主要做超卖抄底");
+  await send("查看近三个月交易表现");
+  await send("我容易追涨");
+  await p.getByText("忽略",{exact:true}).click();
+  await p.click("#ag-memory");
+  await p.waitForSelector("#ag-list article");
+  assert.equal(await p.locator("#ag-list article").count(),1);
+  await p.click("#ag-memory");
+  await p.waitForSelector("#ag-log .ag-user");
+  await send("打开复盘总览");
+  await p.click("#ag-new");
+  await p.waitForSelector("#ag-log article button");
+  await p.click('[data-view="trades"]:visible');
+  await p.selectOption("#ag-history","1");
+  await p.waitForSelector("#ag-log .ag-user");
+  assert.equal(await p.innerText("#page-title"),"交易记录");
+  await send("查看近三个月交易表现");
+ }else{
+  await send("近三个月交易是否符合我的理念？");
+  assert.match(await p.innerText("#ag-log"),/超卖抄底/);
+  await p.click("#ag-log summary");
+  await p.locator("#ag-log details button").first().click();
+  assert.equal(await p.locator(".ag-selected").count(),1);
+  await p.click("#ag-open");
+  await send("这笔呢");
+  assert.match(await p.innerText("#ag-log"),/已定位/);
+ }
+ const text=await p.innerText("#ag-log");
+ assert.match(text,/1,287.00/);
+ assert.match(text,/2026-09-21/);
+ assert.match(await p.textContent("#visible-count"),/共 13 笔/);
+ console.log(mobile?"mobile":"desktop",await p.textContent("#visible-count"),errors);
+ if(!mobile){
+  let resume,started;
+  const barrier=new Promise(r=>resume=r), observed=new Promise(r=>started=r);
+  await p.route("**/api/agent",async route=>{
+    if(route.request().postDataJSON().op==="ask"){started();await barrier}
+    await route.continue();
+  });
+  await p.fill("#ag-input","打开复盘总览");
+  await p.click("#ag-send");
+  await observed;
+  await p.fill("#trade-search","SPY");
+  resume();
+  await p.waitForSelector("#ag-send:enabled",{state:"attached"});
+  assert.match(await p.innerText("#ag-status"),/未执行/);
+  assert.equal(await p.innerText("#page-title"),"交易记录");
+ }
+ await p.route("**/api/market/candles?*",route=>route.fulfill({json:{source:"fixture",candles:["2025-10-29","2025-10-30","2025-10-31"].map(date=>({date,open:500,close:501,high:504,low:495,volume:200}))}}));
+ await send("打开复盘总览");
+ await send("找到亏损最大的交易，并在K线图上展示买入和平仓点");
+ await p.waitForSelector("#ag-focus");
+ const focus=await p.innerText("#ag-focus-label");
+ console.log(focus);
+ assert.match(focus,/2025-10-30 买入开仓/);
+ assert.match(focus,/2025-10-31 卖出平仓/);
+ assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
+ if(mobile) await p.click("#ag-open");
+ await send("把盈利最大的交易显示在K线上");
+ const partial=await p.innerText("#ag-focus-label");
+ console.log(partial);
+ assert.match(partial,/2025-10-29 卖出开仓/);
+ assert.match(partial,/2025-10-31 买入平仓/);
+ assert.match(partial,/未展示：2025-10-28/);
+ assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
+ await p.click("#ag-reset");
+ assert.equal(await p.isVisible("#ag-focus"),false);
+ assert.deepEqual(errors,[]);
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

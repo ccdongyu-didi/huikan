@@ -16,6 +16,7 @@ func TestEmbeddedPageAndAssets(t *testing.T) {
 	}{
 		{"/assets/app.css", "text/css"},
 		{"/assets/app.js", "text/javascript"},
+		{"/assets/agent.js", "text/javascript"},
 		{"/assets/leaps.js", "text/javascript"},
 		{"/assets/pmcc-scenario.js", "text/javascript"},
 	} {

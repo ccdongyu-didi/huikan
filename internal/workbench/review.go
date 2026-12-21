@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -400,44 +399,7 @@ func validateReviewConversation(input reviewRequest) error {
 }
 
 func (s *service) loadReviewData(ctx context.Context, dates reviewRange) (reviewData, error) {
-	data := reviewData{reviewRange: dates}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, ibkr_close_id, open_date, asset, option_type, side, trade_date, expiration, strike, CASE WHEN ibkr_realized IS NULL THEN entry ELSE 0 END, exit,
-			quantity, multiplier, fees - fee_rebate, ibkr_realized
-		FROM trades
-		WHERE trade_date BETWEEN ? AND ? AND option_type IN ('call', 'put')
-			AND strike > 0 AND expiration <> '' AND multiplier > 0
-		ORDER BY trade_date, id LIMIT ?`, dates.From, dates.To, reviewTradeLimit+1)
-	if err != nil {
-		return data, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item reviewTrade
-		var realized sql.NullFloat64
-		if err := rows.Scan(&item.ID, &item.CloseID, &item.OpenDate, &item.Asset, &item.OptionType, &item.Side, &item.Date, &item.Expiration,
-			&item.Strike, &item.Entry, &item.Exit, &item.Quantity, &item.Multiplier, &item.Fees, &realized); err != nil {
-			return data, err
-		}
-		premium := item.Exit - item.Entry
-		if item.Side == "short" {
-			premium = -premium
-		}
-		item.NetPnL = premium*item.Quantity*item.Multiplier - item.Fees
-		if realized.Valid {
-			item.NetPnL = realized.Float64
-			item.PnLSource = "IBKR 已实现盈亏，开仓明细缺失"
-		}
-		data.NetPnL += item.NetPnL
-		switch {
-		case item.NetPnL > 0:
-			data.Wins++
-		case item.NetPnL < 0:
-			data.Losses++
-		}
-		data.Trades = append(data.Trades, item)
-	}
-	return data, rows.Err()
+	return s.queryClosingLots(ctx, reviewFilter{From: dates.From, To: dates.To}, "", reviewTradeLimit+1)
 }
 
 type reviewTraceKey struct{}

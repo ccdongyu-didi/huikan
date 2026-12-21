@@ -259,6 +259,7 @@
           .filter((trade) => currentView !== "trades" || !ibkrBatchClosings || ibkrBatchClosings.has(trade.ibkrCloseId))
           .filter((trade) => currentView !== "trades" || !drawdownTradeRange ||
             (trade.date >= drawdownTradeRange.from && trade.date <= drawdownTradeRange.to &&
+              (!drawdownTradeRange.keys || drawdownTradeRange.keys.has(reviewTradeKey(trade))) &&
               (!drawdownTradeRange.ids || drawdownTradeRange.ids.has(trade.ibkrCloseId))))
           .filter((trade) => side === "all" || trade.side === side)
           .filter((trade) => {
@@ -287,7 +288,7 @@
         $("#empty-state").hidden = filtered.length !== 0;
         $("#empty-state").innerHTML = serverError
           ? escapeHTML(serverError)
-          : currentView === "trades" && drawdownTradeRange ? "该回撤区间内没有符合筛选条件的平仓。"
+          : currentView === "trades" && drawdownTradeRange ? "该日期区间内没有符合筛选条件的平仓。"
           : "还没有符合条件的交易记录。<br>添加一笔交易，开始建立自己的复盘习惯。";
         $("#trade-rows").innerHTML = page.map((trade) => {
           const expanded = trade.lots && expandedClosings.has(trade.ibkrCloseId);
@@ -3309,7 +3310,18 @@
         $("#spy-chart").setAttribute("aria-label", spySymbol + " 日 K 图表");
       }
 
+      let agentFocus, agentChartReady;
+      function clearAgentFocus() {
+        agentFocus = undefined;
+        $("#ag-focus").hidden = true;
+      }
+      $("#ag-reset").onclick = () => {
+        clearAgentFocus();
+        $("#spy-position").value = "all";
+        if (spyHistory) renderSPY();
+      };
       function switchSPYSymbol(symbol) {
+        clearAgentFocus();
         if (spySymbol !== symbol) {
           spySymbol = symbol;
           pendingSPYReview = undefined;
@@ -3367,7 +3379,7 @@
           renderSPY();
           return;
         }
-        if (spyRequestKey === key) return;
+        if (spyRequestKey === key && !agentFocus) return;
         const request = ++spyRequestNumber;
         spyRequestKey = key;
         if (spyHistoryKey !== key) clearSPYChart();
@@ -3652,7 +3664,7 @@
           updateSPYReviewBatchStatus(candles);
           return;
         }
-        spyDays = spyTradeDays(trades, $("#spy-position").value);
+        spyDays = spyTradeDays(agentFocus ? trades.filter(t => reviewTradeKey(t) === agentFocus.key) : trades, $("#spy-position").value);
         const tradeDates = candles.filter((candle) => spyDays.has(candle.date)).map((candle) => candle.date);
         const chart = $("#spy-chart");
         const fit = $("#spy-scale").value === "fit";
@@ -3822,6 +3834,7 @@
       });
       $("#spy-retry").addEventListener("click", () => loadSPY(true));
       $("#spy-range").addEventListener("change", (event) => {
+        clearAgentFocus();
         const range = event.target.value;
         if (range === "custom") {
           const today = localDateString();
@@ -3841,11 +3854,13 @@
           $("#spy-status").textContent = "请选择有效日期，自定义区间最长 366 天。";
           return;
         }
+        clearAgentFocus();
         setSPYCustomRange(from, to);
         loadSPY();
       });
       for (const selector of ["#spy-scale", "#spy-position"]) {
         $(selector).addEventListener("change", () => {
+          if (selector === "#spy-position") clearAgentFocus();
           if (spyHistory) renderSPY();
         });
       }
@@ -4244,6 +4259,7 @@
       function showView(view, scroll = true) {
         currentView = view;
         if (view !== "spy") {
+          clearAgentFocus();
           pendingSPYReview = undefined;
           spyReviewBatch = undefined;
           $("#spy-batch-status").hidden = true;
@@ -4268,6 +4284,7 @@
         $("#ibkr-import-page").hidden = !importing;
         $("#new-trade").hidden = importing || pmcc || leaps || risk;
         $("#ibkr-batch-filter").hidden = view !== "trades" || !ibkrBatchClosings;
+        $("#drawdown-back").hidden = Boolean(drawdownTradeRange?.keys);
         $("#drawdown-trade-filter").hidden = view !== "trades" || !drawdownTradeRange;
         if (importing) {
           const backLabel = { trades: "返回交易记录", pmcc: "返回 PMCC", risk: "返回风险工作台" };
@@ -4289,7 +4306,7 @@
         $("#spy-view").hidden = view !== "spy";
         if (view === "spy") {
           renderSPYSymbols();
-          loadSPY();
+          agentChartReady = loadSPY();
         }
         $("#calendar-view").hidden = !calendar;
         document.querySelectorAll("[data-view]").forEach((item) => {
@@ -4336,6 +4353,123 @@
       });
       if (["#import", "#trades", "#pmcc", "#leaps", "#risk"].includes(location.hash)) showView(viewFromLocation());
       renderReviewRules();
+      let agentSelection = "";
+      $("#trade-rows").addEventListener("click", event => {
+        const row = event.target.closest("[data-review-row]");
+        if (!row) return;
+        agentSelection = row.dataset.reviewRow;
+        for (const item of $("#trade-rows").querySelectorAll("[data-review-row]")) item.classList.toggle("ag-selected", item === row);
+        agent.refresh();
+      });
+      function agentContext() {
+        const range = currentView === "trades" ? drawdownTradeRange : null;
+        const account = currentView === "overview" ? JSON.parse($("#nav-account").value || "[]")[0] :
+          currentView === "review" ? $("#review-account")?.value : range?.account;
+        const selected = ["overview","trades"].includes(currentView) && $("#trade-rows .ag-selected") ? agentSelection : "";
+        const page = {accountFiltered:Boolean(account),view:currentView, title:$("#page-title").textContent, selected:Boolean(selected)};
+        if (["trades","overview"].includes(currentView)) Object.assign(page, {
+          from:range?.from, to:range?.to, asset:range?.asset, side:$("#side-filter").value,
+          result:$("#result-filter").value, search:$("#trade-search").value, batch:Boolean(ibkrBatchClosings || range?.ids)
+        });
+        if (currentView === "review") Object.assign(page, {from:$("#review-from").value,to:$("#review-to").value,asset:$("#review-asset")?.value});
+        return {page,account:account || "",selected,today:localDateString()};
+      }
+      function agentLocate(key) {
+        let index = filteredTrades().findIndex(t => reviewTradeKey(t) === key);
+        if (index < 0 || currentView !== "trades") {
+          if (!trades.some(t => reviewTradeKey(t) === key)) throw Error("交易已不存在");
+          clearIBKRBatch();
+          clearDrawdownTrades();
+          $("#trade-search").value = "";
+          $("#side-filter").value = $("#result-filter").value = "all";
+          navigateView("trades");
+          index = filteredTrades().findIndex(t => reviewTradeKey(t) === key);
+        }
+        if (index < 0) throw Error("未找到交易");
+        tradePage = Math.floor(index / Number($("#trade-page-size").value)) + 1;
+        renderTrades();
+        const row = [...$("#trade-rows").querySelectorAll("[data-review-row]")].find(r => r.dataset.reviewRow === key);
+        if (!row) throw Error("未找到交易行");
+        agentSelection = key;
+        row.classList.add("ag-selected");
+        row.focus({preventScroll:true});
+        row.scrollIntoView({block:"center",behavior:"instant"});
+      }
+      async function agentChart(reply) {
+        const key = reply.Keys[0];
+        const lots = trades.filter(t => reviewTradeKey(t) === key);
+        const points = spyEvidenceDates(lots, key);
+        if (!points.length) return "无法展示日 K，交易已变化或标的不支持。";
+        if (Math.abs(lots.reduce((n,t)=>n+calcPnl(t),0)-reply.PnL)>=0.005 ||
+            lots.some(t=>t.asset!==reply.Asset)) return "交易数据已更新，请刷新后重试。";
+        const dates = points.map(p=>p.date).sort();
+        const first = dates[0], last = dates.at(-1);
+        const span = (Date.parse(last)-Date.parse(first))/86400000;
+        if (span>366) return "开平仓跨度超过图表上限 366 天，无法同时显示。";
+        const pad = Math.min(14,Math.floor((366-span)/2));
+        const shift = (date,days)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
+        const end = shift(last,pad);
+        const focus = {key};
+        agentFocus = focus;
+        pendingSPYReview = spyReviewBatch = returnToReview = undefined;
+        $("#spy-back-review").hidden = true;
+        $("#spy-batch-status").hidden = true;
+        spySymbol = points[0].symbol;
+        spySymbols.add(spySymbol);
+        setSPYCustomRange(shift(first,-pad),end>localDateString()?localDateString():end);
+        $("#spy-scale").value = "fit";
+        $("#spy-position").value = points[0].side;
+        $("#ag-focus").hidden = false;
+        $("#ag-focus-label").textContent = "正在核对 "+spySymbol+" 开平仓标记…";
+        navigateView("spy");
+        await agentChartReady;
+        if (currentView !== "spy" || focus !== agentFocus) return "页面已变化，未确认展示。";
+        const labels = [], missing = [];
+        if (lots.some(t=>!t.openDate || !(t.entry>0))) missing.push("部分开仓明细缺失");
+        for (const point of points) {
+          const open = point.kind==="open";
+          const buy = (point.side==="long")===open;
+          const text = point.date+" "+(buy?"买入":"卖出")+(open?"开仓":"平仓");
+          const selector = buy ? ":not(.spy-sell)" : ".spy-sell";
+          const shown = $("#spy-chart .spy-marker"+selector+'[data-spy-day="'+CSS.escape(point.date)+'"]');
+          (shown ? labels : missing).push(text);
+        }
+        const result = [labels.length ? "已标记 "+labels.join("、") : "未能显示交易标记",
+          missing.length ? "未展示："+missing.join("、") : "",
+          !labels.length ? $("#spy-status").textContent : ""].filter(Boolean).join(" · ");
+        $("#ag-focus-label").textContent = spySymbol+" · 仅当前平仓 · "+result;
+        return result;
+      }
+      function agentApply(reply) {
+        if (reply.Action === "chart") return agentChart(reply);
+        if (reply.Action === "locate") {
+          agentLocate(reply.Keys[0]);
+          return "已定位交易。";
+        }
+        if (reply.Action === "overview") {
+          clearIBKRBatch(); clearDrawdownTrades(); navigateView("overview");
+          if (currentView !== "overview") throw Error("无法打开总览");
+          return "已打开复盘总览。";
+        }
+        if (reply.Action === "selected") { agentLocate(reply.Keys[0]); return "已定位选中的交易。"; }
+        if (!["trades","check"].includes(reply.Action)) throw Error("不支持该操作");
+        if (serverError) throw Error(serverError);
+        const keys = new Set(reply.Keys);
+        const label = [reply.Account || "全部账户", reply.Asset, "期权平仓", (reply.From==="0001-01-01"?"全部历史":reply.From) + " 至 " + reply.To].filter(Boolean).join(" · ");
+        const matches = rows => rows.length === keys.size && Math.abs(rows.reduce((total,t)=>total+calcPnl(t),0)-reply.PnL)<0.005;
+        if (!matches(groupClosedTrades(trades).filter(t=>keys.has(reviewTradeKey(t))))) throw Error("本地交易已变化，请刷新后重试");
+        clearIBKRBatch();
+        drawdownTradeRange = {from:reply.From,to:reply.To,account:reply.Account,asset:reply.Asset,keys};
+        $("#drawdown-trade-range").textContent = label;
+        $("#trade-search").value = "";
+        $("#side-filter").value = $("#result-filter").value = "all";
+        tradePage = 1;
+        navigateView("trades");
+        const rows = filteredTrades();
+        if (currentView !== "trades" || !matches(rows)) throw Error("页面筛选与查询不一致，请刷新后重试");
+        return label + "\n" + (rows.length ? "已平仓 " + rows.length + " 笔 · 净盈亏 " + money(reply.PnL) : "无已平仓样本");
+      }
+      const agent = window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
       initialize();
       loadNAV();
       loadIBKRSourceStatus();

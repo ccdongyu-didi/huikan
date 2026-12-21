@@ -831,3 +831,27 @@
 #risk-grid td button span { position:relative; z-index:1; background:inherit; padding:1px 3px; border-radius:3px; pointer-events:none; }
 #risk-grid td.heat-hover, #risk-grid tbody tr:hover { filter:none; }
 #risk-grid td.heat-hover button, #risk-grid tbody tr:hover button { outline:1px solid #21382e44; outline-offset:-1px; }
+
+/* Global workbench assistant */
+#ag-open, #ag-panel button { cursor:pointer; border:1px solid var(--line); padding:7px 11px; border-radius:10px; background:var(--paper); color:var(--green); font:inherit; }
+#ag-open, #ag-panel #ag-send { background:var(--green); color:white; border:none; }
+#ag-open { position:fixed; right:22px; bottom:24px; z-index:40; padding:12px 18px; box-shadow:0 5px 22px #12392730; font-weight:600; border-radius:24px; }
+#ag-panel:not([hidden]) { display:flex; flex-direction:column; }
+#ag-panel { position:fixed; inset:0 0 0 auto; width:min(390px,100vw); padding:18px; gap:12px; z-index:80; font-size:14px; background:white; border-left:1px solid var(--line); box-shadow:-12px 0 40px #19392c12; }
+#ag-panel header,#ag-panel footer { display:flex; align-items:center; gap:6px; }
+#ag-panel strong { flex:1; color:var(--green); font-size:18px; }
+#ag-panel button:hover { background:var(--green-soft); }
+#ag-panel button:disabled { opacity:.55; cursor:wait; }
+#ag-panel select,#ag-panel textarea { width:100%; border:1px solid var(--line); border-radius:9px; padding:10px; font:inherit; background:white; color:var(--ink); }
+#ag-panel textarea { resize:vertical; max-height:25vh; }
+#ag-context,#ag-status,#ag-panel footer { font-size:12px; color:#596960; justify-content:space-between; }
+#ag-status { color:var(--red); }
+#ag-status:empty {display:none}
+#ag-log,#ag-list { overflow:auto; flex:1; min-height:0; overscroll-behavior:contain; }
+#ag-panel article { padding:13px; border-radius:13px; background:var(--canvas); white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0; line-height:1.65; }
+#ag-panel article.ag-user { margin-left:34px; background:var(--green-soft); }
+#ag-panel article button { font-size:13px; text-align:left; margin:5px 4px 0 0; }
+#ag-panel footer { margin-top:7px; }
+.ag-selected td { background:var(--green-soft); }
+@media(min-width:1300px){body.ag-visible {padding-right:390px}}
+@media(max-width:760px){#ag-open{bottom:84px;right:14px} #ag-panel{padding-bottom:max(16px,env(safe-area-inset-bottom))}}

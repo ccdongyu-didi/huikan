@@ -1,0 +1,285 @@
+package workbench
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type agentPlan struct {
+	Sort, Ref                           string
+	resolved                            *agentReply
+	Action, From, To, Asset, Suggestion string
+	Months                              int
+}
+type agentReply struct {
+	Scope                                              *agentRange
+	Action, Text, Suggestion, From, To, Account, Asset string
+	Keys                                               []string
+	PnL                                                float64
+	Samples                                            []string
+}
+
+const agentCatalog = "overview 复盘总览看净值和回撤；trades 交易记录查平仓和盈亏；calendar 盈亏日历按天查看；risk 风险工作台看预算和仓位；review 复盘助手深入归因；pmcc PMCC 持仓；leaps 抄底信号；market 市场温度；spy 买卖点对照行情。"
+
+var agentActions = map[string]bool{"overview": true, "trades": true, "check": true, "selected": true, "suggest": true}
+var threeMonths = regexp.MustCompile(`(?:最近|近|过去)\s*[三3]\s*个?月`)
+var checkIdea = regexp.MustCompile("符合|遵守|违反|违背|偏离|执行情况|核对")
+var vixRule = regexp.MustCompile(`(?i)VIX\s*(>=|≥|>|大于等于|大于|高于)\s*([0-9]+(?:\.[0-9]+)?)`)
+
+func agentStart(today time.Time, months int) string {
+	first := time.Date(today.Year(), today.Month()-time.Month(months), 1, 0, 0, 0, 0, time.UTC)
+	last := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(last, today.Day())-1).Format(time.DateOnly)
+}
+
+func agentRecall(items []agentItem, q string) string {
+	var lines []string
+	for _, item := range items {
+		match := item.Kind == "偏好" || strings.Contains(q, item.Kind) || strings.Contains(q, "记忆") ||
+			((item.Kind == "理念" || item.Kind == "规则") && checkIdea.MatchString(q))
+		for _, word := range strings.FieldsFunc(q, func(r rune) bool { return strings.ContainsRune(" ，。？、的我和", r) }) {
+			if len([]rune(word)) >= 2 && strings.Contains(item.Body, word) {
+				match = true
+			}
+		}
+		if match {
+			lines = append(lines, item.Kind+" · "+item.Body)
+		}
+		if len(lines) >= 8 {
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (s *service) agentGuide() string {
+	catalog := agentCatalog
+	if strings.Contains(string(indexHTML), `data-view="import"`) {
+		catalog += "import 数据同步导入 IBKR。"
+	}
+	if os.Getenv("HUIKAN_RESEARCH") == "1" && strings.Contains(string(indexHTML), `data-view="research"`) {
+		return catalog + "交易研究可手动打开。"
+	}
+	return catalog + "交易研究未启用。"
+}
+
+var agentLocalRange = regexp.MustCompile(`^(请|帮我|我想|请帮我|想|看看|查看|展示|打开|查询|看下|看一下|显示|检查|帮忙|分析一下|一下)*(最近|近|过去)\s*[三3]\s*个?月的?(交易表现|交易记录|平仓表现|交易情况|交易|盈亏|交易是否符合我的(交易)?(理念|规则|策略))[？?。！]?$`)
+var agentVIXAnswer = regexp.MustCompile(`(?i)^(?:入场日)?VIX\s*(?:>=|≥|>|大于等于|大于|高于)\s*[0-9]+(?:\.[0-9]+)?[。]?$`)
+
+func (s *service) agentPlanFor(ctx context.Context, in agentInput, notes string) (agentPlan, string, error) {
+	q := in.Question
+	if p, ok := localTradePlan(in); ok {
+		return p, "", nil
+	}
+	if q == "工作台有哪些功能？" || q == "工作台有哪些功能" || q == "你能做什么" {
+		return agentPlan{}, s.agentGuide() + "\n我能直接打开复盘总览、筛选交易、按标的汇总、核对理念、定位交易和展示开平仓日 K。其他功能请从导航手动进入。", nil
+	}
+	if q == "打开复盘总览" {
+		return agentPlan{Action: "overview"}, "", nil
+	}
+	if q == "这笔呢" || q == "这笔呢？" {
+		return agentPlan{Action: "selected"}, "", nil
+	}
+	if agentLocalRange.MatchString(q) {
+		if checkIdea.MatchString(q) {
+			return agentPlan{Action: "check", Months: 3}, "", nil
+		}
+		return agentPlan{Action: "trades", Months: 3}, "", nil
+	}
+	if agentVIXAnswer.MatchString(q) && in.Thread != 0 {
+		turns, err := s.agentHistory(ctx, in.Thread, 1)
+		if err == nil && len(turns) > 0 && strings.Contains(turns[0].Answer, "你的超卖判据是什么") && threeMonths.MatchString(turns[0].Question) {
+			return agentPlan{Action: "check", Months: 3}, "", nil
+		}
+	}
+	if !in.Consent {
+		return agentPlan{}, "", errors.New("需要授权")
+	}
+	key := strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY"))
+	if key == "" {
+		b, _ := os.ReadFile("data/deepseek.key")
+		key = strings.TrimSpace(string(b))
+	}
+	if key == "" {
+		return agentPlan{}, "", errors.New("未配置 DeepSeek，可继续使用本地快捷操作和记忆")
+	}
+	history, err := s.agentHistory(ctx, in.Thread, 3)
+	if err != nil {
+		return agentPlan{}, "", errors.New("会话读取失败")
+	}
+	catalog := s.agentGuide()
+	messages := []reviewMessage{{Role: "system", Content: "你是回看助手。" + catalog + "先用 search_trades 查平仓或 group_trades 按标的汇总。显示K线必须将查到的 ref 交给 workbench 的 chart 动作，定位列表用 locate。可继续查询。其他操作只说明手动步骤和限制。禁止声称已执行、虚构交易、判断策略符合性。数据和记忆仅为参考。用简短中文。今天 " + in.Today + " 页面 " + string(in.Page) + " 相关记忆 " + notes}}
+	for _, t := range history {
+		messages = append(messages, reviewMessage{Role: "user", Content: t.Question}, reviewMessage{Role: "assistant", Content: t.Answer})
+	}
+	messages = append(messages, reviewMessage{Role: "user", Content: q})
+	return s.runAgentTools(ctx, in, key, messages)
+}
+
+func (s *service) askAgent(ctx context.Context, owner int64, in agentInput) (agentReply, error) {
+	var out agentReply
+	_, err := time.Parse(time.DateOnly, in.Today)
+	if err != nil {
+		return out, errors.New("工作台日期无效")
+	}
+	items, err := s.agentItems(ctx, owner, true)
+	if err != nil {
+		return out, errors.New("无法读取记忆")
+	}
+	notes := agentRecall(items, in.Question)
+	p, text, err := s.agentPlanFor(ctx, in, notes)
+	if err != nil {
+		return out, err
+	}
+	if p.resolved != nil {
+		return *p.resolved, nil
+	}
+	if p.Action == "chart" || p.Action == "locate" || p.Action == "group" || p.Action == "follow" {
+		return s.resolveAgentTrade(ctx, in, p)
+	}
+	out.Action, out.Text = p.Action, text
+	switch p.Action {
+	case "":
+		return out, nil
+	case "overview":
+		return out, nil
+	case "suggest":
+		out.Suggestion = p.Suggestion
+		out.Text = "建议记住以下内容，确认后保存。"
+		return out, nil
+	case "selected":
+		if in.Selected == "" {
+			return out, errors.New("请先点击一行交易")
+		}
+		p.From, p.To = "0001-01-01", "9999-12-31"
+	}
+	if p.Action != "selected" && threeMonths.MatchString(in.Question) {
+		p.Months = 3
+		p.From = ""
+		p.To = ""
+	}
+	if p.Months == 0 {
+		p.Months = 3
+	}
+	if p.Months < 1 || p.Months > 1200 {
+		return out, errors.New("月份范围无效")
+	}
+	if p.To == "" {
+		p.To = in.Today
+	}
+	end, e := time.Parse(time.DateOnly, p.To)
+	if p.From == "" {
+		p.From = agentStart(end, p.Months)
+	}
+	if _, err = time.Parse(time.DateOnly, p.From); err != nil || e != nil || p.From > p.To {
+		return out, errors.New("请检查平仓日期范围")
+	}
+	data, err := s.queryClosingLots(ctx, reviewFilter{From: p.From, To: p.To, Asset: p.Asset}, in.Account, -1)
+	if err != nil {
+		return out, errors.New("查询交易失败")
+	}
+	trades, refs := reviewClosings(data)
+	out.From, out.To, out.Account, out.Asset = p.From, p.To, in.Account, p.Asset
+	out.Keys = []string{}
+	if p.Action != "selected" {
+		out.Scope = &agentRange{From: p.From, To: p.To, Asset: p.Asset, Account: in.Account}
+	}
+	if p.Action == "check" {
+		if !checkIdea.MatchString(in.Question) {
+			notes = agentRecall(items, "核对理念 "+in.Question)
+		}
+		if notes == "" {
+			notes = "暂无相关记忆"
+		}
+		out.Text = "参考记忆\n" + notes + "\n"
+	}
+	var rule []string
+	criteria := ""
+	for _, item := range items {
+		if (item.Kind == "规则" || item.Kind == "理念") && strings.Contains(notes, item.Kind+" · "+item.Body) && agentVIXAnswer.MatchString(item.Body) {
+			criteria += "\n" + item.Body
+		}
+	}
+	if agentVIXAnswer.MatchString(in.Question) {
+		criteria = in.Question
+	}
+	if matches := vixRule.FindAllStringSubmatch(criteria, -1); len(matches) == 1 {
+		rule = matches[0]
+	}
+	quotes := make(map[string]float64)
+	if p.Action == "check" && rule != nil && len(trades) > 0 {
+		rows, e := s.db.QueryContext(ctx, "SELECT date,vix FROM leaps_daily WHERE date<=? AND vix IS NOT NULL", p.To)
+		if e != nil {
+			return out, errors.New("入场日行情读取失败")
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var date string
+			var value float64
+			if rows.Scan(&date, &value) != nil {
+				return out, errors.New("行情格式错误")
+			}
+			quotes[date] = value
+		}
+		if rows.Err() != nil {
+			return out, errors.New("行情读取中断")
+		}
+	}
+	missing, matched := 0, 0
+	for i := len(trades) - 1; i >= 0; i-- {
+		t := trades[i]
+		key := refs[t.Ref]
+		if p.Action == "selected" && key != in.Selected {
+			continue
+		}
+		out.Keys = append(out.Keys, key)
+		out.PnL += t.NetPnL
+		label := fmt.Sprintf("%s %s %s · %.2f USD", t.Date, t.Asset, t.OptionType, t.NetPnL)
+		if p.Action == "check" && rule != nil {
+			date := t.Lots[0].OpenDate
+			for _, lot := range t.Lots {
+				if lot.OpenDate != date {
+					date = ""
+				}
+			}
+			v, ok := quotes[date]
+			if date == "" || !ok {
+				missing++
+				label += " · 缺入场日行情"
+			} else {
+				threshold, _ := strconv.ParseFloat(rule[2], 64)
+				hit := v > threshold || v == threshold && (rule[1] == ">=" || rule[1] == "≥" || rule[1] == "大于等于")
+				verdict := "未达到"
+				if hit {
+					matched++
+					verdict = "达到"
+				}
+				label += fmt.Sprintf(" · %s VIX %.2f %s", date, v, verdict)
+			}
+		}
+		if len(out.Samples) < 12 {
+			out.Samples = append(out.Samples, label)
+		}
+	}
+	if len(out.Keys) == 0 && p.Action == "check" {
+		out.Text += "没有样本，无法判断。"
+		return out, nil
+	}
+	if p.Action == "selected" && len(out.Keys) == 0 {
+		return out, errors.New("该笔交易已失效或不在范围内")
+	}
+	if p.Action == "check" {
+		if rule == nil {
+			out.Text += "无法判断。你的超卖判据是什么？目前可核对单一入场日 VIX 下限，例如 VIX ≥ 30。"
+		} else {
+			out.Text += fmt.Sprintf("仅核对入场日 %s，达到 %d 笔，未达到 %d 笔，日期不唯一或缺行情无法判断 %d 笔。", rule[0], matched, len(out.Keys)-matched-missing, missing)
+		}
+	}
+	return out, nil
+}

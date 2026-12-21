@@ -13,6 +13,9 @@ var indexHTML []byte
 //go:embed web/app.css
 var appCSS []byte
 
+//go:embed web/agent.js
+var agentJS []byte
+
 //go:embed web/app.js
 var appJS []byte
 
@@ -43,6 +46,8 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 		name, contentType, content = "index.html", "text/html; charset=utf-8", indexHTML
 	case "/assets/app.css":
 		name, contentType, content = "app.css", "text/css; charset=utf-8", appCSS
+	case "/assets/agent.js":
+		name, contentType, content = "agent.js", "text/javascript; charset=utf-8", agentJS
 	case "/assets/app.js":
 		name, contentType, content = "app.js", "text/javascript; charset=utf-8", appJS
 	case "/assets/leaps.js":

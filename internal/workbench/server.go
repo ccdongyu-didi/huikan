@@ -206,6 +206,10 @@ func openDatabase(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("create PMCC tables: %w", err)
 	}
+	if _, err := db.ExecContext(ctx, agentSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.ExecContext(ctx, reviewMemorySchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create review memory schema: %w", err)
@@ -269,6 +273,10 @@ func addMissingOptionColumns(ctx context.Context, db *sql.DB) error {
 
 func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/api/agent" {
+		s.agentAPI(w, r)
+		return
+	}
 	switch r.URL.Path {
 	case "/api/leaps/research":
 		s.handleLEAPSResearch(w, r)

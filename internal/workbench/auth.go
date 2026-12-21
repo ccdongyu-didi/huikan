@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
@@ -232,7 +233,7 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.manage(w, r)
 		return
 	}
-	a.next.ServeHTTP(w, r)
+	a.next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), researchOwner{}, u.ID)))
 }
 
 func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
@@ -314,3 +315,6 @@ func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
+
+// Signed-in workspace identity shared by user-scoped tools.
+type researchOwner struct{}

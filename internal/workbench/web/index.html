@@ -781,6 +781,10 @@
           <label>结束日期<input class="period-select" id="spy-to" type="date" required></label>
           <button class="button-secondary" type="submit">应用日期</button>
         </form>
+        <div class="ibkr-batch-filter" id="ag-focus" hidden>
+          <span id="ag-focus-label"></span>
+          <button type="button" class="button-secondary" id="ag-reset">显示全部交易</button>
+        </div>
         <p class="review-feedback" id="spy-status" role="status"></p>
         <p class="spy-price-readout" id="spy-price-readout" aria-live="polite" hidden>
           <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
@@ -1064,6 +1068,20 @@
   <script src="/assets/sizing.js"></script>
   <script src="/assets/budget.js"></script>
   <script src="/assets/risk.js"></script>
+  <button id="ag-open" aria-controls="ag-panel" aria-expanded="false">✦ Agent</button>
+  <aside id="ag-panel" aria-label="工作台 Agent" hidden>
+    <header><strong>✦ Agent</strong><button id="ag-new">新对话</button><button id="ag-memory">记忆</button><button id="ag-close" aria-label="关闭 Agent">×</button></header>
+    <select id="ag-history" aria-label="历史会话"></select>
+    <div id="ag-context"></div>
+    <div id="ag-log" role="log"></div>
+    <section id="ag-list" hidden aria-label="长期记忆"></section>
+    <div id="ag-status" role="status"></div>
+    <form id="ag-form">
+      <textarea id="ag-input" maxlength="2000" rows="2" aria-label="向 Agent 提问" placeholder="问工作台，或输入「记住……」"></textarea>
+      <footer><span>Enter 发送 · Shift + Enter 换行</span><button id="ag-send">发送</button></footer>
+    </form>
+  </aside>
+  <script src="/assets/agent.js"></script>
   <script src="/assets/app.js"></script>
 </body>
 </html>
