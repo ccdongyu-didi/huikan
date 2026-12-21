@@ -254,12 +254,7 @@ func agentTarget(m agentMatch, action string) agentReply {
 	r := m.Scope
 	label := fmt.Sprintf("%s\n%s %s %s %.2f %s · %s 平仓 · 净盈亏 %.2f USD", r.label(), t.Asset, t.Side, t.OptionType, t.Strike, t.Expiration, t.Date, t.NetPnL)
 	r.Asset = t.Asset
-	return agentReply{Action: action, Keys: []string{m.Key}, Samples: []string{label}, Text: label, Scope: &r, Asset: t.Asset, PnL: t.NetPnL}
-}
-
-type agentChartItem struct {
-	Key, Asset, Date string
-	PnL              float64
+	return agentReply{Charts: []agentChartItem{agentCard(m)}, Action: action, Keys: []string{m.Key}, Samples: []string{label}, Text: m.Scope.label(), Scope: &r, Asset: t.Asset, PnL: t.NetPnL}
 }
 
 func agentTargets(rows []agentMatch, action string, requested int) agentReply {
@@ -268,19 +263,17 @@ func agentTargets(rows []agentMatch, action string, requested int) agentReply {
 	}
 	r := rows[0].Scope
 	out := agentReply{Action: action, Scope: &r}
-	lines := []string{r.label()}
+	lines := []string{r.label(), fmt.Sprintf("共 %d 笔交易", len(rows))}
 	if len(rows) < requested {
-		lines = append(lines, fmt.Sprintf("只有 %d 笔符合条件。", len(rows)))
+		lines[1] = fmt.Sprintf("只有 %d 笔符合条件。", len(rows))
 	}
 	for i, m := range rows {
 		t := m.Trade
 		label := fmt.Sprintf("%d. %s %s %s %.2f 到期 %s · %s 平仓 · %.2f USD", i+1, t.Asset, t.Side, t.OptionType, t.Strike, t.Expiration, t.Date, t.NetPnL)
-		lines = append(lines, label)
+
 		out.Keys = append(out.Keys, m.Key)
 		out.Samples = append(out.Samples, label)
-		if action == "chart" {
-			out.Charts = append(out.Charts, agentChartItem{m.Key, t.Asset, t.Date, t.NetPnL})
-		}
+		out.Charts = append(out.Charts, agentCard(m))
 	}
 	out.Text = strings.Join(lines, "\n")
 	return out

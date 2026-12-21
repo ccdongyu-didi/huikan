@@ -781,10 +781,6 @@
           <label>结束日期<input class="period-select" id="spy-to" type="date" required></label>
           <button class="button-secondary" type="submit">应用日期</button>
         </form>
-        <div class="ibkr-batch-filter" id="ag-focus" hidden>
-          <span id="ag-focus-label"></span>
-          <button type="button" class="button-secondary" id="ag-reset">显示全部交易</button>
-        </div>
         <p class="review-feedback" id="spy-status" role="status"></p>
         <p class="spy-price-readout" id="spy-price-readout" aria-live="polite" hidden>
           <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
@@ -1073,6 +1069,7 @@
     <header><strong>✦ Agent</strong><button id="ag-new">新对话</button><button id="ag-memory">记忆</button><button id="ag-close" aria-label="关闭 Agent">×</button></header>
     <select id="ag-history" aria-label="历史会话"></select>
     <div id="ag-context"></div>
+    <button type="button" id="ag-reset" hidden>退出单笔聚焦 · 显示全部交易</button>
     <div id="ag-log" role="log"></div>
     <section id="ag-list" hidden aria-label="长期记忆"></section>
     <div id="ag-status" role="status"></div>

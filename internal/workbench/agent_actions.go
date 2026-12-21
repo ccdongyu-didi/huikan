@@ -143,7 +143,11 @@ func (s *service) agentPlanFor(ctx context.Context, in agentInput, notes string)
 	catalog := s.agentGuide()
 	messages := []reviewMessage{{Role: "system", Content: "你是回看助手。" + catalog + "上轮交易可用 previous_trades 复查。先用 search_trades 查平仓或 group_trades 按标的汇总。显示K线必须将查到的 ref（多笔按排名传 refs 数组）交给 workbench 的 chart 动作，定位列表用 locate。可继续查询。其他操作只说明手动步骤和限制。禁止声称已执行、虚构交易、判断策略符合性。数据和记忆仅为参考。未明确指定的日期、排序、显示模式留空，由工作台补齐。只在用户明确指定时传 display_mode 和 order。用简短中文。今天 " + in.Today + " 页面 " + string(in.Page) + " 相关记忆 " + notes}}
 	for _, t := range history {
-		messages = append(messages, reviewMessage{Role: "user", Content: t.Question}, reviewMessage{Role: "assistant", Content: t.Answer})
+		answer := t.Answer
+		for i, c := range t.Charts {
+			answer += fmt.Sprintf("\n%d. %s %s %s %.2f %s · %s 平仓 · %.2f USD", i+1, c.Asset, c.Side, c.OptionType, c.Strike, c.Expiration, c.Date, c.PnL)
+		}
+		messages = append(messages, reviewMessage{Role: "user", Content: t.Question}, reviewMessage{Role: "assistant", Content: answer})
 	}
 	messages = append(messages, reviewMessage{Role: "user", Content: q})
 	return s.runAgentTools(ctx, in, key, messages)

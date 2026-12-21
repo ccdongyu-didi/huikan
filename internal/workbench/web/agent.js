@@ -3,6 +3,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
   const log = $("log"), panel = $("panel"), input = $("input"), list = $("list");
   const api = (op, data = {}) => request("/api/agent", {method:"POST",body:JSON.stringify({op,...data})});
   let thread = 0, busy = false, consent = false, version = 0, pending = 0;
+  let returnRow;
   const status = text => { $("status").textContent = text; };
   const report = error => status(error.message);
   function element(parent,tag,text) {
@@ -29,10 +30,18 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
   }
   function refresh() {
     if (panel.hidden) return;
-    const {page,account} = context();
+    const {page,account,selected} = context();
+    for (const row of log.querySelectorAll(".ag-trade")) {
+      const active = row.dataset.key===selected;
+      row.classList.toggle("is-active",active);
+      row.querySelector(".ag-state").textContent = active ? (page.view==="spy" ? "图表展示中" : "记录已选中") : "";
+      row.querySelector(".ag-chart").setAttribute("aria-pressed",String(active && page.view==="spy"));
+    }
     $("context").textContent = [page.title,account,page.selected && "已选交易",page.from && page.from+" 至 "+page.to].filter(Boolean).join(" · ");
   }
   new MutationObserver(refresh).observe(document.getElementById("page-title"),{childList:true});
+  new MutationObserver(refresh).observe(document.getElementById("trade-rows"),{childList:true});
+  new MutationObserver(refresh).observe($("reset"),{attributes:true,attributeFilter:["hidden"]});
   document.addEventListener("change",refresh);
   function close() {
     version++;
@@ -40,6 +49,54 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     $("open").hidden = false;
     $("open").setAttribute("aria-expanded","false");
     document.body.classList.remove("ag-visible");
+  }
+  async function showTrade(turn,position,target,row) {
+    const token = ++pending, snapshot=JSON.stringify(context());
+    lock(true);
+    status("");
+    const note = row.querySelector(".ag-note");
+    for (const previous of log.querySelectorAll(".ag-note:not(:empty)")) previous.textContent="";
+    note.textContent = "正在核对交易…";
+    try {
+      const reply = await api("card",{thread,id:turn,position,target});
+      if (token!==pending || panel.hidden || snapshot!==JSON.stringify(context()) || !row.isConnected) {
+        note.textContent = "页面已变化，请重新选择。";
+        return;
+      }
+      const receipt = await apply(reply);
+      note.textContent = receipt;
+      refresh();
+      if (innerWidth<1300 && context().selected===row.dataset.key) {returnRow=row;close();}
+    } catch(e) {
+      note.textContent = e.message;
+    } finally {lock(false);}
+  }
+  const usd = new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",signDisplay:"exceptZero"});
+  function tradeCards(parent,turn,items) {
+    if (!items?.length) return;
+    const group = element(parent,"div");
+    group.className = "ag-trade-group";
+    items.forEach((item,i)=>{
+      const row = element(group,"div");
+      row.className = "ag-trade";
+      row.dataset.key = item.Key;
+      const main = button(row,"",()=>showTrade(turn,i+1,"chart",row));
+      main.className = "ag-chart";
+      main.title = "查看 "+item.Asset+" 买卖点";
+      const head = element(main,"span");
+      head.className = "ag-head";
+      element(head,"b",(i+1)+". "+item.Asset);
+      element(head,"b",usd.format(item.PnL)).className = item.PnL<0 ? "ag-loss" : "ag-profit";
+      const dates = item.OpenDates?.join("、") || "开仓日未知";
+      element(main,"span",dates+" → "+item.Date).className = "ag-dates";
+      element(main,"span",[item.Side==="short"?"卖出开仓":"买入开仓",item.OptionType.toUpperCase(),item.Strike,"到期 "+item.Expiration].join(" · ")).className = "ag-contract";
+      const foot = element(row,"div");
+      foot.className = "ag-actions";
+      button(foot,"买卖点",()=>showTrade(turn,i+1,"chart",row));
+      button(foot,"交易记录",()=>showTrade(turn,i+1,"locate",row));
+      element(foot,"span").className = "ag-state";
+      element(row,"div").className = "ag-note";
+    });
   }
   function historyOptions(threads) {
     $("history").replaceChildren(new Option("新对话 · 查看历史","0"));
@@ -72,7 +129,8 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
       return;
     }
     log.replaceChildren();
-    for (const t of data.turns) {message(t.Question,true);message(t.Answer);}
+    for (const t of data.turns) {message(t.Question,true);tradeCards(message(t.Answer),t.ID,t.Charts);}
+    log.scrollTop=log.scrollHeight;
     if (!data.turns.length) {
       const card = message("我可以帮你查交易、打开页面，或记住你的交易理念。\n");
       for (const text of ["工作台有哪些功能？","查看近三个月交易表现","近三个月交易是否符合我的理念？","打开复盘总览","如何按天查看盈亏？"]) {
@@ -137,7 +195,6 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
       }
       if (reply?.Trace) answer+="\n\n"+reply.Trace;
       const card = message(answer);
-      if (reply?.Action==="chart" && innerWidth<1300 && document.getElementById("ag-focus").hidden===false) close();
       if (reply?.Suggestion) {
         const suggestion = reply.Suggestion;
         const controls = element(card,"div",suggestion+"\n");
@@ -147,7 +204,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         });
         button(controls,"忽略",()=>controls.remove());
       }
-      if (reply?.Samples?.length && reply.Action !== "selected") {
+      if (!reply?.Charts?.length && reply?.Samples?.length && reply.Action !== "selected") {
         const details = element(card,"details");
         element(details,"summary","查看交易证据 · "+reply.Samples.length+" 笔");
         reply.Samples.forEach((label,i)=>button(details,label,()=>{
@@ -159,7 +216,17 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
       log.scrollTop = log.scrollHeight;
       status("");
       try {
-        thread = await api("append",{thread,question:q,answer,scope:reply?.Scope});
+        const saved = await api("append",{thread,question:q,answer,scope:reply?.Scope,charts:reply?.Charts});
+        thread = saved.Thread ?? saved;
+        if (reply?.Charts?.length) {
+          tradeCards(card,saved.ID,reply.Charts);
+          refresh();
+          log.scrollTop += card.getBoundingClientRect().top-log.getBoundingClientRect().top;
+          if (reply.Action==="chart" && innerWidth<1300 && context().selected===reply.Keys[0]) {
+            returnRow=card.querySelector(".ag-trade");
+            close();
+          }
+        }
         historyOptions((await api("state",{thread:0})).threads);
       } catch(e) { status("未能保存对话。"+e.message); }
     } catch(e) {
@@ -174,7 +241,11 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     document.body.classList.add("ag-visible");
     refresh();
     if (!log.childElementCount && !busy) load(thread).catch(report);
-    input.focus();
+    if (returnRow?.isConnected) {
+      returnRow.scrollIntoView({block:"nearest"});
+      returnRow.querySelector(".ag-chart").focus({preventScroll:true});
+      returnRow=undefined;
+    } else if (innerWidth>=760) input.focus();
   };
   $("close").onclick = ()=>{pending++;close();};
   $("history").onchange = e=>load(Number(e.target.value)).catch(report);

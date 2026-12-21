@@ -856,6 +856,19 @@
 @media(min-width:1300px){body.ag-visible {padding-right:390px}}
 @media(max-width:760px){#ag-open{bottom:84px;right:14px} #ag-panel{padding-bottom:max(16px,env(safe-area-inset-bottom))}}
 
-#ag-ranks { display:flex; flex-wrap:wrap; gap:6px; width:100%; }
-#ag-ranks button { font-size:13px; font-variant-numeric:tabular-nums; }
-#ag-ranks button[aria-pressed="true"] { color:white; background:var(--green); border-color:var(--green); }
+#ag-panel .ag-trade-group { display:grid; gap:9px; margin-top:12px; white-space:normal; }
+#ag-panel .ag-trade { background:var(--paper); border:1px solid #dde6e0; border-radius:12px; overflow:hidden; }
+#ag-panel .ag-trade.is-active { border-color:var(--green); box-shadow:inset 3px 0 var(--green); }
+#ag-panel .ag-chart { display:grid; width:100%; gap:4px; padding:11px 13px 8px; border:none; margin:0; background:transparent; color:var(--ink); }
+#ag-panel .ag-chart:hover { background:var(--green-soft); }
+#ag-panel .ag-chart:focus-visible { outline-offset:-3px; }
+#ag-panel .ag-head, #ag-panel .ag-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+#ag-panel .ag-head { justify-content:space-between; font-size:15px; font-variant-numeric:tabular-nums; }
+.ag-profit,.ag-state { color:var(--green); }
+.ag-loss { color:var(--red); }
+.ag-contract,.ag-note,.ag-state { font-size:12px; }
+.ag-contract,.ag-note { color:#596960; }
+#ag-panel .ag-actions { padding:0 10px 9px; }
+#ag-panel .ag-actions button { padding:5px 8px; font-size:12px; margin:0; }
+#ag-panel .ag-state { margin-left:auto; }
+.ag-note:not(:empty) { padding:0 12px 10px; }

@@ -13,11 +13,15 @@ const agentSchema = `
 CREATE TABLE IF NOT EXISTS agent_threads(id INTEGER PRIMARY KEY AUTOINCREMENT,owner INTEGER NOT NULL,title TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_scopes(thread INTEGER PRIMARY KEY REFERENCES agent_threads(id), body BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_turns(id INTEGER PRIMARY KEY,thread INTEGER NOT NULL REFERENCES agent_threads(id),question TEXT NOT NULL,answer TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_turn_cards(turn INTEGER PRIMARY KEY REFERENCES agent_turns(id) ON DELETE CASCADE,body BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS agent_history ON agent_turns(thread,id);
 CREATE TABLE IF NOT EXISTS agent_memories(id INTEGER PRIMARY KEY AUTOINCREMENT,owner INTEGER NOT NULL,kind TEXT NOT NULL,body TEXT NOT NULL,source TEXT NOT NULL,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 `
 
 type agentInput struct {
+	Charts                                                     []agentChartItem
+	Position                                                   int
+	Target                                                     string
 	decision                                                   *agentDecision
 	Scope                                                      *agentRange
 	Op, Question, Answer, Kind, Body, Account, Selected, Today string
@@ -30,7 +34,12 @@ type agentItem struct {
 	ID         int64
 	Kind, Body string
 }
-type agentTurn struct{ Question, Answer string }
+type agentTurn struct {
+	ID               int64
+	Question, Answer string
+	Charts           []agentChartItem
+}
+type agentSavedTurn struct{ Thread, ID int64 }
 
 func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 	owner, _ := r.Context().Value(researchOwner{}).(int64)
@@ -94,12 +103,27 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	case "card":
+		result, err = s.openAgentCard(ctx, owner, in)
+		if err != nil {
+			writeError(w, 422, err.Error())
+			return
+		}
 	case "append":
+		if !validAgentCards(in) {
+			writeError(w, 400, "交易卡片无效")
+			return
+		}
 		if in.Question == "" || len(in.Question) > 8000 || in.Answer == "" {
 			writeError(w, 400, "消息无效")
 			return
 		}
-		result, err = s.appendAgentTurn(ctx, owner, in)
+		var saved agentSavedTurn
+		saved, err = s.appendAgentTurn(ctx, owner, in)
+		result = saved.Thread
+		if len(in.Charts) > 0 {
+			result = saved
+		}
 	case "ask":
 		if in.Question == "" || len(in.Question) > 8000 {
 			writeError(w, 400, "请确认模型使用范围并填写问题")
@@ -134,33 +158,47 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-func (s *service) appendAgentTurn(ctx context.Context, owner int64, in agentInput) (int64, error) {
+func (s *service) appendAgentTurn(ctx context.Context, owner int64, in agentInput) (agentSavedTurn, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return agentSavedTurn{}, err
 	}
 	defer tx.Rollback()
 	if in.Thread == 0 {
 		title := []rune(in.Question)
 		res, e := tx.ExecContext(ctx, "INSERT INTO agent_threads(owner,title) VALUES(?,?)", owner, string(title[:min(len(title), 36)]))
 		if e != nil {
-			return 0, e
+			return agentSavedTurn{}, e
 		}
 		in.Thread, err = res.LastInsertId()
 		if err != nil {
-			return 0, err
+			return agentSavedTurn{}, err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO agent_turns(thread,question,answer) VALUES(?,?,?)", in.Thread, in.Question, in.Answer); err != nil {
-		return 0, err
+	res, err := tx.ExecContext(ctx, "INSERT INTO agent_turns(thread,question,answer) VALUES(?,?,?)", in.Thread, in.Question, in.Answer)
+	if err != nil {
+		return agentSavedTurn{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return agentSavedTurn{}, err
+	}
+	if len(in.Charts) > 0 {
+		body, e := json.Marshal(savedAgentCards{Account: in.Scope.Account, Items: in.Charts})
+		if e != nil {
+			return agentSavedTurn{}, e
+		}
+		if _, e = tx.ExecContext(ctx, "INSERT INTO agent_turn_cards(turn,body) VALUES(?,?)", id, body); e != nil {
+			return agentSavedTurn{}, e
+		}
 	}
 	if in.Scope != nil {
 		raw, _ := json.Marshal(in.Scope)
 		if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO agent_scopes(thread,body) VALUES(?,?)", in.Thread, raw); err != nil {
-			return 0, err
+			return agentSavedTurn{}, err
 		}
 	}
-	return in.Thread, tx.Commit()
+	return agentSavedTurn{Thread: in.Thread, ID: id}, tx.Commit()
 }
 func (s *service) agentItems(ctx context.Context, owner int64, memory bool) ([]agentItem, error) {
 	query := "SELECT id,'',title FROM agent_threads WHERE owner=? ORDER BY id DESC"
@@ -189,7 +227,7 @@ func (s *service) agentItems(ctx context.Context, owner int64, memory bool) ([]a
 	return out, rows.Err()
 }
 func (s *service) agentHistory(ctx context.Context, id int64, limit int) ([]agentTurn, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT question,answer FROM (SELECT * FROM agent_turns WHERE thread=? ORDER BY id DESC LIMIT ?) ORDER BY id", id, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT t.id,t.question,t.answer,c.body FROM (SELECT * FROM agent_turns WHERE thread=? ORDER BY id DESC LIMIT ?) t LEFT JOIN agent_turn_cards c ON t.id=c.turn ORDER BY t.id", id, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -197,8 +235,13 @@ func (s *service) agentHistory(ctx context.Context, id int64, limit int) ([]agen
 	out := []agentTurn{}
 	for rows.Next() {
 		var t agentTurn
-		if err := rows.Scan(&t.Question, &t.Answer); err != nil {
+		var raw []byte
+		if err := rows.Scan(&t.ID, &t.Question, &t.Answer, &raw); err != nil {
 			return nil, err
+		}
+		var cards savedAgentCards
+		if len(raw) > 0 && json.Unmarshal(raw, &cards) == nil {
+			t.Charts = cards.Items
 		}
 		out = append(out, t)
 	}
