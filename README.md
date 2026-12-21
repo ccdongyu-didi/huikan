@@ -55,6 +55,8 @@ flowchart TB
 
     subgraph Backend["Go 服务 · 本机运行或 Docker 单容器"]
         API["同源 HTTP API"]
+        API -->|GET /api/positions| Positions["按账户查看日终持仓"]
+        Positions --> Snapshots[("持仓快照与合约资料")]
         Trades["交易管理与 IBKR 批量导入"]
         Market["行情与市场事件"]
         Review["Eino 复盘 Graph · ToolsNode"]
@@ -149,6 +151,7 @@ Compose 读取 `data/huikan.env`，首次创建容器身份库前单独填写初
 | 登录注册 | `POST /api/auth/register`、`/api/auth/login`、`/api/auth/change-password`、`/api/auth/logout`，`GET /api/me` |
 | 系统管理 | `GET /admin`、`GET/POST /api/admin/invites`、`POST /api/admin/invites/revoke`、`GET/POST /api/admin/users` |
 | 服务健康 | `GET /api/health` |
+| 当前持仓 | `GET /api/positions?account=…` 返回可选账户、目标交易日、实际快照日、配置状态和合约行。省略账户时默认按编号排序的首个账户。 |
 | 交易记录 | `GET /api/trades`、`POST /api/trades`、`PUT /api/trades/{id}`、`DELETE /api/trades/{id}` |
 | IBKR 批量导入 | `POST /api/import/ibkr` |
 | 买卖点日线 | `GET /api/market/candles` |
@@ -249,6 +252,12 @@ Compose 读取 `data/huikan.env`，首次创建容器身份库前单独填写初
 组合总盈亏 = 已实现盈亏 + 未实现盈亏。未实现盈亏按逐批剩余张数与开仓权益金计算，并计入剩余张数对应的开仓费。短腿历史净现金流包含已归档的期权收付和费用，单独列在资金明细中。需要最新同日快照和相符的账户持仓张数才能显示持仓估值。缺报价会保留已知张数。结算尚未核对时显示提示；行权或指派产生的交割头寸与成本需要继续核对，当前组合估值留空。时间线显示券商结算交易 ID。
 
 ### 导入或同步日终持仓
+
+在「交易记录 → 当前持仓」选择账户。页面按实际报表日展示剩余美元期权，按自然日计算到期天数。数据滞后时请从持仓页进入数据同步。首次打开交易记录默认显示已平仓，之后记住手动选择。持仓只读，浮盈亏不计入已平仓统计。
+
+按标的、类型、方向、到期时间和盈亏筛选后，各标的与全部匹配合约分别汇总。净市值按带方向张数 × 乘数 × 日终价计算。优先使用券商未实现盈亏，缺失时用同日单位价差 × 带方向张数 × 乘数估算。各金额单独显示可计算合约数，无可用值时显示「—」。折叠和分页不改变范围。
+
+建议在下方 Summary 增选 Underlying Symbol、Put/Call、Strike、Expiry、Cost Basis Price、Cost Basis Money、Position Value 和 FIFO Unrealized PNL 后重新同步。旧快照仍能查看数量，合约资料可从截至报表日的归档成交补齐。
 
 1. 创建 IBKR **Activity Flex Query**，输出 XML，选择最近一个营业日。选中 [Open Positions](https://ibkrguides.com/reportingreference/reportguide/open%20positionsfq.htm)，使用账户级 **Summary**，关闭按模型或按日分列。包含 Account ID、Report Date、Asset Class、Currency、Conid、Quantity、Side、Multiplier、Mark Price 和 Level of Detail。使用真实账户编号，Date Format 可选 `yyyyMMdd` 或 `yyyy-MM-dd`。
 2. 要导入到期、行权与指派，可同选 [Option Exercises, Assignments and Expirations](https://www.ibkrguides.com/reportingreference/reportguide/options_exercises_expirations_fq.htm)，包含 Account ID、Currency、Asset Class、Conid、Put/Call、Date、Transaction Type、Trade ID、Quantity、Trade Price 和 Comm/Tax。导入某个历史区间的结算也可使用独立 XML。

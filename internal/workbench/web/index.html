@@ -218,6 +218,12 @@
         </article>
 
         <section class="panel trades-panel" id="trades-section">
+          <nav id="position-tabs" aria-label="交易记录视图" hidden>
+            <button type="button" id="position-open">当前持仓</button>
+            <button type="button" id="position-closed">已平仓</button>
+          </nav>
+          <div id="position-panel" hidden></div>
+          <div id="closed-panel">
           <div class="trades-header">
             <div><h2 class="panel-title">交易记录</h2><p class="panel-subtitle">逐笔回看，找到值得保留的好习惯</p></div>
             <div class="trade-filters">
@@ -269,6 +275,7 @@
               <span id="trade-page-status" aria-live="polite"></span>
               <button class="button-secondary" id="trade-next-page" type="button" disabled>下一页</button>
             </nav>
+          </div>
           </div>
         </section>
       </div>
@@ -1079,6 +1086,7 @@
     </form>
   </aside>
   <script src="/assets/agent.js"></script>
+  <script src="/assets/positions.js"></script>
   <script src="/assets/app.js"></script>
 </body>
 </html>

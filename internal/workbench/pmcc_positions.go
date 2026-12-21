@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS pmcc_settlements (
 );`
 
 type pmccPosition struct {
+	PositionDetails
 	Quantity   float64  `json:"quantity"`
 	Multiplier float64  `json:"multiplier"`
 	Mark       *float64 `json:"mark,omitempty"`
@@ -57,6 +58,7 @@ type pmccSettlement struct {
 }
 
 type pmccPositionXML struct {
+	PositionFields
 	Account    string `xml:"accountId,attr"`
 	Currency   string `xml:"currency,attr"`
 	Category   string `xml:"assetCategory,attr"`
@@ -195,7 +197,7 @@ func parsePMCCPosition(row pmccPositionXML) (pmccPosition, error) {
 	if err != nil {
 		return pmccPosition{}, err
 	}
-	return pmccPosition{Quantity: quantity, Multiplier: multiplier, Mark: mark}, nil
+	return pmccPosition{PositionDetails: row.details(), Quantity: quantity, Multiplier: multiplier, Mark: mark}, nil
 }
 
 func pmccOptionalPrice(raw string) (*float64, error) {

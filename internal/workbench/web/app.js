@@ -777,6 +777,7 @@
         $("#side-filter").value = "all";
         $("#result-filter").value = "all";
         tradePage = 1;
+        positions.locateClosed();
         navigateView("trades");
       }
 
@@ -1239,6 +1240,7 @@
         $("#side-filter").value = "all";
         $("#result-filter").value = "all";
         tradePage = 1;
+        positions.locateClosed();
         navigateView("trades");
       }
 
@@ -2577,6 +2579,7 @@
         tradePage = Math.floor(index / Number($("#trade-page-size").value)) + 1;
         if (key.startsWith("close:")) expandedClosings.add(key.slice(6));
         renderTrades();
+        positions.locateClosed();
         showView("trades");
         const row = [...$("#trade-rows").querySelectorAll("[data-review-row]")]
           .find((item) => item.dataset.reviewRow === key);
@@ -4257,8 +4260,12 @@
         }
       });
 
+      const positions = createPositionPanel(apiRequest, escapeHTML, account =>
+        navigateView("import", "trades", {kind: "positions", scope: {id: account, currency: "USD"}}));
+
       function showView(view, scroll = true) {
         currentView = view;
+        positions.enter(view);
         if (view !== "spy") {
           clearAgentFocus();
           pendingSPYReview = undefined;
@@ -4377,6 +4384,7 @@
         return {page,account:account || "",selected,today:localDateString()};
       }
       function agentLocate(key) {
+        positions.locateClosed();
         let index = filteredTrades().findIndex(t => reviewTradeKey(t) === key);
         if (index < 0 || currentView !== "trades") {
           if (!trades.some(t => reviewTradeKey(t) === key)) throw Error("交易已不存在");
@@ -4485,6 +4493,7 @@
           $("#trade-head th[aria-sort]")?.removeAttribute("aria-sort");
           $('#trade-head [data-sort="'+field+'"]').parentElement.setAttribute("aria-sort",descending?"descending":"ascending");
         }
+        positions.locateClosed();
         navigateView("trades");
         const rows = filteredTrades();
         if (currentView !== "trades" || !matches(rows)) throw Error("页面筛选与查询不一致，请刷新后重试");
