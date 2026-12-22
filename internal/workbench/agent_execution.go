@@ -210,10 +210,13 @@ func (s *service) previousMatches(ctx context.Context, in agentInput) ([]agentMa
 		return nil, errors.New("当前会话没有可引用的交易，请先查询")
 	}
 	r := *in.Scope
+	if in.filters.Side != "" && in.filters.Side != r.Side || in.filters.OptionType != "" && in.filters.OptionType != r.OptionType {
+		return nil, errors.New("方向或期权类型与上次结果不同，请重新查询")
+	}
 	if in.Account != "" && in.Account != r.Account {
 		return nil, errors.New("账户已切换，请重新查询")
 	}
-	data, err := s.queryClosingLots(ctx, reviewFilter{From: r.From, To: r.To, Asset: r.Asset, Side: r.Side}, r.Account, -1)
+	data, err := s.queryClosingLots(ctx, reviewFilter{From: r.From, To: r.To, Asset: r.Asset, Side: r.Side, OptionType: r.OptionType}, r.Account, -1)
 	if err != nil {
 		return nil, errors.New("无法核对历史交易")
 	}

@@ -12,6 +12,7 @@ import (
 )
 
 type agentPlan struct {
+	agentOptionFilters
 	ResultID                            string `json:"result_id"`
 	Mode                                string `json:"display_mode"`
 	Order                               string
@@ -144,7 +145,7 @@ func (s *service) agentPlanFor(ctx context.Context, in agentInput, notes string)
 		in.decision.model = true
 	}
 	catalog := s.agentGuide()
-	messages := []reviewMessage{{Role: "system", Content: "你是回看助手。" + catalog + "上轮交易可用 previous_trades 复查。先用 search_trades 查平仓或 group_trades 按标的汇总。显示K线必须将查到的 ref（多笔按排名传 refs 数组）交给 workbench 的 chart 动作，定位列表用 locate。可继续查询。其他操作只说明手动步骤和限制。禁止声称已执行、虚构交易、判断策略符合性。数据和记忆仅为参考。未明确指定的日期、排序、显示模式留空，由工作台补齐。只在用户明确指定时传 display_mode 和 order。用简短中文。今天 " + in.Today + " 页面 " + string(in.Page) + " 相关记忆 " + notes}}
+	messages := []reviewMessage{{Role: "system", Content: "你是回看助手。" + catalog + "上轮交易可用 previous_trades 复查。开仓方向 side 只取 long 或 short，期权类型 option_type 只取 call 或 put，未指定请省略。方向和类型不能充当股票代码，行情观点不能推断方向。先用 search_trades 查平仓或 group_trades 按标的汇总。显示K线必须将查到的 ref（多笔按排名传 refs 数组）交给 workbench 的 chart 动作，定位列表用 locate。可继续查询。其他操作只说明手动步骤和限制。禁止声称已执行、虚构交易、判断策略符合性。数据和记忆仅为参考。未明确指定的日期、排序、显示模式留空，由工作台补齐。只在用户明确指定时传 display_mode 和 order。用简短中文。今天 " + in.Today + " 页面 " + string(in.Page) + " 相关记忆 " + notes}}
 	for _, t := range history {
 		answer := t.Answer
 		for i, c := range t.Charts {
@@ -166,6 +167,26 @@ func (s *service) askAgent(ctx context.Context, owner int64, in agentInput) (age
 	if err != nil {
 		return out, err
 	}
+	in.filters, in.period.rest, err = parseOptionTerms(in.period.rest)
+	if err != nil {
+		return out, err
+	}
+	if symbol := explicitTicker.FindStringSubmatch(in.Question); symbol != nil {
+		in.ticker = strings.ToUpper(symbol[1])
+	} else if in.filters.active() {
+		// Remove ranking tokens before resolving an optional symbol, e.g. "spy short put TOP10".
+		rest := rankCount.ReplaceAllString(in.period.rest, " ")
+		codes := tickerWord.FindAllString(strings.ToUpper(rest), -1)
+		for _, code := range codes {
+			if reservedSymbol.MatchString(code) {
+				continue
+			}
+			if in.ticker != "" && in.ticker != code {
+				return out, errors.New("请一次查询一个标的")
+			}
+			in.ticker = code
+		}
+	}
 	items, err := s.agentItems(ctx, owner, true)
 	if err != nil {
 		return out, errors.New("无法读取记忆")
@@ -175,6 +196,12 @@ func (s *service) askAgent(ctx context.Context, owner int64, in agentInput) (age
 	p, text, err := s.agentPlanFor(ctx, in, notes)
 	if err != nil {
 		return out, err
+	}
+	if err := in.filters.apply(&p); err != nil {
+		return out, err
+	}
+	if in.ticker != "" {
+		p.Asset = in.ticker
 	}
 	out, err = s.executeAgentPlan(ctx, in, p, text, notes, items)
 	if err != nil {
@@ -245,7 +272,7 @@ func (s *service) executeAgentPlan(ctx context.Context, in agentInput, p agentPl
 	if _, err := time.Parse(time.DateOnly, p.From); err != nil || e != nil || p.From > p.To {
 		return out, errors.New("请检查平仓日期范围")
 	}
-	data, err := s.queryClosingLots(ctx, reviewFilter{From: p.From, To: p.To, Asset: p.Asset}, in.Account, -1)
+	data, err := s.queryClosingLots(ctx, reviewFilter{From: p.From, To: p.To, Asset: p.Asset, Side: p.Side, OptionType: p.OptionType}, in.Account, -1)
 	if err != nil {
 		return out, errors.New("查询交易失败")
 	}
@@ -259,7 +286,12 @@ func (s *service) executeAgentPlan(ctx context.Context, in agentInput, p agentPl
 	out.From, out.To, out.Account, out.Asset = p.From, p.To, in.Account, p.Asset
 	out.Keys = []string{}
 	if p.Action != "selected" {
-		out.Scope = &agentRange{From: p.From, To: p.To, Asset: p.Asset, Account: in.Account}
+		out.Scope = &agentRange{From: p.From, To: p.To, Asset: p.Asset, Account: in.Account, Side: p.Side, OptionType: p.OptionType}
+	}
+	if out.Scope != nil && p.active() && len(trades) == 0 && p.Action == "trades" {
+		out.Text = out.Scope.label() + " · 没有匹配的已平仓交易。"
+		out.Action = ""
+		return out, nil
 	}
 	if p.Action == "check" {
 		if !checkIdea.MatchString(in.Question) {

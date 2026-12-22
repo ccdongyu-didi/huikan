@@ -4490,7 +4490,10 @@
         if (!["trades","check"].includes(reply.Action)) throw Error("不支持该操作");
         if (serverError) throw Error(serverError);
         const keys = new Set(reply.Keys);
-        const label = [reply.Account || "全部账户", reply.Asset, "期权平仓", (reply.From==="0001-01-01"?"全部历史":reply.From) + " 至 " + reply.To].filter(Boolean).join(" · ");
+        const side = reply.Scope?.Side;
+        const right = reply.Scope?.OptionType;
+        const label = [reply.Account || "全部账户", reply.Asset, side==="short"?"Short":side==="long"?"Long":"",
+          right==="call"?"Call":right==="put"?"Put":"", "期权平仓", (reply.From==="0001-01-01"?"全部历史":reply.From) + " 至 " + reply.To].filter(Boolean).join(" · ");
         const matches = rows => rows.length === keys.size && Math.abs(rows.reduce((total,t)=>total+calcPnl(t),0)-reply.PnL)<0.005;
         if (!matches(groupClosedTrades(trades).filter(t=>keys.has(reviewTradeKey(t))))) throw Error("本地交易已变化，请刷新后重试");
         clearIBKRBatch();
@@ -4501,7 +4504,8 @@
         }
         $("#drawdown-trade-range").textContent = reply.ResultKind ? label + " · 按对话结果筛选 " + keys.size + " 笔" : label;
         $("#trade-search").value = "";
-        $("#side-filter").value = $("#result-filter").value = "all";
+        $("#side-filter").value = "all";
+        $("#result-filter").value = "all";
         tradePage = 1;
         if (["pnl_asc","pnl_desc","date_desc"].includes(reply.Order)) {
           const field = reply.Order==="date_desc" ? "date" : "pnl";

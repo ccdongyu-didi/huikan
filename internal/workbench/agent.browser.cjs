@@ -185,6 +185,14 @@ const assert=require("node:assert/strict");
  assert.equal(await p.innerText("#page-title"),"复盘总览");
  assert.match(await p.innerText("#ag-log article:last-child"),/页面操作未完成/);
  assert.equal(await recent.count(),10);
+ await send("在交易记录中筛选全部历史 SPY SHORT PUT 盈利 Top10");
+ assert.equal(await recent.count(),1);
+ assert.match(await recent.first().innerText(),/卖出开仓 · PUT/);
+ assert.match(await p.innerText("#drawdown-trade-range"),/Short · Put/);
+ assert.deepEqual(await keys(table),["close:short-close"]);
+ await send("全部历史 SPY Long Put 亏损 Top10");
+ assert.match(await p.innerText("#ag-log article:last-child"),/没有匹配/);
+ assert.equal(await recent.count(),0);
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

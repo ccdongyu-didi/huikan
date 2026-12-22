@@ -13,8 +13,8 @@ import (
 )
 
 type agentRange struct {
-	Keys                                           []string
-	From, To, Account, Asset, Side, Result, Search string
+	Keys                                                       []string
+	From, To, Account, Asset, Side, OptionType, Result, Search string
 }
 type agentMatch struct {
 	Trade reviewClosing
@@ -36,10 +36,10 @@ var compoundRank = regexp.MustCompile("收益率|亏损率|百分比|回报率|�
 
 func localTradePlan(in agentInput) (agentPlan, bool) {
 	q := in.period.rest
-	if q == "" {
+	if q == "" && !in.filters.active() {
 		q = in.Question
 	}
-	p := agentPlan{Action: "results", Limit: 1, Sort: "largest_loss"}
+	p := agentPlan{agentOptionFilters: in.filters, Action: "results", Limit: 1, Sort: "largest_loss"}
 	if otherPeriod.MatchString(q) || compoundRank.MatchString(q) {
 		return agentPlan{}, false
 	}
@@ -55,6 +55,8 @@ func localTradePlan(in agentInput) (agentPlan, bool) {
 	} else if count := recentCount.FindStringSubmatch(q); count != nil && !groupedQuestion.MatchString(q) && !profitWord.MatchString(q) && !lossWord.MatchString(q) {
 		p.Limit = agentNumber(count[1])
 		p.Sort = "recent"
+	} else if in.filters.active() && optionList.MatchString(tickerWord.ReplaceAllString(strings.ToUpper(q), "")) {
+		p.Action = "trades"
 	} else if strings.Contains(q, "交易") && (strings.Contains(q, "全部") || strings.Contains(q, "所有")) && followWords.MatchString(q) {
 		return agentPlan{Action: "follow"}, true
 	} else {
@@ -72,10 +74,21 @@ func localTradePlan(in agentInput) (agentPlan, bool) {
 		p.Limit = -1
 	}
 	p.Asset = tickerWord.FindString(q)
+	if in.ticker != "" {
+		p.Asset = in.ticker
+	}
 	return p, true
 }
 
 func (s *service) agentMatches(ctx context.Context, in agentInput, p agentPlan) ([]agentMatch, agentRange, error) {
+	if err := in.filters.apply(&p); err != nil {
+		return nil, agentRange{}, err
+	}
+	if in.ticker != "" {
+		p.Asset = in.ticker
+	} else if reservedSymbol.MatchString(p.Asset) {
+		return nil, agentRange{}, errors.New("方向和期权类型不能作为标的，若要按同名代码查询请加 $")
+	}
 	in.resolvePeriod(&p)
 	var page struct {
 		From, To, Asset, Side, Result, Search string
@@ -101,6 +114,9 @@ func (s *service) agentMatches(ctx context.Context, in agentInput, p agentPlan) 
 		if scope.Side == "" || scope.Side == "all" {
 			scope.Side = prior.Side
 		}
+		if scope.OptionType == "" {
+			scope.OptionType = prior.OptionType
+		}
 		if scope.Result == "" || scope.Result == "all" {
 			scope.Result = prior.Result
 		}
@@ -117,6 +133,12 @@ func (s *service) agentMatches(ctx context.Context, in agentInput, p agentPlan) 
 	}
 	if p.Asset != "" {
 		scope.Asset = p.Asset
+	}
+	if p.Side != "" {
+		scope.Side = p.Side
+	}
+	if p.OptionType != "" {
+		scope.OptionType = p.OptionType
 	}
 	if p.Action == "follow" && scope.Asset == "" {
 		return nil, scope, errors.New("请先指定标的")
@@ -151,7 +173,7 @@ func (s *service) agentMatches(ctx context.Context, in agentInput, p agentPlan) 
 			return nil, scope, errors.New("请先清除笔记搜索或使用全部历史")
 		}
 	}
-	data, err := s.queryClosingLots(ctx, reviewFilter{From: scope.From, To: scope.To, Asset: scope.Asset, Side: scope.Side}, scope.Account, -1)
+	data, err := s.queryClosingLots(ctx, reviewFilter{From: scope.From, To: scope.To, Asset: scope.Asset, Side: scope.Side, OptionType: scope.OptionType}, scope.Account, -1)
 	if err != nil {
 		return nil, scope, errors.New("加载平仓失败")
 	}
@@ -219,7 +241,9 @@ func (r agentRange) label() string {
 	if r.From == "0001-01-01" {
 		dates = "全部历史至 " + r.To
 	}
-	for _, v := range []string{r.Asset, r.Side, r.Result, r.Search} {
+	side := map[string]string{"long": "Long（买入开仓）", "short": "Short（卖出开仓）"}[r.Side]
+	right := map[string]string{"call": "Call", "put": "Put"}[r.OptionType]
+	for _, v := range []string{r.Asset, side, right, r.Result, r.Search} {
 		if v != "" && v != "all" {
 			dates += " · " + v
 		}
@@ -275,7 +299,7 @@ func (s *service) resolveAgentTrade(ctx context.Context, in agentInput, p agentP
 		t := rows[0].Trade
 		label := r.label()
 		r.Asset = t.Asset
-		return agentReply{Text: fmt.Sprintf("%s\n%s 合计净盈亏 %.2f USD", label, t.Asset, t.NetPnL), Scope: &r}, nil
+		return agentReply{PnL: t.NetPnL, Text: fmt.Sprintf("%s\n%s 合计净盈亏 %.2f USD", label, t.Asset, t.NetPnL), Scope: &r}, nil
 	}
 	if p.Action == "follow" {
 		out := agentReply{Action: "trades", From: r.From, To: r.To, Asset: r.Asset, Account: r.Account, Scope: &r}
@@ -300,7 +324,10 @@ func agentTool(name, description string, props map[string]any, required ...strin
 }
 func agentDefinitions() []any {
 	str := map[string]string{"type": "string"}
-	query := map[string]any{"asset": str, "from": str, "to": str, "months": map[string]string{"type": "integer"}}
+	query := map[string]any{
+		"side":        map[string]any{"type": "string", "enum": []string{"long", "short"}, "description": "开仓方向，买入 long，卖出 short"},
+		"option_type": map[string]any{"type": "string", "enum": []string{"call", "put"}, "description": "期权类型，与开仓方向独立"},
+		"asset":       str, "from": str, "to": str, "months": map[string]string{"type": "integer"}}
 	tools := []any{}
 	for _, spec := range [][2]string{{"search_trades", "查询平仓，返回最多12个真实引用 ref"}, {"group_trades", "按标的汇总净盈亏"}} {
 		props := map[string]any{"sort": map[string]any{"type": "string", "enum": []string{"largest_loss", "largest_gain", "recent"}}}
@@ -347,7 +374,7 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 		}
 		if msg.ToolCalls[0].Function.Name == "workbench" {
 			var selection agentPlan
-			if json.Unmarshal([]byte(msg.ToolCalls[0].Function.Arguments), &selection) != nil {
+			if decodeAgentTool(msg.ToolCalls[0].Function.Arguments, &selection) != nil || in.filters.apply(&selection) != nil {
 				return agentPlan{}, "", bad
 			}
 			if selection.Action == "results" {
@@ -363,7 +390,7 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 				}
 				for _, call := range msg.ToolCalls {
 					var a agentPlan
-					if call.Function.Name != "workbench" || json.Unmarshal([]byte(call.Function.Arguments), &a) != nil || a.Action != selection.Action {
+					if call.Function.Name != "workbench" || decodeAgentTool(call.Function.Arguments, &a) != nil || in.filters.apply(&a) != nil || a.Action != selection.Action {
 						return agentPlan{}, "", bad
 					}
 					for _, ref := range append(a.Refs, a.Ref) {
@@ -385,7 +412,7 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 				seen := map[string]bool{}
 				for _, call := range msg.ToolCalls {
 					var c agentPlan
-					if call.Function.Name != "workbench" || json.Unmarshal([]byte(call.Function.Arguments), &c) != nil || c.Action != "chart" {
+					if call.Function.Name != "workbench" || decodeAgentTool(call.Function.Arguments, &c) != nil || in.filters.apply(&c) != nil || c.Action != "chart" {
 						return first, "", bad
 					}
 					ids := c.Refs
@@ -420,7 +447,7 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 		messages = append(messages, msg)
 		for _, call := range msg.ToolCalls {
 			var p agentPlan
-			if json.Unmarshal([]byte(call.Function.Arguments), &p) != nil {
+			if decodeAgentTool(call.Function.Arguments, &p) != nil {
 				return p, "", bad
 			}
 			switch call.Function.Name {
@@ -488,7 +515,7 @@ func (s *service) runAgentTools(ctx context.Context, in agentInput, key string, 
 						return p, "", e
 					}
 				}
-				body, _ := json.Marshal(map[string]any{"result_id": resultID, "count": len(rows), "results": brief, "from": r.From, "to": r.To})
+				body, _ := json.Marshal(map[string]any{"result_id": resultID, "side": r.Side, "option_type": r.OptionType, "count": len(rows), "results": brief, "from": r.From, "to": r.To})
 				messages = append(messages, reviewMessage{Role: "tool", ToolCallID: call.ID, Content: string(body)})
 			default:
 				return p, "", bad

@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS agent_memories(id INTEGER PRIMARY KEY AUTOINCREMENT,o
 `
 
 type agentInput struct {
+	filters                                                    agentOptionFilters
+	ticker                                                     string
 	period                                                     agentPeriod
 	Charts                                                     []agentChartItem
 	Position                                                   int
