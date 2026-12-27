@@ -38,7 +38,7 @@ func CloseKey(account, executionID string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(account+"\x00"+executionID)))
 }
 
-func MatchFIFO(fills []Execution, today time.Time) ([]Match, float64, []Pending, error) {
+func sortExecutions(fills []Execution) {
 	sort.Slice(fills, func(i, j int) bool {
 		a, b := fills[i], fills[j]
 		if !a.At.Equal(b.At) {
@@ -50,6 +50,10 @@ func MatchFIFO(fills []Execution, today time.Time) ([]Match, float64, []Pending,
 		}
 		return a.ID < b.ID
 	})
+}
+
+func MatchFIFO(fills []Execution, today time.Time) ([]Match, float64, []Pending, error) {
+	sortExecutions(fills)
 	type lot struct {
 		fill      Execution
 		remaining float64

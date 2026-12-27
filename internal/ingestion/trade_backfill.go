@@ -72,9 +72,15 @@ func ParseTradeBackfillBatch(data []byte, dates calendar.Range) ([]Fill, []strin
 }
 
 func (s *Service) ReadTradeBackfill(ctx context.Context) (*TradeBackfill, error) {
+	return readBackfill(ctx, s.db)
+}
+
+func readBackfill(ctx context.Context, reader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (*TradeBackfill, error) {
 	var payload string
 	job := &TradeBackfill{}
-	err := s.db.QueryRowContext(ctx, `SELECT config_key, payload FROM ibkr_trade_backfill WHERE id=1`).Scan(&job.ConfigKey, &payload)
+	err := reader.QueryRowContext(ctx, `SELECT config_key, payload FROM ibkr_trade_backfill WHERE id=1`).Scan(&job.ConfigKey, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

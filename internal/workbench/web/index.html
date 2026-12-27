@@ -554,9 +554,10 @@
         <div class="panel-heading">
           <div>
             <h2 class="panel-title" id="spy-title">日 K 与期权买卖点</h2>
-            <p class="panel-subtitle">深色圆点为 Long，浅色圆点为 Short。下方绿色为买入，上方红色为卖出。数字为合约张数。</p>
+            <p class="panel-subtitle">深色圆点为 Long，浅色圆点为 Short。下方绿色为买入，上方红色为卖出。数字为合约张数。普通视图点圆点查看交易链路，单笔视图点「查看完整交易链路」。</p>
           </div>
           <div class="chart-controls">
+            <button type="button" class="button-secondary" id="chain-expand" hidden>查看完整交易链路</button>
             <button type="button" class="period-select" id="spy-reset" hidden>显示全部交易</button>
             <select class="period-select" id="spy-range" aria-label="日线时间范围">
               <option value="1">近 1 个月</option><option value="3">近 3 个月</option>
@@ -578,6 +579,25 @@
           <label>结束日期<input class="period-select" id="spy-to" type="date" required></label>
           <button class="button-secondary" type="submit">应用日期</button>
         </form>
+        <dialog id="chain-dialog" aria-labelledby="chain-dialog-title">
+          <div class="panel-heading"><h3 id="chain-dialog-title" class="panel-title">选择成交</h3>
+            <form method="dialog"><button class="button-secondary">取消</button></form></div>
+          <div id="chain-options"></div>
+        </dialog>
+        <p id="chain-notice" class="review-feedback" role="status" hidden></p>
+        <section class="chain-top" id="chain-top" aria-labelledby="chain-title" hidden>
+          <div class="panel-heading"><div><div class="chain-kicker">交易链路 <span id="chain-state"></span></div>
+            <h3 class="panel-title" id="chain-title" tabindex="-1"></h3></div>
+            <button id="chain-exit" class="button-secondary" type="button">退出链路</button>
+          </div>
+          <div id="chain-metrics"></div>
+          <p id="chain-evidence"></p>
+          <p id="chain-warning" role="status" hidden></p>
+          <div class="chain-pages" id="chain-pages" hidden>
+            <button class="button-secondary" id="chain-prev">上一段</button><span id="chain-chunk"></span>
+            <button class="button-secondary" id="chain-next">下一段</button>
+          </div>
+        </section>
         <p class="review-feedback" id="spy-status" role="status"></p>
         <p class="spy-price-readout" id="spy-price-readout" aria-live="polite" hidden>
           <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
@@ -588,6 +608,11 @@
         <label class="spy-pan review-feedback" id="spy-pan" hidden>
           滑动查看日期 <input id="spy-scroll" type="range" min="0" max="0" value="0" aria-controls="spy-chart">
         </label>
+        <section id="chain-timeline" hidden>
+          <div class="panel-heading"><h3 class="panel-title">交易过程</h3><span id="chain-count"></span></div>
+          <p id="chain-missing" role="status" hidden></p>
+          <ol id="chain-events"></ol>
+        </section>
         <div class="spy-details" id="spy-details" hidden>
           <div class="spy-day-controls">
             <label class="review-feedback">查看日期<select class="period-select" id="spy-trade-day"></select></label>
@@ -751,6 +776,7 @@
   <script src="/assets/markdown-it.min.js"></script>
   <script src="/assets/agent.js"></script>
   <script src="/assets/positions.js"></script>
+  <script src="/assets/trade-chain.js"></script>
   <script src="/assets/app.js"></script>
 </body>
 </html>

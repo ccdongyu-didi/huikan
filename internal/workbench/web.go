@@ -50,6 +50,9 @@ var agentJS []byte
 //go:embed web/positions.js
 var positionsJS []byte
 
+//go:embed web/trade-chain.js
+var tradeChainJS []byte
+
 //go:embed web/app.js
 var appJS []byte
 
@@ -103,6 +106,8 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 		name, contentType, content = "agent.js", "text/javascript; charset=utf-8", agentJS
 	case "/assets/positions.js":
 		name, contentType, content = "positions.js", "text/javascript; charset=utf-8", positionsJS
+	case "/assets/trade-chain.js":
+		name, contentType, content = "trade-chain.js", "text/javascript; charset=utf-8", tradeChainJS
 	case "/assets/app.js":
 		name, contentType, content = "app.js", "text/javascript; charset=utf-8", appJS
 	case "/assets/leaps.js":

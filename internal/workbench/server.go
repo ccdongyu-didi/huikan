@@ -71,6 +71,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/api/trade-chain":
+		s.tradeChain(w, r)
+		return
 	case "/api/positions":
 		s.handlePositions(w, r)
 		return

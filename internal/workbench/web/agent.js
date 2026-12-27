@@ -82,7 +82,8 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         note.textContent = "页面已变化，请重新选择。";
         return;
       }
-      const receipt = await apply(reply);
+      const origin={thread,id:turn,position,target};
+      const receipt = await apply({...reply,recheck:()=>api("card",origin)});
       note.textContent = receipt;
       refresh();
       if (innerWidth<1300 && context().selected===row.dataset.key) {returnRow=row;close();}
@@ -187,7 +188,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     status("正在处理…");
     try {
       const remember = q.match(/^(?:请|帮我|请帮我)?记住[：:，,\s]*(.+)$/s);
-      let answer, reply;
+      let answer, reply, cardOrigin;
       if (remember && !/[？?]/.test(q)) {
         const body = remember[1].trim();
         const kind = /规则|必须|禁止|不得|VIX/i.test(body) ? "规则" : /偏好|喜欢|默认/.test(body) ? "偏好" : /经验|教训/.test(body) ? "经验" : "理念";
@@ -208,7 +209,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         if (reply.Action && reply.Action !== "suggest") {
           try {
             if (panel.hidden || token !== pending || JSON.stringify(snapshot)!==JSON.stringify(context())) throw Error("页面或筛选已变化，未执行，请重试。");
-            const receipt = await apply(reply);
+            const receipt = await apply({...reply,recheck:()=>cardOrigin && api("card",cardOrigin)});
             answer = [receipt,reply.Action==="selected" ? reply.Samples[0] : "",answer].filter(Boolean).join("\n");
           } catch (error) {
             if (!reply.Charts?.length) throw error;
@@ -243,6 +244,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         const saved = await api("append",{thread,question:q,answer,scope:reply?.Scope,charts:reply?.Charts});
         thread = saved.Thread ?? saved;
         if (reply?.Charts?.length) {
+          cardOrigin={thread,id:saved.ID,position:1,target:"chart"};
           tradeCards(card,saved.ID,reply.Charts);
           refresh();
           log.scrollTop += card.getBoundingClientRect().top-log.getBoundingClientRect().top;

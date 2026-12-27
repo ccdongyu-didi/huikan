@@ -49,18 +49,27 @@ func (c *Client) ChartCandles(parent context.Context, key Range, now time.Time) 
 	// Keep the open session out of the fallback daily series.
 	key.To = min(key.To, calendar.CompletedSession(now))
 	if key.From <= key.To {
-		backup, backupErr := c.YahooCandles(parent, key)
+		// Leave room for Cboe within the server's 15-second write timeout.
+		yahooCtx, stop := context.WithTimeout(parent, 5*time.Second)
+		backup, backupErr := c.YahooCandles(yahooCtx, key)
+		stop()
 		var complete []Candle
 		for _, candle := range backup {
-			if candle.Low > 0 && candle.Low <= min(candle.Open, candle.Close) && candle.High >= max(candle.Open, candle.Close) {
+			if completeCandle(candle) {
 				complete = append(complete, candle)
 			}
 		}
 		if len(complete) > 0 && (len(candles) == 0 || complete[len(complete)-1].Date >= candles[len(candles)-1].Date) {
 			return complete, "Yahoo Finance", false, nil
 		}
-		if err != nil && backupErr != nil {
-			err = errors.Join(err, backupErr)
+		if len(complete) == 0 && len(candles) == 0 && parent.Err() == nil {
+			equities, cached, cboeErr := c.cboeChart(parent, key, now)
+			if cboeErr == nil {
+				return equities, "Cboe", cached, nil
+			}
+			if err != nil {
+				err = errors.Join(err, backupErr, cboeErr)
+			}
 		}
 	}
 	return candles, source, stale, err
@@ -83,7 +92,7 @@ func (c *Client) Candles(parent context.Context, key Range, now time.Time) ([]Ca
 	client, closeClient := httpx.WithSystemProxy(ctx, c.http)
 	defer closeClient()
 	if Source(key.Symbol) == "Cboe" {
-		candles, err := fetchIndexCandles(ctx, client, key)
+		candles, err := fetchCboeCandles(ctx, client, key)
 		if err == nil {
 			c.Primary.Store(key, candles, now)
 			return candles, false, nil
@@ -182,9 +191,13 @@ func Source(symbol string) string {
 	}
 }
 
-func fetchIndexCandles(ctx context.Context, client *http.Client, key Range) ([]Candle, error) {
+func fetchCboeCandles(ctx context.Context, client *http.Client, key Range) ([]Candle, error) {
+	ticker := key.Symbol
+	if Source(key.Symbol) == "Cboe" {
+		ticker = "_" + ticker
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		"https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/_"+key.Symbol+".json", nil)
+		"https://cdn.cboe.com/api/global/delayed_quotes/charts/historical/"+url.PathEscape(ticker)+".json", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +212,56 @@ func fetchIndexCandles(ctx context.Context, client *http.Client, key Range) ([]C
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("Cboe HTTP %d", response.StatusCode)
 	}
-	return DecodeIndexCandles(io.LimitReader(response.Body, 4<<20), key)
+	body := io.LimitReader(response.Body, 4<<20)
+	if Source(key.Symbol) == "Cboe" {
+		return DecodeIndexCandles(body, key)
+	}
+	// Equity rows have numeric prices, unlike the string-valued index feed.
+	var payload struct {
+		Symbol string
+		Data   []Candle
+	}
+	if err := json.NewDecoder(body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	if payload.Symbol != key.Symbol {
+		return nil, errors.New("Cboe response does not match the requested symbol")
+	}
+	var rows []Candle
+	for _, row := range payload.Data {
+		if key.From <= row.Date && row.Date <= key.To && calendar.IsSession(row.Date) && completeCandle(row) {
+			rows = append(rows, row)
+		}
+	}
+	if len(rows) == 0 {
+		return nil, errors.New("no usable Cboe daily candles")
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Date < rows[j].Date })
+	return rows, nil
+}
+
+func completeCandle(c Candle) bool {
+	return c.Low > 0 && c.Low <= min(c.Open, c.Close) && c.High >= max(c.Open, c.Close)
+}
+
+func (c *Client) cboeChart(parent context.Context, key Range, now time.Time) ([]Candle, bool, error) {
+	c.cboe.Lock()
+	entry, exists := c.cboe.entries[key]
+	c.cboe.Unlock()
+	if exists && now.Sub(entry.fetched) < 5*time.Minute {
+		return entry.candles, false, nil
+	}
+	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
+	defer cancel()
+	client, closeClient := httpx.WithSystemProxy(ctx, c.http)
+	defer closeClient()
+	rows, err := fetchCboeCandles(ctx, client, key)
+	if err == nil {
+		c.cboe.Store(key, rows, now)
+	} else if exists {
+		return entry.candles, true, nil
+	}
+	return rows, false, err
 }
 
 func DecodeIndexCandles(source io.Reader, key Range) ([]Candle, error) {
@@ -277,12 +339,14 @@ func DecodeMarketCandles(source io.Reader, symbol string) ([]Candle, error) {
 type Client struct {
 	http           *http.Client
 	Primary, Yahoo CandleCache
+	cboe           CandleCache
 	snapshot       snapshotCache
 }
 
 func NewClient(client *http.Client) *Client {
 	c := &Client{http: client}
 	c.Primary.entries = make(map[Range]cachedCandles)
+	c.cboe.entries = make(map[Range]cachedCandles)
 	c.Yahoo.entries = make(map[Range]cachedCandles)
 	return c
 }

@@ -11,6 +11,14 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 3. [pmcc.js](../internal/workbench/web/pmcc.js) 持有策略选择与保存状态，调用 [pmcc-scenario.js](../internal/workbench/web/pmcc-scenario.js) 处理情景。离页时 `close()` 取消档案、残值和试算请求，解绑事件、断开观察器并移除页面及弹窗。已提交的保存继续执行，返回时等待写入结束再取数，避免旧响应覆盖新页面。
 4. 新页面应同步核对 Go embed、资源访问权限、脚本顺序、[发布脚本](../package-server.sh) 和 [.dockerignore](../.dockerignore)。模块内使用注入的请求函数，沿用会话空间校验。样式复用全局变量与基础组件。
 
+## 买卖点链路
+
+[trade-chain.js](../internal/workbench/web/trade-chain.js) 由 Go 嵌入并在 app.js 前加载，沿用 session.js 的空间头与请求处理。发布脚本的 `internal/workbench/web/*.js` 覆盖此资源。图表仍由 app.js 渲染。链路仅持有一次选择的证据、事件编号和日期分段，与 Agent 原消息的引用分开。
+
+- 普通 K 线选日，聚合点按执行选择。已平仓或卡片入口先保留单笔，显式展开才取链路。选中不同操作时复用同一日期坐标，行情缺口只影响图上的标记。
+- 离页、换标的或换卡片时取消链路请求，递增行情请求序号并清空旧视图。主动退出才恢复原日期、滚动和筛选。原卡片按会话、消息及排名复核，失效后提示重新查询。会话或空间变化由 session.js 处理。
+- 下线时一起移除脚本注册、页面控件、链路样式、app.js 连接、卡片复核回调和只读路由。保留逐日明细、单笔定位、行情和账本读取。回归 TestChainBrowser、TestAgentBrowser 和 TestMemberIsolation。
+
 ## 下线清单
 
 | 分类 | PMCC | 处理方式 |

@@ -221,3 +221,44 @@ func mockQuotes(t *testing.T, client *http.Client) {
 	quotes = market.NewClient(client)
 	t.Cleanup(func() { quotes = old })
 }
+
+func TestChartCboeEquityFallback(t *testing.T) {
+	t.Setenv("NO_PROXY", "*")
+	const payload = `{"symbol":"SPY","data":[
+		{"date":"2025-12-08","open":100,"high":105,"low":98,"close":102},
+		{"date":"2025-12-06","open":100,"high":105,"low":98,"close":102},
+		{"date":"2025-12-05","open":100,"high":105,"low":null,"close":102},
+		{"date":"2025-12-04","open":100,"high":105,"low":98,"close":102},
+		{"date":"2025-11-21","open":100,"high":105,"low":98,"close":102}
+	]}`
+	calls := 0
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "api.nasdaq.com":
+			return nil, io.ErrUnexpectedEOF
+		case "query1.finance.yahoo.com":
+			return &http.Response{StatusCode: 429, Body: http.NoBody}, nil
+		case "cdn.cboe.com":
+			calls++
+			if !strings.HasSuffix(r.URL.Path, "/SPY.json") && !strings.HasSuffix(r.URL.Path, "/MSFT.json") {
+				t.Fatal(r.URL)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload))}, nil
+		default:
+			t.Fatal(r.URL)
+			return nil, io.ErrUnexpectedEOF
+		}
+	})})
+	now := time.Date(2025, 12, 8, 15, 0, 0, 0, time.UTC)
+	key := market.NewRange("SPY", "2025-11-24", "2025-12-08")
+	for range 2 {
+		rows, source, stale, err := quotes.ChartCandles(context.Background(), key, now)
+		if err != nil || source != "Cboe" || stale || len(rows) != 1 || rows[0].Date != "2025-12-04" || rows[0].Close != 102 || calls != 1 {
+			t.Fatal(rows, source, stale, err, calls)
+		}
+	}
+	key.Symbol = "MSFT"
+	if _, _, _, err := quotes.ChartCandles(context.Background(), key, now); err == nil {
+		t.Fatal("accepted another symbol's candles")
+	}
+}

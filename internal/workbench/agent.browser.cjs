@@ -124,6 +124,34 @@ const assert=require("node:assert/strict");
    assert.match(await ranks.nth(i).innerText(),/2026-10-30 买入开仓、2026-11-01 卖出平仓/);
    assert.ok((await p.innerText("#spy-title")).includes(["AAPL","QQQ","SPY"][i]));
    assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
+   if(i===1){
+     if(mobile) await p.click("#ag-close");
+     await p.click("#chain-expand");
+     await p.waitForSelector("#chain-top");
+     assert.match(await p.innerText("#chain-title"),/QQQ/);
+     assert.match(await p.innerText("#chain-metrics"),/原单笔平仓/);
+     if(mobile) await p.click("#ag-open");
+     assert.equal(await ranks.locator(".ag-chart[aria-pressed=true]").count(),0);
+     if(mobile) await p.click("#ag-close");
+     await p.click("#chain-exit");
+     await p.waitForSelector("#chain-expand");
+     if(mobile) await p.click("#ag-open");
+     assert.equal(await ranks.nth(1).locator(".ag-chart").getAttribute("aria-pressed"),"true");
+     assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
+     if(mobile) await p.click("#ag-close");
+     await p.click("#chain-expand");
+     await p.waitForSelector("#chain-top");
+     await p.route("**/api/agent",route=>{
+       const input=route.request().postDataJSON();
+       assert.equal(input.op,"card");
+       assert.equal(input.position,2);
+       return route.fulfill({status:422,json:{error:"交易已变更"}});
+     },{times:1});
+     await p.click("#chain-exit");
+     await p.getByText(/交易已变化或不可用/).waitFor();
+     assert.equal(await p.locator("#spy-chart .spy-marker,.chain-point").count(),0);
+     if(mobile) await p.click("#ag-open");
+   }
  }
  assert.equal(asks,0);
  console.log(await ranks.locator(".ag-head").allTextContents());

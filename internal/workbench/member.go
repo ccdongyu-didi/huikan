@@ -17,6 +17,8 @@ func newMemberStore(connect func(string) (*sql.DB, error)) *memberStore {
 // New handlers stay private until their use of credentials and storage is reviewed.
 func memberAllowed(path string, method string, demo bool) bool {
 	switch path {
+	case "/api/trade-chain":
+		return method == http.MethodGet
 	case "/api/trades":
 		return !demo || method == "GET"
 	case "/api/agent", "/api/positions", "/api/risk", "/api/risk/budget", "/api/risk/stress",

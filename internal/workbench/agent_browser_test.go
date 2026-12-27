@@ -48,27 +48,7 @@ func TestAgentBrowser(t *testing.T) {
 				}
 			}
 		}
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/api/me":
-				writeJSON(w, 200, map[string]bool{"workspaceAvailable": true})
-			case "/assets/session.js":
-				w.Header().Set("Content-Type", "text/javascript")
-				w.Write(sessionJS)
-			case "/api/health", "/api/trades", "/api/agent":
-				s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, int64(1))))
-			default:
-				if strings.HasPrefix(r.URL.Path, "/api/trades/") {
-					s.handleAPI(w, r)
-					return
-				}
-				if strings.HasPrefix(r.URL.Path, "/api/") {
-					writeJSON(w, 200, []string{})
-					return
-				}
-				serveApp(w, r)
-			}
-		}))
+		server := chartBrowserServer(&s)
 		cmd := exec.Command(node, "agent.browser.cjs", server.URL, fmt.Sprint(i))
 		output, err := cmd.CombinedOutput()
 		server.Close()
@@ -78,4 +58,30 @@ func TestAgentBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func chartBrowserServer(s *service) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := identity{ID: 1, Admin: true, Available: true}
+		r = r.WithContext(context.WithValue(r.Context(), workspaceIdentity{}, u))
+		switch r.URL.Path {
+		case "/api/me":
+			writeJSON(w, 200, map[string]bool{"workspaceAvailable": true})
+		case "/assets/session.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write(sessionJS)
+		case "/api/health", "/api/trades", "/api/trade-chain", "/api/agent":
+			s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, int64(1))))
+		default:
+			if strings.HasPrefix(r.URL.Path, "/api/trades/") {
+				s.handleAPI(w, r)
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeJSON(w, 200, []string{})
+				return
+			}
+			serveApp(w, r)
+		}
+	}))
 }

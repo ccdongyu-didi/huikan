@@ -79,12 +79,18 @@ func TestMemberIsolation(t *testing.T) {
 	for _, p := range []string{"/api/ibkr/refresh", "/api/ibkr/nav/sync", "/api/pmcc/positions/sync", "/api/import/ibkr/sync", "/api/admin/users", "/admin", "/api/ibkr/sources", "/api/ibkr/coverage", "/api/ibkr/nav/backfill"} {
 		call(one, "", p, "", 403)
 	}
+	const chain = "/api/trade-chain?event=close&lotId="
+	call("", "", chain+"identical", "", 401)
 	checkDemo := func() {
 		t.Helper()
 		var rows []trade
 		if json.Unmarshal(call(one, "", trades, "", 200).Body.Bytes(), &rows) != nil || len(rows) != 12 {
 			t.Fatal("seed missing or duplicated")
 		}
+		call(one, "2-true", chain+rows[0].ID, "", 200)
+		call(one, "", chain+rows[0].ID, "", 409)
+		call(one, "2-false", chain+rows[0].ID, "", 409)
+		call(one, "2-true", chain+rows[0].ID, "{}", 403)
 		var stress accountStress
 		res := call(one, "", "/api/risk/stress?account=DEMO&view=heatmap", "", 200)
 		if json.Unmarshal(res.Body.Bytes(), &stress) != nil || stress.Covered != 1 || len(stress.Unknown) != 0 || len(stress.Contracts) != 1 || stress.Contracts[0].ID != "101" || stress.Source != "测试空间模拟收盘价" || len(stress.Columns) == 0 {
@@ -140,6 +146,10 @@ func TestMemberIsolation(t *testing.T) {
 		call(user, "", "/api/admin/invites", "{}", 403)
 	}
 	for user, asset := range map[string]string{one: "ONE", two: "TWO"} {
+		scope := map[string]string{one: "2-false", two: "3-false"}[user]
+		if got := call(user, scope, chain+"identical", "", 200).Body.String(); !strings.Contains(got, `"asset":"`+asset+`"`) || !strings.Contains(got, "missing_open") {
+			t.Fatal(got)
+		}
 		var answer assistant.Reply
 		response := call(user, "", agent, `{"op":"ask","today":"2026-12-22","question":"全部历史 盈利 Top1"}`, 200)
 		if json.Unmarshal(response.Body.Bytes(), &answer) != nil || len(answer.Charts) != 1 || answer.Charts[0].Asset != asset || answer.Charts[0].Key != "trade:identical" {

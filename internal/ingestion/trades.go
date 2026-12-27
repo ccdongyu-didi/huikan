@@ -196,7 +196,7 @@ func ParseIBKRFill(source Execution) (Fill, error) {
 		ID: id, At: at, Item: item, FeePerContract: -(commission + taxes) / item.Quantity, BrokerSettlement: brokerSettlement}, nil
 }
 
-func matchIBKR(fills []Fill) ([]ibkrClosedTrade, float64, []ibkrPendingTrade, error) {
+func ledgerExecutions(fills []Fill) []ledger.Execution {
 	executions := make([]ledger.Execution, len(fills))
 	for i, f := range fills {
 		executions[i] = ledger.Execution{Account: f.Source.Account, Contract: f.Source.Contract, ID: f.ID, At: f.At,
@@ -204,7 +204,11 @@ func matchIBKR(fills []Fill) ([]ibkrClosedTrade, float64, []ibkrPendingTrade, er
 			Position: f.Source.Position, Action: f.Source.Action, Price: f.Source.Price, Realized: f.Source.Realized,
 		}
 	}
-	return ledger.MatchFIFO(executions, time.Now())
+	return executions
+}
+
+func matchIBKR(fills []Fill) ([]ibkrClosedTrade, float64, []ibkrPendingTrade, error) {
+	return ledger.MatchFIFO(ledgerExecutions(fills), time.Now())
 }
 
 func (s *Service) saveIBKR(ctx context.Context, items []ibkrClosedTrade, result *ImportResult, syncRange *calendar.Range, preview bool) error {

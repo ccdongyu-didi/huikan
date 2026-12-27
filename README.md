@@ -27,7 +27,9 @@
 | 数据同步 | 按账户查看 IBKR 成交、账户净值、资金流水和日终持仓覆盖。一键更新、补历史、上传 XML 和查看每次重试。 |
 | 已平仓 | 点击合约旁的「买卖点」查看单笔开平仓标记。按执行纪律自评 A（按计划）、B（有偏差）、C（需改进），选「未评」清除。多批次共用平仓评级，支持排序和 CSV 导出。点「打标签」可同时记录「需要改进」和「值得重复」的行为。点击已有标签可修改，取消所有选择后保存即可清空。自定义标签可在当前账本复用，支持按类别、标签或未打标筛选，导出时分两列显示。 |
 | 盈亏日历 | 按平仓日显示净盈亏，切换月份时同步显示当月净盈亏。 |
-| 买卖点 | 按标的查看日 K、开平仓标记、合约张数和每日权利金净额。支持 Long／Short 筛选和自定义日期，美股和 ETF 优先读取 Nasdaq，失败、空数据或缓存过期且刷新失败时尝试 Yahoo Finance 已收盘日线。SPX、XSP 使用 Cboe 指数行情。 |
+| 买卖点 | 按标的查看日 K、开平仓标记、合约张数和每日权利金净额。支持 Long／Short 筛选和自定义日期，美股和 ETF 优先读取 Nasdaq，失败、空数据或缓存过期且刷新失败时尝试 Yahoo Finance 已收盘日线。两者均无可用日 K 时，再尝试 Cboe 已收盘日线。SPX、XSP 使用 Cboe 指数行情。 |
+| 交易链路 | 在买卖点图上点圆点，只有一笔时直接展开，多笔先选成交。点普通 K 线仍查看逐日明细。从已平仓或 Agent 卡片进入时，点「查看完整交易链路」展开，退出后回到原单笔。图上编号与下方时间线联动。跨度过长可切段，缺日 K 时仍可查看成交。 |
+| 链路口径 | 连续成交和持仓快照能互相核实时，显示从开仓到清仓或核实截止日的持仓阶梯、剩余均价和已实现盈亏。展开每次平仓核对批次净贡献、评级与标签，复盘信息只读。仅有上传配对、归档不全或证据冲突时，只显示可核实的记录和小计，未知仓位用「—」。旧记录缺少账户映射时，可查看本次平仓的全部相符批次。 |
 | 交易信号 | 仅支持 SPY。观察回撤与趋势，比较历史收益和继续下跌的频率。 |
 | 风险工作台 | 设置最低净值，比较 SPY 跌 10% 的三种情景余量，查看资金调整后的账户回撤与按持仓标的切换的期权价格 × 时间热力图。 |
 | 全局 Agent | 从右下角打开侧栏，查找功能、筛选平仓、查看交易证据、维护个人长期记忆。 |
@@ -159,6 +161,10 @@ flowchart TB
         BudgetDomain --> Sessions
         API -->|GET /api/positions| Positions["按账户查看日终持仓"]
         Positions --> Queries
+        API -->|GET /api/trade-chain| Chain["买卖点 · 当前空间只读链路"]
+        Chain -->|按平仓键核对批次，缺账户映射时只查本笔| Queries
+        Chain -->|注入事务内归档读取| Sync
+        Queries -->|事务外还原持仓周期| LedgerDomain
         PositionDomain --> Snapshots[("持仓快照与合约资料")]
         Trades["交易管理"]
         Risk["风险工作台 · 风险预算 · 当前余量 / 三期限情景 / 回撤预警<br/>按持仓标的生成价格 × 时间热力图及情景余量 / 模拟调仓"]
@@ -213,6 +219,7 @@ flowchart TB
     Chart --> Market
     Market -->|获取日 K 与 VIX 收盘序列| Feeds["公开行情源"]
     Market -->|补取美股和 ETF 买卖点日 K| Yahoo
+    Market -->|买卖点前两源均不可用| Cboe["Cboe 美股与 ETF 日线"]
     LEAPS -->|导入日线、读取 SPY 收盘与 VIX| Market
 ```
 
@@ -285,6 +292,7 @@ Compose 读取 `data/huikan.env`，首次创建容器身份库前单独填写初
 | 交易记录 | `GET /api/trades`、`POST /api/trades`、`PUT /api/trades/{id}`、`DELETE /api/trades/{id}` |
 | 数据同步概览与运行记录 | `GET /api/ibkr/coverage`、`GET /api/ibkr/runs` |
 | IBKR 批量导入 | `POST /api/import/ibkr` |
+| 买卖点交易链路 | `GET /api/trade-chain?lotId=批次ID&event=open` 或 `event=close`，同源会话与当前空间头，只读 |
 | 买卖点日线 | `GET /api/market/candles` |
 | 交易信号研究与导入 | `GET /api/leaps/research`、`POST /api/leaps/research`、`POST /api/leaps/import` |
 | 全局 Agent | `POST /api/agent` |

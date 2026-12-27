@@ -1,0 +1,82 @@
+// Architecture review. Both snapshots describe the same monolith at different stages.
+specification {
+  element snapshot
+  element screen { style { shape browser color secondary } }
+  element module
+  element added { style { color green } }
+  element store { style { shape storage color muted } }
+  element feed { style { color amber } }
+}
+
+model {
+  today = snapshot '现状 · 逐日明细与单笔平仓' {
+    chart = screen '买卖点' '按日合并已匹配成交'
+    entry = module '交易记录与 Agent 卡片' '单笔平仓引用'
+    gate = module 'Workbench' '会话、选库与成员白名单'
+    query = module 'Query' '平仓批次、评级和标签'
+    market = feed 'Market' '标的日 K 与公共行情缓存'
+    ledger = module 'Ledger' '配对、平仓键与净盈亏'
+    intake = module 'Ingestion' '报表上传、回填与增量刷新'
+    db = store '当前空间 MySQL' '平仓批次、可用归档与持仓'
+    entry -> chart '仅本次平仓'
+    chart -> gate '同源请求'
+    gate -> query 'GET /api/trades'
+    gate -> market 'GET /api/market/candles'
+    query -> ledger '计算平仓结果'
+    query -> db '读取批次及复盘'
+    intake -> ledger 'FIFO 配对与入账'
+    ledger -> db '保存批次与账户映射'
+    intake -> db '回填与增量归档'
+  }
+  next = snapshot '目标 · 当前空间内按需还原' {
+    panel = screen '买卖点与时间线' '选择具体成交，保留单笔入口'
+    http = module 'Workbench' '鉴权、选库与依赖装配'
+    quotes = feed 'Market' '继续独立请求日 K'
+    chain = added 'Query · 链路查询' '同一只读事务采集事实'
+    source = added 'Ingestion · 归档读取' '仅访问当前库已有覆盖证据'
+    positions = module 'Positions' '按账户核对日终快照'
+    replay = added 'Ledger · 持仓周期' '事务外追溯、重放与对账'
+    space = store '当前空间 MySQL' '沿用现有表，无链路写入'
+    panel -> http 'GET /api/trade-chain'
+    http -> quotes '独立行情请求'
+    http -> chain '批次 ID 与开平侧'
+    chain -> source '注入的读取函数'
+    chain -> positions '核对快照'
+    chain -> space '账本及复盘投影'
+    source -> space '同一事务'
+    positions -> space '同一事务'
+    chain -> replay '释放连接后计算'
+  }
+}
+
+views {
+  view current of today {
+    title '01  现状 · 从已平仓批次生成日 K 标记'
+    include *
+    autoLayout TopBottom
+  }
+  view target of next {
+    title '02  目标 · 按需读取，分层还原'
+    include *
+    autoLayout TopBottom
+  }
+  dynamic view focus {
+    title '03  选择成交 · 查证据 · 定位时间线'
+    variant sequence
+    next.panel -> next.http '选择一个开仓或平仓成交'
+    next.http -> next.chain '校验会话和空间，传入选中批次'
+    next.chain -> next.space '开始只读事务，核实账本和账户'
+    next.chain -> next.source '通过注入函数读取连续归档'
+    next.source -> next.space '限定配置、账户和日期'
+    next.chain -> next.positions '读取有效期初或期末快照'
+    next.positions -> next.space '核对报表日和账户'
+    next.chain -> next.space '关闭结果集并结束事务'
+    next.chain -> next.replay '还原周期或仅追溯关联，核算平仓'
+    next.replay -> next.chain '事件、可信范围及缺口'
+    next.chain -> next.http '只读结果'
+    next.http -> next.panel '复核目标并展示时间线'
+    next.panel -> next.http '按需加载日 K 区间'
+    next.http -> next.quotes '仅传标的与日期'
+    next.http -> next.panel '标记可用日期，保留缺行情的成交'
+  }
+}

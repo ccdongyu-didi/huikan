@@ -44,7 +44,7 @@
           throw new Error("无法连接 Go 服务端。请先在项目目录运行 go run .，然后刷新页面。", { cause: error });
         }
         const payload = response.status === 204 ? null : await response.json().catch(() => null);
-        if (!response.ok) throw new Error(payload?.error || `服务端请求失败（${response.status}）`);
+        if (!response.ok) throw Object.assign(new Error(payload?.error || `服务端请求失败（${response.status}）`), {status: response.status});
         return payload;
       }
 
@@ -2415,6 +2415,12 @@
       let spyDays = new Map();
       let selectedSPYDay = "";
 
+      // Mirror ledger.chainOpen. A reference by itself does not prove an opening.
+      function spyOpenKey(trade) {
+        if (!trade.openDate || !(trade.entry > 0) || Number.isFinite(trade.ibkrRealized)) return undefined;
+        return trade.ibkrOpenId && trade.ibkrCloseId ? "open:" + trade.ibkrOpenId : "entry:" + trade.id;
+      }
+
       function spyTradeDays(records, position, symbol = spySymbol) {
         const days = new Map();
         const add = (date, side, key, trade, isOpen) => {
@@ -2424,6 +2430,7 @@
           const price = isOpen ? trade.entry : trade.exit;
           const premium = price * trade.quantity * trade.multiplier;
           if (prior) {
+            if (trade.id < prior.id) prior.id = trade.id;
             prior.quantity += trade.quantity;
             prior.premium += premium;
           } else {
@@ -2435,10 +2442,9 @@
               (trade.side !== "long" && trade.side !== "short") ||
               (position !== "all" && trade.side !== position)) continue;
           const isLong = trade.side === "long";
-          if (trade.openDate && trade.entry > 0) {
-            add(trade.openDate, isLong ? "buy" : "sell", trade.ibkrOpenId || "open:" + trade.id, trade, true);
-          }
-          if (trade.date) add(trade.date, isLong ? "sell" : "buy", trade.ibkrCloseId || "close:" + trade.id, trade, false);
+          const openKey = spyOpenKey(trade);
+          if (openKey) add(trade.openDate, isLong ? "buy" : "sell", openKey, trade, true);
+          if (trade.date) add(trade.date, isLong ? "sell" : "buy", reviewTradeKey(trade), trade, false);
         }
         return days;
       }
@@ -2492,7 +2498,66 @@
       }
 
       let agentFocus, agentChartReady;
+      let beforeChain;
+      const chain = createTradeChain({
+        $, request: apiRequest, esc: escapeHTML, money, signed: signedCash, keyOf: reviewTradeKey, openKeyOf: spyOpenKey,
+        pnl: calcPnl, today: localDateString, trades: () => trades, source: () => agentFocus,
+        enter() {
+          beforeChain = { history:spyHistory, key:spyHistoryKey, fetched:spyHistoryFetched,
+            date:selectedSPYDay, x:$("#spy-chart").scrollLeft, y:window.scrollY };
+          $("#spy-view").classList.add("chain-on");
+          $("#ag-reset").hidden = true;
+          agent.refresh();
+        },
+        segment(date) {
+          ++spyRequestNumber;
+          spyRequestKey = "";
+          selectedSPYDay = date;
+          loadSPY();
+        },
+        selectDay(date) {
+          if (spyTimeAxis?.candles.some(c => c.date === date)) selectSPYDay(date);
+          else {
+            selectedSPYDay = date;
+            $("#spy-price-readout").hidden = true;
+            syncSPYDateGuide();
+          }
+        },
+        leave(restore) {
+          ++spyRequestNumber;
+          spyRequestKey = "";
+          $("#spy-view").classList.remove("chain-on");
+          $("#ag-reset").hidden = !agentFocus;
+          clearSPYChart();
+          const old = beforeChain;
+          beforeChain = null;
+          if (restore) {
+            spyHistory = old.history;
+            spyHistoryKey = old.key;
+            spyHistoryFetched = old.fetched;
+            selectedSPYDay = old.date;
+            if (spyHistory) {
+              renderSPY();
+              $("#spy-chart").scrollLeft = old.x;
+              syncSPYScroll();
+            } else loadSPY();
+            window.scrollTo({top:old.y,behavior:"instant"});
+            agent.refresh();
+          }
+        },
+        expire() {
+          clearAgentFocus();
+          clearSPYChart();
+          $("#spy-retry").hidden = true;
+          $("#spy-status").textContent = "交易已变化或不可用，请刷新后重新查询。";
+          agent.refresh();
+        }
+      });
       function clearAgentFocus() {
+        chain.reset();
+        ++spyRequestNumber;
+        spyRequestKey = "";
+        $("#chain-expand").hidden = true;
         agentFocus = undefined;
         $("#spy-reset").hidden = $("#ag-reset").hidden = true;
       }
@@ -2532,9 +2597,10 @@
 
       async function loadSPY(force = false) {
         const params = new URLSearchParams({ symbol: spySymbol });
-        if ($("#spy-range").value === "custom" && spyCustomRange) {
-          params.set("from", spyCustomRange.from);
-          params.set("to", spyCustomRange.to);
+        const queryRange = chain.range || ($("#spy-range").value === "custom" && spyCustomRange);
+        if (queryRange) {
+          params.set("from", queryRange.from);
+          params.set("to", queryRange.to);
         }
         const key = params.toString();
         if (!force && spyHistoryKey === key && !spyHistory.stale && !spyHistory.missingSession && Date.now() - spyHistoryFetched < 5 * 60000) {
@@ -2544,7 +2610,10 @@
         if (spyRequestKey === key && !agentFocus) return;
         const request = ++spyRequestNumber;
         spyRequestKey = key;
-        if (spyHistoryKey !== key) clearSPYChart();
+        if (spyHistoryKey !== key) {
+          clearSPYChart();
+          if (chain.active) selectedSPYDay = chain.active.data.events[chain.active.index].date;
+        }
         $("#spy-status").textContent = "正在读取 " + spySymbol + " 日线…";
         $("#spy-retry").hidden = true;
         try {
@@ -2556,7 +2625,7 @@
           renderSPY();
         } catch (error) {
           if (request !== spyRequestNumber) return;
-          $("#spy-status").textContent = error.message;
+          $("#spy-status").textContent = error.message + (chain.active ? " · 成交时间线仍可查看" : "");
           $("#spy-retry").hidden = false;
         } finally {
           if (request === spyRequestNumber) spyRequestKey = "";
@@ -2596,7 +2665,7 @@
         const quote = spyDailyQuote(spyHistory.candles, date);
         $("#spy-price-readout").hidden = !quote;
         if (quote) {
-          const closeText = spyHistory.source === "Cboe"
+          const closeText = spySymbol === "SPX" || spySymbol === "XSP"
             ? quote.close.toLocaleString("en-US", { maximumFractionDigits: spySymbol === "XSP" ? 3 : 2 }) + " 点"
             : formatUSD(quote.close);
           $("#spy-price-close").textContent = date + " · 收盘 " + closeText + " · 较前收";
@@ -2761,7 +2830,7 @@
       function renderSPY(viewportOnly = false) {
         const history = spyHistory.candles;
         const range = $("#spy-range").value;
-        const custom = range === "custom" ? spyCustomRange : null;
+        const custom = chain.range || (range === "custom" ? spyCustomRange : null);
         const months = custom ? (Date.parse(custom.to) - Date.parse(custom.from)) / (86400000 * 30) : Number(range);
         const latest = history.at(-1)?.date;
         const start = custom?.from || (latest && spyRangeStart(latest, months));
@@ -2769,6 +2838,7 @@
         const missing = spyHistory.missingSession;
         $("#spy-retry").hidden = !spyHistory.stale && !missing;
         if (!candles.length) {
+          chain.checkDates(candles);
           $("#spy-chart").replaceChildren();
           spyTimeAxis = undefined;
           $("#spy-price-readout").hidden = true;
@@ -2778,12 +2848,15 @@
           $("#spy-status").textContent = missing ? `${spySymbol} 暂缺 ${missing} 的完整日 K，请稍后重试。` : spySymbol + " 在所选日期内暂无日 K。";
           return;
         }
-        spyDays = spyTradeDays(agentFocus ? trades.filter(t => reviewTradeKey(t) === agentFocus.key) : trades, $("#spy-position").value);
-        const tradeDates = candles.filter((candle) => spyDays.has(candle.date)).map((candle) => candle.date);
+        spyDays = spyTradeDays(agentFocus && !chain.active ? trades.filter(t => reviewTradeKey(t) === agentFocus.key) : trades, $("#spy-position").value);
+        const visibleDays = chain.active?.byDay || spyDays;
+        const tradeDates = candles.filter(candle => visibleDays.has(candle.date));
         const chart = $("#spy-chart");
         spyRenderedWidth = chart.clientWidth;
-        const packed = range === "6" || (custom && months <= 6);
-        const layout = spyChartLayout(candles.length, spyRenderedWidth || 640, packed);
+        const packed = chain.active ? months <= 6 : range === "6" || (custom && months <= 6);
+        // Keep adjacent monthly ticks legible when the chain starts in December.
+        const chartWidth = chain.active && packed ? Math.max(spyRenderedWidth, candles.length * 5 + 80) : spyRenderedWidth;
+        const layout = spyChartLayout(candles.length, chartWidth || 640, packed);
         const { width, left, right, step } = layout;
         const localScale = !packed && spyRenderedWidth > 0 && width > spyRenderedWidth;
         if (viewportOnly && !localScale) return;
@@ -2810,16 +2883,28 @@
         let markerTop = top, markerBottom = bottom;
         const markers = (date, x, wick, fills, isBuy) => {
           if (localScale && (wick < top || wick > bottom)) return "";
-          const groups = spyMarkerGroups(fills);
+          const focus = chain.active;
+          const groups = spyMarkerGroups(!focus || !fills ? fills : new Map([...fills].filter(([key]) => !focus.keys.has(key))));
           const direction = isBuy ? 1 : -1;
           const action = isBuy ? "买入" : "卖出";
           let anchor = wick;
-          return ["long", "short"].map((position) => {
+          const points = (focus?.byDay.get(date) || []).filter(({event}) => (event.action==="buy")===isBuy).map(({event,i}) => {
+            const cy = placeSPYMarker(isBuy ? plottedBuys : plottedSells,x,anchor+direction*17,direction,12);
+            markerTop=Math.min(markerTop,cy-13);
+            markerBottom=Math.max(markerBottom,cy+13);
+            anchor=cy+direction*9;
+            const label = date+" · "+chain.action(event)+" · "+(event.qty??"已匹配 "+event.matchedQty)+" 张";
+            return `<g class="chain-point ${isBuy?"":"spy-sell"}" tabindex="0" role="button" aria-label="${escapeHTML(label)}" aria-pressed="${focus.index===i}" data-chain-point="${i}">
+              <title>${escapeHTML(label)}</title><line x1="${x}" x2="${x}" y1="${wick}" y2="${cy}"/>
+              <circle class="chain-ring" cx="${x}" cy="${cy}" r="13"/>
+              <circle cx="${x}" cy="${cy}" r="10"/><text x="${x}" y="${cy}" text-anchor="middle" dominant-baseline="central">${i+1}</text></g>`;
+          }).join("");
+          return points + ["long", "short"].map((position) => {
             const group = groups[position];
             if (!group.count) return "";
             const isShort = position === "short";
             const initialY = anchor + direction * (7 + radius);
-            const markerY = packed
+            const markerY = packed || focus
               ? placeSPYMarker(isBuy ? plottedBuys : plottedSells, x, initialY, direction, radius)
               : initialY;
             markerTop = Math.min(markerTop, markerY - radius);
@@ -2829,7 +2914,8 @@
             const quantity = String(group.quantity);
             const fontSize = Math.min(10, 19 / quantity.length);
             const number = `<text x="${x}" y="${markerY}" text-anchor="middle" dominant-baseline="central" font-size="${fontSize}">${quantity}</text>`;
-            return `<g class="spy-marker ${isBuy ? "" : "spy-sell"} ${isShort ? "spy-short" : ""}" data-spy-day="${date}">
+            return `<g class="spy-marker ${isBuy ? "" : "spy-sell"} ${isShort ? "spy-short" : ""}" data-spy-day="${date}" data-position="${position}" data-side="${isBuy?"buy":"sell"}"
+              ${focus?'aria-hidden="true"':`role="button" tabindex="0" aria-label="${date} ${position} ${action} ${quantity} 张，${agentFocus?"查看当日明细":"查看交易链路"}"`}>
               <title>${date} · ${isShort ? "Short" : "Long"} ${action} ${quantity} 张 · ${group.count} 笔</title>
               <line x1="${x}" x2="${x}" y1="${lineStart}" y2="${markerY - direction * radius}"/>
               <circle class="spy-marker-shape" cx="${x}" cy="${markerY}" r="${radius}"/>
@@ -2883,7 +2969,7 @@
           ${peakCash ? `<text class="chart-label" x="${left - 6}" y="${cashZero - 48}" text-anchor="end">${cashLimit}</text>
             <text class="chart-label" x="${left - 6}" y="${cashZero + 56}" text-anchor="end">−${cashLimit}</text>` : ""}`;
 
-        const ticksByDate = spyDateTicks(candles, months >= 6);
+        const ticksByDate = spyDateTicks(candles, months >= 6 || !!chain.active);
         const tickX = (index) => left + step * (index + 0.5);
         const dateGrid = ticksByDate.map(({ index, priority }) => {
           const x = tickX(index);
@@ -2899,7 +2985,7 @@
           ${priceLabels}
         </g>`;
         spyTimeAxis = { candles, layout };
-        chart.innerHTML = `<svg viewBox="0 0 ${width} ${chartHeight}" width="${width}" height="${chartHeight}" role="img" aria-label="${spySymbol} 日 K 线、期权买卖标记和每日权利金净额">${candleClip}${dateGrid}${dayGuide}<g transform="translate(0 ${plotShift})">${grid}${candleHits}${marks}${priceAxis}</g>${cashAxis}${cashBars}${dateLabels}</svg>`;
+        chart.innerHTML = `<svg viewBox="0 0 ${width} ${chartHeight}" width="${width}" height="${chartHeight}" role="group" aria-label="${spySymbol} 日 K 线、期权买卖标记和${chain.active?"持仓变化":"每日权利金净额"}">${candleClip}${dateGrid}${dayGuide}<g transform="translate(0 ${plotShift})">${grid}${candleHits}${marks}${priceAxis}</g>${chain.active ? chain.stair(candles,tickX,cashZero,left,right) : cashAxis+cashBars}${dateLabels}</svg>`;
         if (localScale) chart.scrollLeft = scrollLeft;
         if (viewportOnly) {
           chart.querySelectorAll("[data-spy-day]").forEach((marker) => {
@@ -2909,11 +2995,16 @@
           return;
         }
         if (!selectedSPYDay) chart.scrollLeft = chart.scrollWidth;
-        $("#spy-status").textContent = (agentFocus?.clipped ? "仅当前平仓 · 早期开仓超出 366 天范围 · " : agentFocus ? "仅当前平仓 · " : "") + `${spySymbol} · ${candles[0].date} 至 ${candles.at(-1).date} · ${candles.length} 根日 K · ${tradeDates.length} 个成交日${localScale ? " · 价格轴随可见日期缩放" : ""} · 行情来源 ${spyHistory.source || "Nasdaq"}${spyHistory.stale ? "（缓存）" : ""}${missing ? " · 暂缺 " + missing + " 的完整日 K" : ""}`;
+        $("#spy-status").textContent = (chain.active ? "交易链路 · " : agentFocus?.clipped ? "仅当前平仓 · 早期开仓超出 366 天范围 · " : agentFocus ? "仅当前平仓 · " : "") + `${spySymbol} · ${candles[0].date} 至 ${candles.at(-1).date} · ${candles.length} 根日 K · ${tradeDates.length} 个成交日${localScale ? " · 价格轴随可见日期缩放" : ""} · 行情来源 ${spyHistory.source || "Nasdaq"}${spyHistory.stale ? "（缓存）" : ""}${missing ? " · 暂缺 " + missing + " 的完整日 K" : ""}`;
         $("#spy-details").hidden = false;
         const options = candles.map(({ date }) => new Option(date, date));
         $("#spy-trade-day").replaceChildren(...options);
-        selectSPYDay(candles.some((candle) => candle.date === selectedSPYDay) ? selectedSPYDay : candles.at(-1).date);
+        if (chain.active && !candles.some(c => c.date === selectedSPYDay)) {
+          $("#spy-price-readout").hidden = true;
+          $("#spy-trade-day").selectedIndex = -1;
+          syncSPYDateGuide();
+        } else selectSPYDay(candles.some((candle) => candle.date === selectedSPYDay) ? selectedSPYDay : candles.at(-1).date);
+        chain.checkDates(candles);
         syncSPYScroll();
         scheduleSPYScale();
       }
@@ -2927,7 +3018,7 @@
       });
       new ResizeObserver(() => {
         const width = $("#spy-chart").clientWidth;
-        const fitWidth = ["6", "custom"].includes($("#spy-range").value);
+        const fitWidth = !!chain.active || ["6", "custom"].includes($("#spy-range").value);
         if (spyHistory && width && width !== spyRenderedWidth && fitWidth) {
           renderSPY();
         } else {
@@ -2961,9 +3052,10 @@
       });
       $("#spy-position").addEventListener("change", () => {
         clearAgentFocus();
-        if (spyHistory) renderSPY();
+        loadSPY();
       });
       function stepSPYDay(offset) {
+        chain.reset();
         const dateSelect = $("#spy-trade-day");
         const option = dateSelect.options[dateSelect.selectedIndex + offset];
         if (option) selectSPYDay(option.value);
@@ -2971,10 +3063,31 @@
 
       $("#spy-prev-day").addEventListener("click", () => stepSPYDay(-1));
       $("#spy-next-day").addEventListener("click", () => stepSPYDay(1));
-      $("#spy-trade-day").addEventListener("change", (event) => selectSPYDay(event.target.value));
-      $("#spy-chart").addEventListener("click", (event) => {
+      $("#spy-trade-day").addEventListener("change", (event) => {
+        chain.reset();
+        selectSPYDay(event.target.value);
+      });
+      function spyActivate(event) {
+        const point=event.target.closest("[data-chain-point]");
+        if (point && chain.active) return chain.jump(Number(point.dataset.chainPoint),true);
+        const dot=event.target.closest(".spy-marker");
+        if (dot && !chain.active && !agentFocus) {
+          const fills=spyDays.get(dot.dataset.spyDay)?.[dot.dataset.side];
+          if (fills) chain.choose([...fills.values()].filter(f=>f.side===dot.dataset.position),dot);
+          return;
+        }
         const marker = event.target.closest("[data-spy-day]");
-        if (marker) selectSPYDay(marker.dataset.spyDay, false);
+        if (marker) {
+          if (!chain.active) chain.reset();
+          selectSPYDay(marker.dataset.spyDay, false);
+        }
+      }
+      $("#spy-chart").addEventListener("click",spyActivate);
+      $("#spy-chart").addEventListener("keydown",event=>{
+        if (["Enter"," "].includes(event.key) && event.target.closest('[role="button"]')) {
+          event.preventDefault();
+          spyActivate(event);
+        }
       });
 
       const openLEAPS = setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateLabels });
@@ -3155,7 +3268,7 @@
         const [account, currency] = currentView === "overview" ? JSON.parse($("#nav-account").value || "[]") :
           currentView === "risk" ? JSON.parse($("#risk-account").value || "[]") :
           currentView === "trades" && !viewingClosed ? [$("#pos-account")?.value] : [range?.account];
-        const selected = currentView==="spy" && agentFocus?.shown ? agentFocus.key :
+        const selected = currentView==="spy" && !chain.active && agentFocus?.shown ? agentFocus.key :
           viewingClosed && $("#trade-rows .ag-selected") ? agentSelection : "";
         const page = {closed:currentView==="trades" && !$("#closed-panel").hidden,accountFiltered:Boolean(account),view:currentView, title:$("#page-title").textContent, selected:Boolean(selected)};
         if (viewingClosed) Object.assign(page, {
@@ -3191,6 +3304,7 @@
       }
 
       async function showClosingChart(key, reply) {
+        chain.reset();
         const lots = trades.filter(t => reviewTradeKey(t) === key);
         const points = spyEvidenceDates(lots, key);
         if (!points.length) return "无法展示日 K，交易已变化或标的不支持。";
@@ -3204,7 +3318,8 @@
         const shift = (date,days)=>new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);
         const end = [shift(last,pad), localDateString()].sort()[0];
         const start = span > 366 ? shift(end,-366) : shift(first,-pad);
-        const focus = {key, clipped: span > 366};
+        const focus = {key, clipped: span > 366, recheck:reply?.recheck};
+        $("#chain-expand").hidden = false;
         agentFocus = focus;
         spySymbol = points[0].symbol;
         spySymbols.add(spySymbol);
@@ -3248,7 +3363,7 @@
             throw Error("页面交易数据已变化，请刷新后重新查询。");
           }
         }
-        if (reply.Action === "chart") return agentChart(item ? {Keys:[item.Key],Asset:item.Asset,PnL:item.PnL} : reply);
+        if (reply.Action === "chart") return agentChart(item ? {Keys:[item.Key],Asset:item.Asset,PnL:item.PnL,recheck:reply.recheck} : reply);
         if (reply.Action === "locate") {
           agentLocate(reply.Keys[0]);
           return "已定位交易。";

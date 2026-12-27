@@ -809,3 +809,49 @@ html[data-demo="true"] :is([data-edit], [data-delete], #ibkr-import-tabs,
   #import-pane-history-sync, #leaps-import-settings, #pos-sync, #open-ibkr-sync, #risk-import) {
   display: none !important;
 }
+
+    /* One temporary trade chain on the existing daily chart. */
+    #spy-view [hidden], .chain-on #spy-title + p, .chain-on > .panel-subtitle,
+    .chain-on :is(#spy-range,#spy-reset,#spy-custom-dates,#spy-position,#chain-expand,#spy-details) { display: none !important; }
+    #chain-dialog { width: min(480px,92vw); max-height: 78dvh; padding: 18px; color: var(--ink); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+    #chain-dialog::backdrop { background: rgb(23 35 28 / 32%); }
+    #chain-options button, #chain-events button { width: 100%; text-align: left; background: var(--paper); color: inherit; border: 0; padding: 12px; border-radius: 8px; font-size: 13px; line-height: 1.55; }
+    #chain-options span, #chain-events small { display: block; font-size: 12px; color: #58675e; }
+    #chain-options button:hover, #chain-events button:hover { background: var(--canvas); }
+    #chain-top { padding: 16px; margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); }
+    #chain-title { margin-top: 8px; outline: none; }
+    #chain-exit, #chain-pages button { flex-shrink: 0; }
+    .chain-kicker, #chain-evidence, #chain-count, #chain-pages, #chain-events details { color: #58675e; font-size: 12px; line-height: 1.6; }
+    #chain-state { color: var(--green); background: var(--green-soft); padding: 3px 7px; border-radius: 5px; font-weight: 650; }
+    #chain-state.limited, #chain-warning, #chain-missing { font-size: 12px; color: #835318; background: #fff4de; padding: 5px 8px; border-radius: 5px; }
+    #chain-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(122px,1fr)); gap: 12px; margin: 16px 0 10px; font-variant-numeric: tabular-nums; }
+    #chain-metrics span { display: block; margin-bottom: 4px; color: #58675e; font-size: 12px; }
+    #chain-evidence, #chain-warning { margin: 6px 0 0; }
+    #chain-pages { margin-top: 12px; display: flex; align-items: center; gap: 10px; text-align: center; }
+    #chain-pages button:disabled { opacity: .45; cursor: default; }
+    .chain-on .spy-marker { opacity: .15; pointer-events: none; }
+    .chain-point { color: var(--green); cursor: pointer; }
+    .chain-point.spy-sell { color: var(--red); }
+    .chain-point line { stroke: currentColor; pointer-events: none; }
+    .chain-point circle { fill: currentColor; }
+    .chain-point .chain-ring { fill: transparent; }
+    .chain-point[aria-pressed=true] .chain-ring, .chain-point:hover .chain-ring { stroke: currentColor; stroke-width: 2; fill: var(--paper); }
+    .chain-point text { fill: white; font-size: 11px; font-weight: 700; pointer-events: none; }
+    .chain-stair { stroke: var(--green); stroke-width: 2; fill: none; stroke-linejoin: round; }
+    #chain-timeline { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+    #chain-events { list-style: none; margin: 8px 0; padding: 0; }
+    #chain-events li + li { border-top: 1px solid var(--line); }
+    #chain-events button { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+    #chain-events button[aria-pressed=true] { background: var(--green-soft); }
+    .chain-num { text-align: center; color: var(--green); border: 1px solid currentColor; border-radius: 50%; line-height: 22px; }
+    #chain-events [aria-pressed=true] .chain-num { background: var(--green); color: white; }
+    #chain-events details { padding: 4px 12px 10px 46px; }
+    #chain-events summary { cursor: pointer; color: var(--green); }
+    @media (max-width: 720px) {
+      #chain-top { padding: 12px; }
+      #chain-top .panel-heading { align-items: flex-start; }
+      #chain-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      #chain-events button { grid-template-columns: 24px 1fr; row-gap: 2px; padding: 10px 6px; }
+      #chain-events button > strong { grid-column: 2; }
+      #chain-events details { padding-left: 40px; }
+    }
