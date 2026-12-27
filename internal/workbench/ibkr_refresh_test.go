@@ -2,24 +2,35 @@ package workbench
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
+
+	"huikan/internal/calendar"
+	"huikan/internal/ingestion"
+	"huikan/internal/query"
 )
 
 func TestIBKRRefreshReusesArchivedOpeningAndKeepsIndependentResults(t *testing.T) {
-	t.Setenv("IBKR_FLEX_TOKEN", "42")
-	t.Setenv("IBKR_FLEX_QUERY_ID", "1")
-	t.Setenv("IBKR_FLEX_NAV_QUERY_ID", "2")
-	t.Setenv("IBKR_FLEX_NAV_CURRENCY", "USD")
-	t.Setenv("IBKR_FLEX_CASH_FLOW_QUERY_ID", "3")
 	db, err := openDatabase(filepath.Join(t.TempDir(), "refresh.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	checkRefreshRecovery(t, db)
+}
+
+func checkRefreshRecovery(t *testing.T, db *sql.DB) {
+	t.Helper()
+	t.Setenv("IBKR_FLEX_TOKEN", "42")
+	t.Setenv("IBKR_FLEX_QUERY_ID", "1")
+	t.Setenv("IBKR_FLEX_NAV_QUERY_ID", "2")
+	t.Setenv("IBKR_FLEX_NAV_CURRENCY", "USD")
+	t.Setenv("IBKR_FLEX_CASH_FLOW_QUERY_ID", "3")
 	app := &service{db: db}
 	ctx := context.Background()
 
@@ -29,17 +40,17 @@ func TestIBKRRefreshReusesArchivedOpeningAndKeepsIndependentResults(t *testing.T
 	statement := func(from, to, sections string) []byte {
 		return []byte(fmt.Sprintf(`<FlexQueryResponse><FlexStatements><FlexStatement accountId="U123" fromDate="%s" toDate="%s">%s</FlexStatement></FlexStatements></FlexQueryResponse>`, from, to, sections))
 	}
-	history := tradeBackfillBatch{Range: reviewRange{From: "2025-12-20", To: "2026-01-10"}, Status: "done"}
-	fills, accounts, skipped, err := parseTradeBackfillBatch(statement(history.Range.From, history.Range.To, "<Trades>"+open+"</Trades>"), history.Range)
+	history := ingestion.TradeBackfillBatch{Range: calendar.Range{From: "2025-12-20", To: "2026-01-10"}, Status: "done"}
+	fills, accounts, skipped, err := ingestion.ParseTradeBackfillBatch(statement(history.Range.From, history.Range.To, "<Trades>"+open+"</Trades>"), history.Range)
 	if err != nil {
 		t.Fatal(err)
 	}
 	history.Accounts, history.Executions, history.Skipped = accounts, len(fills), skipped
-	archive := &tradeBackfill{Status: "completed", key: flexTradeKey(loadFlexCredentials()), Batches: []tradeBackfillBatch{history}}
-	if err := app.saveTradeBackfillBatch(ctx, archive, &history, fills); err != nil {
+	archive := &ingestion.TradeBackfill{Status: "completed", ConfigKey: ingestion.TradeArchiveKey(), Batches: []ingestion.TradeBackfillBatch{history}}
+	if err := app.ingest().SaveTradeBackfillBatch(ctx, archive, &history, fills); err != nil {
 		t.Fatal(err)
 	}
-	fetch := func(_ context.Context, config flexCredentials, from, to time.Time) ([]byte, error) {
+	fetch := func(_ context.Context, config ingestion.FlexCredentials, from, to time.Time) ([]byte, error) {
 		first, last := from.Format(time.DateOnly), to.Format(time.DateOnly)
 		switch config.QueryID {
 		case "1":
@@ -57,18 +68,18 @@ func TestIBKRRefreshReusesArchivedOpeningAndKeepsIndependentResults(t *testing.T
 	}
 
 	for attempt := 0; attempt < 2; attempt++ {
-		job := &ibkrRefresh{Status: "running", Target: "2026-01-12", Stages: []ibkrRefreshStage{
+		job := &ingestion.Refresh{Status: "running", Target: "2026-01-12", Stages: []ingestion.RefreshStage{
 			{Kind: "trades", Status: "pending"}, {Kind: "nav", Status: "pending"}, {Kind: "cash", Status: "pending"},
 		}}
-		app.runIBKRRefresh(job, fetch)
-		saved, err := app.readIBKRRefresh(ctx)
+		app.ingest().RunIBKRRefresh(job, fetch)
+		saved, err := app.ingest().ReadIBKRRefresh(ctx)
 		if err != nil || saved == nil || saved.Status != "partial" || saved.Stages[0].Result == nil ||
 			saved.Stages[0].Result.Imported != 1-attempt || saved.Stages[0].Result.Duplicates != attempt ||
 			saved.Stages[1].Through != job.Target || saved.Stages[2].Status != "failed" {
 			t.Fatalf("unexpected refresh %d: %+v, %v", attempt, saved, err)
 		}
 	}
-	review, err := app.loadReviewData(ctx, reviewRange{From: "2026-01-12", To: "2026-01-12"})
+	review, err := app.queries().QueryClosingLots(ctx, query.ClosingQuery{Limit: -1, From: "2026-01-12", To: "2026-01-12"})
 	if err != nil || len(review.Trades) != 1 || review.Trades[0].OpenDate != "2025-12-30" || review.NetPnL != 197 {
 		t.Fatalf("incremental close lost its historical opening: %+v, %v", review, err)
 	}
@@ -82,24 +93,22 @@ func TestRetryKeepsCompletedIBKRStages(t *testing.T) {
 	defer db.Close()
 	app := &service{db: db}
 	ctx := context.Background()
-	previous := &ibkrRefresh{Status: "partial", Target: "2026-01-12", Stages: []ibkrRefreshStage{
+	previous := &ingestion.Refresh{Status: "partial", Target: "2026-01-12", Stages: []ingestion.RefreshStage{
 		{Kind: "nav", Status: "done", Through: "2026-01-12", Count: 5},
 		{Kind: "invalid-for-test", Status: "failed", Error: "old failure"},
 	}}
-	if err := app.saveIBKRRefresh(ctx, previous); err != nil {
+	if err := app.ingest().SaveIBKRRefresh(ctx, previous); err != nil {
 		t.Fatal(err)
 	}
-	job, err := app.startIBKRRefresh(ctx, false, true)
-	if err != nil || job.Target != previous.Target || job.Stages[0] != previous.Stages[0] || job.Stages[1].Status != "pending" {
+	job, err := app.ingest().StartIBKRRefresh(ctx, false, true)
+	if err != nil || job.Target != previous.Target || !reflect.DeepEqual(job.Stages[0], previous.Stages[0]) || job.Stages[1].Status != "pending" {
 		t.Fatalf("unexpected retry plan: %+v, %v", job, err)
 	}
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
-		app.refreshMu.Lock()
-		running := app.refreshRunning
-		app.refreshMu.Unlock()
+		running := app.ingest().RefreshRunning()
 		if !running {
-			result, err := app.readIBKRRefresh(ctx)
-			if err != nil || result.Stages[0] != previous.Stages[0] || result.Stages[1].Error == "old failure" {
+			result, err := app.ingest().ReadIBKRRefresh(ctx)
+			if err != nil || !reflect.DeepEqual(result.Stages[0], previous.Stages[0]) || result.Stages[1].Error == "old failure" {
 				t.Fatalf("unexpected retry result: %+v, %v", result, err)
 			}
 			var events int

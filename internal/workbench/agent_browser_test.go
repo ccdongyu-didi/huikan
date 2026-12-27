@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"huikan/internal/ledger"
 )
 
 // Optional browser smoke test. Only the temporary database and synthetic trades are served.
@@ -19,10 +21,11 @@ func TestAgentBrowser(t *testing.T) {
 	if node == "" {
 		t.Skip("set HUIKAN_AGENT_TEST_NODE and NODE_PATH for Playwright")
 	}
+	t.Setenv("HUIKAN_PMCC", "")
 	t.Setenv("DEEPSEEK_API_KEY", "test")
 	old := deepSeekClient
 	defer func() { deepSeekClient = old }()
-	deepSeekClient = &http.Client{Transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
+	deepSeekClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		stream := deepSeekTestEvents(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"workbench","arguments":"{\"action\":\"suggest\",\"suggestion\":\"观察追涨\"}"}}]},"finish_reason":"tool_calls"}]}`)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(stream))}, nil
 	})}
@@ -40,7 +43,7 @@ func TestAgentBrowser(t *testing.T) {
 			}
 			for i, day := range []string{"2025-10-28", "2025-10-29"} {
 				item := trade{ID: fmt.Sprint("short-", i), Asset: "SPY", Market: "美股期权", OptionType: "put", Side: "short", OpenDate: day, Date: "2025-10-31", Expiration: "2025-12-31", Strike: 490, Entry: 5, Exit: 1, Quantity: 1, Multiplier: 100, IBKRCloseID: "short-close", IBKROpenID: day}
-				if _, e := insertTrade(context.Background(), db, item); e != nil {
+				if _, e := ledger.Insert(context.Background(), db, item); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -53,8 +56,12 @@ func TestAgentBrowser(t *testing.T) {
 				w.Header().Set("Content-Type", "text/javascript")
 				w.Write(sessionJS)
 			case "/api/health", "/api/trades", "/api/agent":
-				s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), researchOwner{}, int64(1))))
+				s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, int64(1))))
 			default:
+				if strings.HasPrefix(r.URL.Path, "/api/trades/") {
+					s.handleAPI(w, r)
+					return
+				}
 				if strings.HasPrefix(r.URL.Path, "/api/") {
 					writeJSON(w, 200, []string{})
 					return

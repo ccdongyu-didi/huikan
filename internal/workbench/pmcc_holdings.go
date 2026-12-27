@@ -6,14 +6,10 @@ import (
 	"strconv"
 	"time"
 
-	"huikan/internal/leaps"
+	"huikan/internal/ingestion"
 )
 
-type pmccClock struct {
-	Date string
-	Time string
-	ID   string
-}
+type pmccClock = ingestion.SettlementClock
 
 func pmccClockAfter(a, b pmccClock) bool {
 	if a.Date != b.Date {
@@ -39,14 +35,15 @@ type pmccOpenLeg struct {
 func pmccOpenLegs(legs []pmccLeg, through pmccClock) []pmccOpenLeg {
 	open := make([]pmccOpenLeg, 0, len(legs))
 	for _, leg := range legs {
-		if leg.Date > through.Date || pmccClockAfter(leg.clock, through) {
+		if leg.Date > through.Date || (leg.Date == through.Date && through.Time != "" && leg.clock.Time > through.Time) {
 			continue
 		}
 		remaining := leg.Quantity
 		for _, close := range leg.Closes {
-			// Without a timestamp, a same-day close only releases quantity at day end.
+			// Coverage uses the position after all executions in the same reported second.
+			// A close without a timestamp only releases quantity at day end.
 			if close.Date > through.Date || (close.Date == through.Date &&
-				through.Time != "" && (close.clock.Time == "" || pmccClockAfter(close.clock, through))) {
+				through.Time != "" && (close.clock.Time == "" || close.clock.Time > through.Time)) {
 				continue
 			}
 			remaining -= close.Quantity
@@ -109,31 +106,41 @@ type pmccHolding struct {
 	Status     string   `json:"status"`
 }
 
-type pmccStatus struct {
-	State           string        `json:"state"`
-	LatestTrade     string        `json:"latestTrade"`
-	SnapshotDate    string        `json:"snapshotDate"`
-	LongQuantity    float64       `json:"longQuantity"`
-	ShortQuantity   float64       `json:"shortQuantity"`
-	Uncovered       float64       `json:"uncovered"`
-	LongRealized    float64       `json:"longRealized"`
-	ShortRealized   float64       `json:"shortRealized"`
-	ShortCash       float64       `json:"shortCash"`
-	RealizedPartial bool          `json:"realizedPartial"`
-	Unrealized      *float64      `json:"unrealized,omitempty"`
-	Total           *float64      `json:"total,omitempty"`
-	Holdings        []pmccHolding `json:"holdings"`
-	Review          []string      `json:"review"`
+type pmccUnassignedShort struct {
+	ID       string  `json:"id"`
+	Quantity float64 `json:"quantity"`
 }
 
-func pmccTargetDate() string {
-	return leaps.CompletedSession(time.Now())
+type pmccStatus struct {
+	State            string                `json:"state"`
+	LatestTrade      string                `json:"latestTrade"`
+	SnapshotDate     string                `json:"snapshotDate"`
+	DataIssues       []string              `json:"dataIssues,omitempty"`
+	LongQuantity     float64               `json:"longQuantity"`
+	ShortQuantity    float64               `json:"shortQuantity"`
+	Uncovered        float64               `json:"uncovered"`
+	UnassignedShorts []pmccUnassignedShort `json:"unassignedShorts,omitempty"`
+	LongRealized     float64               `json:"longRealized"`
+	ShortRealized    float64               `json:"shortRealized"`
+	ShortCash        float64               `json:"shortCash"`
+	RealizedPartial  bool                  `json:"realizedPartial"`
+	Unrealized       *float64              `json:"unrealized,omitempty"`
+	Total            *float64              `json:"total,omitempty"`
+	Holdings         []pmccHolding         `json:"holdings"`
+	Review           []string              `json:"review"`
 }
 
 func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[string]pmccPositionDay, target string) map[int64]pmccStatus {
 	byID := make(map[string]pmccLeg, len(legs))
 	type contractBalance struct{ long, short float64 }
 	accountBalance := make(map[[2]string]contractBalance)
+	owned := make(map[string]bool)
+	for _, strategy := range strategies {
+		for _, id := range strategy.Legs {
+			owned[id] = true
+		}
+	}
+	unassigned := make(map[[2]string][]pmccUnassignedShort)
 	for _, leg := range legs {
 		byID[leg.ID] = leg
 	}
@@ -142,6 +149,10 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 		balance := accountBalance[key]
 		if leg.Side == "short" {
 			balance.short += leg.Quantity
+			if !owned[leg.ID] && leg.Expiration > target {
+				scope := [2]string{leg.Account, leg.Asset}
+				unassigned[scope] = append(unassigned[scope], pmccUnassignedShort{ID: leg.ID, Quantity: leg.Quantity})
+			}
 		} else {
 			balance.long += leg.Quantity
 		}
@@ -158,7 +169,9 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 		status := pmccStatus{Holdings: []pmccHolding{}, Review: []string{}}
 		snapshot := pmccPositionDay{}
 		if len(assigned) > 0 {
-			snapshot = snapshots[assigned[0].Account]
+			scope := [2]string{assigned[0].Account, assigned[0].Asset}
+			snapshot = snapshots[scope[0]]
+			status.UnassignedShorts = unassigned[scope]
 		}
 		status.SnapshotDate = snapshot.Date
 		issues := make(map[string]bool)
@@ -168,7 +181,9 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 				issues[message] = true
 			}
 		}
+		settlementIssue := false
 		if len(assigned) < len(strategy.Legs) {
+			status.DataIssues = append(status.DataIssues, "trades")
 			addReview("有开仓归档缺失，请先核对历史成交")
 			status.RealizedPartial = true
 		}
@@ -182,6 +197,7 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 				status.ShortCash += leg.OpenCash
 			}
 			for _, warning := range leg.settlementReview {
+				settlementIssue = true
 				addReview(warning)
 				status.RealizedPartial = true
 			}
@@ -198,6 +214,7 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 					if close.Kind == "exercise" || close.Kind == "assignment" {
 						addReview("已记录行权或指派，请核对产生的交割头寸与成本")
 					} else {
+						settlementIssue = true
 						addReview("结算成交缺少损益数据，请核对券商报表")
 					}
 					continue
@@ -232,6 +249,7 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 				}
 			}
 			if leg.Expiration <= target {
+				settlementIssue = true
 				holding.Status = "已到期，待结算核对"
 				needsReconciliation = true
 			} else if leg.Multiplier != 100 {
@@ -258,6 +276,12 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 			}
 			status.Holdings = append(status.Holdings, holding)
 		}
+		if len(open) > 0 && snapshot.Date != target {
+			status.DataIssues = append(status.DataIssues, "snapshot")
+		}
+		if settlementIssue {
+			status.DataIssues = append(status.DataIssues, "settlement")
+		}
 		if status.Uncovered > 0 {
 			addReview("有 " + strconv.FormatFloat(status.Uncovered, 'f', -1, 64) + " 张短腿未找到足量的更远到期长腿")
 		}
@@ -282,6 +306,29 @@ func pmccStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[strin
 		result[strategy.ID] = status
 	}
 	return result
+}
+
+// The PMCC workbench can display an older snapshot with that day's fills and
+// marks. Risk reports continue to use pmccStatuses at their requested target.
+func pmccWorkbenchStatuses(strategies []pmccStrategy, legs []pmccLeg, snapshots map[string]pmccPositionDay, target string) map[int64]pmccStatus {
+	statuses := pmccStatuses(strategies, legs, snapshots, target)
+	byDate := make(map[string][]pmccStrategy)
+	for _, strategy := range strategies {
+		date := statuses[strategy.ID].SnapshotDate
+		if date != "" && date < target {
+			byDate[date] = append(byDate[date], strategy)
+		}
+	}
+	for date, group := range byDate {
+		for id, historical := range pmccStatuses(group, legs, snapshots, date) {
+			current := statuses[id]
+			historical.DataIssues = append(historical.DataIssues, "snapshot")
+			historical.LatestTrade = current.LatestTrade
+			historical.UnassignedShorts = current.UnassignedShorts
+			statuses[id] = historical
+		}
+	}
+	return statuses
 }
 
 func pmccDays(from, to string) int {

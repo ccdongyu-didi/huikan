@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	authpolicy "huikan/internal/identity"
 )
 
 func TestIdentityStartup(t *testing.T) {
@@ -42,9 +44,13 @@ func TestIdentityStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var hash string
-	if err = db.QueryRow("SELECT password FROM users WHERE admin=1").Scan(&hash); err != nil || !matchesPassword("first-secret", hash) {
+	store := authpolicy.Store{DB: db}
+	key, err := store.Login("dongyu", "first-secret")
+	if err != nil {
 		t.Fatal("admin overwritten", err)
+	}
+	if err = store.Logout(key); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = db.Exec("DELETE FROM users"); err != nil {
 		t.Fatal(err)
@@ -70,8 +76,10 @@ func TestInviteOnlyAuth(t *testing.T) {
 	}
 	defer db.Close()
 	const base = "https://tradeview.work"
-	origin, _ := parseOrigin(base)
-	a := &authServer{db: db, origin: origin, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) })}
+	origin, _ := authpolicy.ParseOrigin(base)
+	members := newMemberStore(fixtureWorkspace(d))
+	defer members.Close()
+	a := &authServer{db: db, origin: origin, members: members, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) })}
 	call := func(path, body, key string) *httptest.ResponseRecorder {
 		method := "GET"
 		if body != "" {
@@ -107,6 +115,8 @@ func TestInviteOnlyAuth(t *testing.T) {
 		t.Fatal("cookie flags")
 	}
 	check("/api/trades", "", old.Value, 403)
+	check("/api/research/tasks", "", old.Value, 403)
+	check("/api/research/tasks", "", "", 401)
 	check(invites, "{}", old.Value, 403)
 	check("/api/auth/change-password", `{"password":"second-secret","confirm":"second-secret"}`, old.Value, 204)
 	check("/api/me", "", old.Value, 401)
@@ -155,11 +165,14 @@ func TestInviteOnlyAuth(t *testing.T) {
 	key := x.Result().Cookies()[0].Value
 	var u identity
 	json.Unmarshal(check("/api/me", "", key, 200).Body.Bytes(), &u)
-	if u.Admin || u.Available || u.ID != 2 {
+	if u.Admin || !u.Available || !u.Demo || u.ID != 2 {
 		t.Fatal("unexpected role")
 	}
-	check("/api/risk/budget", "", key, 403)
-	for _, p := range []string{invites, users, "/api/risk/budget", "/api/trades", "/api/review", "/api/import/ibkr", "/admin", "/assets/app.js"} {
+	check("/assets/app.js", "", key, 200)
+	check("/api/trades", "", key, 200)
+	check("/api/risk", "", key, 200)
+	check("/admin", "", key, 403)
+	for _, p := range []string{invites, users, "/api/ibkr/refresh", "/api/trades", "/api/review", "/api/research/tasks", "/api/import/ibkr", "/admin", "/api/pmcc/positions/sync"} {
 		check(p, "{}", key, 403)
 	}
 	code = invite()

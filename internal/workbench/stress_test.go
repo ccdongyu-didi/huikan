@@ -5,7 +5,13 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"huikan/internal/ingestion"
+	"huikan/internal/market"
 )
 
 func stressFixture(t *testing.T) (*service, pmccPositionDay) {
@@ -21,7 +27,7 @@ func stressFixture(t *testing.T) (*service, pmccPositionDay) {
 	for id, n := range map[string]float64{"1": 1, "2": -2, "3": 3, "4": -4} {
 		day.Positions[id] = pmccPosition{Quantity: n, Mark: &mark, Multiplier: 100}
 	}
-	if err := s.savePMCCFlex(context.Background(), []pmccPositionDay{day}, nil); err != nil {
+	if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{day}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return s, day
@@ -29,7 +35,7 @@ func stressFixture(t *testing.T) (*service, pmccPositionDay) {
 
 func stressFill(t *testing.T, s *service, account, date, id, trade, right, strike string) {
 	t.Helper()
-	raw, _ := json.Marshal(ibkrExecution{Account: account, Contract: id, Category: "OPT", Currency: "USD", Position: "O", Underlying: "SPY", Expiry: "20261218", Right: right, Strike: strike, Multiplier: "100", Quantity: "33", Price: "22"})
+	raw, _ := json.Marshal(ingestion.Execution{Account: account, Contract: id, Category: "OPT", Currency: "USD", Position: "O", Underlying: "SPY", Expiry: "20261218", Right: right, Strike: strike, Multiplier: "100", Quantity: "33", Price: "22"})
 	if _, err := s.db.Exec("INSERT INTO ibkr_trade_executions VALUES ('fixture',?,?,?,?)", account, trade, date, string(raw)); err != nil {
 		t.Fatal(err)
 	}
@@ -38,20 +44,11 @@ func stressFill(t *testing.T, s *service, account, date, id, trade, right, strik
 func TestStressContractResolution(t *testing.T) {
 	s, d := stressFixture(t)
 	read := func() stressBook {
-		tx, err := s.db.Begin()
+		a, err := s.queries().Snapshot(context.Background(), "A", "USD", d.Date, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback()
-		snapshots, err := readPMCCPositionDays(context.Background(), tx, d.Date)
-		if err != nil {
-			t.Fatal(err)
-		}
-		book, err := readStressBook(context.Background(), tx, snapshots["A"])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return book
+		return a.Book
 	}
 	raw := func() string {
 		var payload string
@@ -83,7 +80,7 @@ func TestStressContractResolution(t *testing.T) {
 	pos := d.Positions["3"]
 	pos.Multiplier = 10
 	d.Positions["3"] = pos
-	if err := s.savePMCCFlex(context.Background(), []pmccPositionDay{d}, nil); err != nil {
+	if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{d}, nil); err != nil {
 		t.Fatal(err)
 	}
 	b = read()
@@ -135,11 +132,11 @@ func TestAccountStress(t *testing.T) {
 	}
 	for i, c := range a.Contracts {
 		u := narrow.Contracts[i].Unit
-		m, err := c.calibrate(a.Date, a.Spot)
+		v, err := c.Valuation(a.Date, a.Spot)
 		if err != nil || u == nil {
 			t.Fatal(err, c.ID)
 		}
-		v := m.option.Valuation(a.Spot, m.iv)
+
 		scale := c.Quantity * c.Multiplier
 		if u.Delta != v.Delta || u.Theta != v.Theta || math.Abs(u.Down*scale-c.Changes[0]) > 1e-7 || math.Abs(u.Up*scale-c.Changes[20]) > 1e-7 {
 			t.Fatal(c.ID, u)
@@ -177,7 +174,7 @@ func TestAccountStress(t *testing.T) {
 	pos.Mark = nil
 	d.Positions["4"] = pos
 	save := func() {
-		if err := s.savePMCCFlex(context.Background(), []pmccPositionDay{d}, nil); err != nil {
+		if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{d}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -191,5 +188,107 @@ func TestAccountStress(t *testing.T) {
 	save()
 	if empty := read("account=A"); empty.Covered != 0 || empty.Date != d.Date || empty.Message == "" {
 		t.Fatal(empty)
+	}
+}
+
+func TestStressSelectsSnapshotUnderlyings(t *testing.T) {
+	mockQuotes(t, snapshotHTTP)
+	s, day := stressFixture(t)
+	for id, symbol := range map[string]string{"1": "MSFT", "2": "QQQ", "3": "MSFT", "4": "SPY"} {
+		pos := day.Positions[id]
+		pos.PositionDetails = PositionDetails{Symbol: symbol, PutCall: "C", Expiry: "2026-12-18", Strike: 100}
+		day.Positions[id] = pos
+	}
+	save := func() {
+		t.Helper()
+		if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{day}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	key := market.NewRange("MSFT", "2025-11-18", day.Date)
+	quotes.Primary.Store(key, []spyCandle{{Date: day.Date, Close: 100}}, time.Now())
+	read := func(query string) accountStress {
+		t.Helper()
+		w := serveAPI(t, s, "GET", "/api/risk/stress?account=A&view=heatmap"+query, "")
+		var a accountStress
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &a) != nil {
+			t.Fatal(w.Body.String())
+		}
+		return a
+	}
+	if _, err := s.db.Exec("INSERT INTO leaps_daily(date,close) VALUES ('2025-12-18',101)"); err != nil {
+		t.Fatal(err)
+	}
+	if a := read(""); a.Symbol != "SPY" || a.Spot != 101 || a.Covered != 1 || !slices.Equal(a.Symbols, []string{"MSFT", "QQQ", "SPY"}) {
+		t.Fatal(a.Book)
+	}
+	if a := read("&symbol=msft"); a.Symbol != "MSFT" || a.Covered != 2 || a.Base != 4000 || a.Spot != 100 || len(a.Columns) == 0 || len(a.Unknown) != 0 {
+		t.Fatal(a.Book)
+	}
+	if a := read("&symbol=NVDA"); len(a.Contracts) != 0 || a.Spot != 0 || a.Message == "" {
+		t.Fatal(a.Book)
+	}
+	delete(day.Positions, "4")
+	save()
+	if a := read(""); a.Symbol != "MSFT" || a.Covered != 2 {
+		t.Fatal(a.Book)
+	}
+	budget, err := s.queries().Snapshot(context.Background(), "A", "USD", day.Date, "SPY")
+	if err != nil || len(budget.Contracts) != 0 {
+		t.Fatal("fixed budget included other symbols")
+	}
+	stressFill(t, s, "A", day.Date, "1", "conflicting", "C", "100")
+	if a := read("&symbol=MSFT"); a.Covered != 1 || len(a.Unknown) != 1 || a.Contracts[0].ID != "3" {
+		t.Fatal(a.Book)
+	}
+}
+
+func TestStressFallbackUsesPersistedSession(t *testing.T) {
+	s, d := stressFixture(t)
+	for id := range d.Positions {
+		stressFill(t, s, "A", d.Date, id, id, "C", "100")
+	}
+	latest := d
+	latest.Date = "2025-12-19"
+	if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{latest}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("INSERT INTO ibkr_daily_nav VALUES ('A','2025-12-18','USD',10000,'test'),('A','2025-12-19','USD',12000,'test')"); err != nil {
+		t.Fatal(err)
+	}
+	key := market.NewRange("SPY", "2025-11-19", latest.Date)
+	mockQuotes(t, snapshotHTTP)
+	for _, cache := range []*market.CandleCache{&quotes.Primary, &quotes.Yahoo} {
+		cache.Store(key, []spyCandle{{Date: d.Date, Close: 100}}, time.Now())
+	}
+	read := func() accountStress {
+		w := serveAPI(t, s, "GET", "/api/risk/stress?account=A&view=heatmap&days=30&path=linear", "")
+		var a accountStress
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &a) != nil {
+			t.Fatal(w.Body.String())
+		}
+		return a
+	}
+	a := read()
+	if a.Date != d.Date || a.Target != latestCompletedSession() || a.Spot != 100 || a.Covered != 4 || a.NAV == nil || *a.NAV != 10000 || len(a.Columns) == 0 || a.Columns[0].Date != d.Date || !strings.Contains(a.FallbackReason, "缺少 2025-12-19 的 SPY 收盘价") {
+		t.Fatalf("fallback: %s %d %s", a.Date, a.Covered, a.FallbackReason)
+	}
+	var source string
+	if err := s.db.QueryRow("SELECT source FROM market_closes WHERE symbol='SPY' AND session=?", d.Date).Scan(&source); err != nil || source != "Nasdaq" {
+		t.Fatal(source, err)
+	}
+	if err := s.marketStore().SaveCloses(context.Background(), key, []spyCandle{{Date: latest.Date, Close: 101}}, "Yahoo Finance"); err != nil {
+		t.Fatal(err)
+	}
+	if a = read(); a.Date != latest.Date || a.Spot != 101 || a.Covered != 4 || *a.NAV != 12000 {
+		t.Fatal(a.Date, a.Spot, a.Covered)
+	}
+	latest.Positions = map[string]pmccPosition{}
+	if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{latest}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a = read(); a.Date != latest.Date || a.Covered != 0 || len(a.Points) != 0 {
+		t.Fatal("empty snapshot resurrected historical holdings")
 	}
 }

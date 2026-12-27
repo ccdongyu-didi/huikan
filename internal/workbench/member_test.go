@@ -1,0 +1,171 @@
+package workbench
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	assistant "huikan/internal/agent"
+	authpolicy "huikan/internal/identity"
+)
+
+func memberFixture(t *testing.T, base string) *authServer {
+	t.Helper()
+	t.Setenv("ADMIN_PASSWORD", "test-secret")
+	d := t.TempDir()
+	db, err := openIdentity(filepath.Join(d, "system.db"), filepath.Join(d, "trades.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	origin, err := authpolicy.ParseOrigin(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := newMemberStore(fixtureWorkspace(d))
+	t.Cleanup(members.Close)
+	for _, invite := range []string{"invite-one", "invite-two"} {
+		hash := sha256.Sum256([]byte(invite))
+		if _, err = db.Exec("INSERT INTO invites(digest) VALUES(?)", hash[:]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &authServer{db: db, origin: origin, members: members, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("unexpected admin request", r.URL.Path)
+		w.WriteHeader(500)
+	})}
+}
+
+func TestMemberIsolation(t *testing.T) {
+	const base = "https://test.invalid"
+	a := memberFixture(t, base)
+	call := func(key, scope, path, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		r := httptest.NewRequest(method, base+path, strings.NewReader(body))
+		r.Header.Set("Origin", base)
+		r.Header.Set("X-Workspace", scope)
+		r.Header.Set("X-User", "dongyu")
+		r.AddCookie(&http.Cookie{Name: a.cookieName(), Value: key})
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s: got %d want %d: %.250s", path, w.Code, status, w.Body.String())
+		}
+		return w
+	}
+	signup := func(name string) string {
+		body := fmt.Sprintf(`{"username":"%s","password":"password1","confirm":"password1","invite":"invite-%s","admin":true}`, name, name)
+		return call("", "", "/api/auth/register", body, 204).Result().Cookies()[0].Value
+	}
+	one, two := signup("one"), signup("two")
+	const sw = "/api/workspace/switch"
+	const trades = "/api/trades"
+	const agent = "/api/agent"
+	page := call(one, "", "/", "", 200).Body.String()
+	if strings.Contains(page, `href="/admin"`) || !strings.Contains(page, `data-workspace="2-true"`) {
+		t.Fatal("wrong workspace")
+	}
+	for _, p := range []string{"/api/ibkr/refresh", "/api/ibkr/nav/sync", "/api/pmcc/positions/sync", "/api/import/ibkr/sync", "/api/admin/users", "/admin", "/api/ibkr/sources", "/api/ibkr/coverage", "/api/ibkr/nav/backfill"} {
+		call(one, "", p, "", 403)
+	}
+	checkDemo := func() {
+		t.Helper()
+		var rows []trade
+		if json.Unmarshal(call(one, "", trades, "", 200).Body.Bytes(), &rows) != nil || len(rows) != 12 {
+			t.Fatal("seed missing or duplicated")
+		}
+		var stress accountStress
+		res := call(one, "", "/api/risk/stress?account=DEMO&view=heatmap", "", 200)
+		if json.Unmarshal(res.Body.Bytes(), &stress) != nil || stress.Covered != 1 || len(stress.Unknown) != 0 || len(stress.Contracts) != 1 || stress.Contracts[0].ID != "101" || stress.Source != "测试空间模拟收盘价" || len(stress.Columns) == 0 {
+			t.Fatalf("demo stress: %s, unknown=%v, covered=%d", stress.Message, stress.Unknown, stress.Covered)
+		}
+		var out assistant.Reply
+		payload := fmt.Sprintf(`{"op":"ask","question":"亏损前三笔","account":"DEMO","today":%q}`, latestCompletedSession())
+		if json.Unmarshal(call(one, "", agent, payload, 200).Body.Bytes(), &out) != nil || len(out.Keys) != 3 {
+			t.Fatal(out)
+		}
+		for _, p := range []string{"/api/positions", "/api/ibkr/nav", "/api/risk"} {
+			if !strings.Contains(call(one, "", p, "", 200).Body.String(), "DEMO") {
+				t.Fatal(p)
+			}
+		}
+	}
+	checkDemo()
+	call(one, "", trades, "{}", 403)
+	call(one, "", "/api/import/ibkr", "{}", 403)
+	call(one, "2-true", sw, "{}", 204)
+	call(one, "2-true", trades, "{}", 409)
+	snapshot := `{"op":"ask","question":"风险概览","account":"PRIVATE","today":"2026-12-22","consent":true}`
+	call(one, "2-true", agent, snapshot, 409)
+	call(two, "2-true", sw, "{}", 409)
+	call(two, "3-true", sw, "{}", 204)
+	call(one, "", agent, fmt.Sprintf(`{"op":"ask","question":"请解释亏损前三笔","consent":true,"today":%q}`, latestCompletedSession()), 422)
+	call(one, "", agent, `{"op":"save","kind":"规则","body":"private-memory"}`, 200)
+	call(one, "", "/api/ibkr/nav/import", `<FlexQueryResponse><FlexStatements><FlexStatement accountId="PRIVATE" baseCurrency="USD"><EquitySummaryInBase><EquitySummaryByReportDateInBase reportDate="20250106" total="12345"/></EquitySummaryInBase></FlexStatement></FlexStatements></FlexQueryResponse>`, 200)
+	call(one, "", "/api/ibkr/cash-flow/import", `<FlexQueryResponse><FlexStatements><FlexStatement accountId="PRIVATE" fromDate="20250106" toDate="20250107"><ChangeInNAV currency="USD" depositsWithdrawals="0"/><CashTransactions/></FlexStatement></FlexStatements></FlexQueryResponse>`, 200)
+	call(one, "", agent, snapshot, 200)
+	call(two, "", agent, snapshot, 422)
+	call(two, "", "/api/risk?account=PRIVATE", "", 403)
+	for _, user := range []string{one, two} {
+		if strings.TrimSpace(call(user, "", trades, "", 200).Body.String()) != "[]" {
+			t.Fatal("personal trades not empty")
+		}
+		for _, p := range []string{"/api/ibkr/nav", agent} {
+			body := ""
+			if p == agent {
+				body = `{"op":"state"}`
+			}
+			result := call(user, "", p, body, 200).Body.String()
+			if strings.Contains(strings.ToLower(result), "private") != (user == one) {
+				t.Fatal(p, result)
+			}
+		}
+		asset := "ONE"
+		if user == two {
+			asset = "TWO"
+		}
+		call(user, "", trades, fmt.Sprintf(`{"id":"identical","asset":%q,"optionType":"call","side":"long","date":"2025-01-06","expiration":"2025-01-17","strike":100,"entry":1,"exit":2,"quantity":1,"multiplier":100}`, asset), 201)
+		call(user, "", "/api/import/ibkr/sync", "{}", 403)
+		call(user, "", "/api/admin/invites", "{}", 403)
+	}
+	for user, asset := range map[string]string{one: "ONE", two: "TWO"} {
+		var answer assistant.Reply
+		response := call(user, "", agent, `{"op":"ask","today":"2026-12-22","question":"全部历史 盈利 Top1"}`, 200)
+		if json.Unmarshal(response.Body.Bytes(), &answer) != nil || len(answer.Charts) != 1 || answer.Charts[0].Asset != asset || answer.Charts[0].Key != "trade:identical" {
+			t.Fatal(answer)
+		}
+	}
+	a.members.Close()
+	call(one, "2-false", sw, "{}", 204)
+	checkDemo()
+	call(one, "2-true", sw, "{}", 204)
+	if got := call(one, "", trades, "", 200).Body.String(); !strings.Contains(got, "ONE") || strings.Contains(got, "TWO") {
+		t.Fatal(got)
+	}
+}
+
+func TestMemberBrowser(t *testing.T) {
+	node := os.Getenv("HUIKAN_AGENT_TEST_NODE")
+	if node == "" {
+		t.Skip("set HUIKAN_AGENT_TEST_NODE and NODE_PATH for Playwright")
+	}
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config.Handler = memberFixture(t, "http://"+srv.Listener.Addr().String())
+	srv.Start()
+	defer srv.Close()
+	output, err := exec.Command(node, "member.browser.cjs", srv.URL).CombinedOutput()
+	if err != nil {
+		t.Fatal(err, string(output))
+	}
+}

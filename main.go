@@ -2,12 +2,20 @@ package main
 
 import (
 	"log"
+	"os"
 
-	"huikan/internal/workbench"
+	"huikan/internal/app"
 )
 
 func main() {
-	if err := workbench.Run(); err != nil {
+	run := app.Run
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "migrate-sqlite" {
+			log.Fatal("usage: huikan [migrate-sqlite]")
+		}
+		run = app.MigrateSQLite
+	}
+	if err := run(); err != nil {
 		log.Fatal(err)
 	}
 }

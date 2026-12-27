@@ -1,0 +1,222 @@
+<template id="pmcc-template">
+  <section class="pmcc-page" id="pmcc-view" hidden aria-label="PMCC 持仓工作台">
+    <section class="panel pmcc-overview" aria-labelledby="pmcc-title">
+      <div class="panel-heading">
+        <div>
+          <h2 class="panel-title" id="pmcc-title" tabindex="-1">持仓工作台</h2>
+          <p class="panel-subtitle" id="pmcc-account-label" hidden></p>
+        </div>
+        <div class="ibkr-import-actions">
+          <select class="period-select" id="pmcc-strategy" aria-label="选择 PMCC 策略" hidden></select>
+          <button class="button-secondary" id="pmcc-edit" type="button" hidden>编辑腿归属</button>
+          <button class="button-primary" id="pmcc-new" type="button">新建档案</button>
+        </div>
+      </div>
+      <p class="import-subtitle" id="pmcc-status" role="status"></p>
+      <button class="button-secondary" id="pmcc-open-import" type="button" hidden>回填 IBKR 成交历史</button>
+    </section>
+
+    <div class="import-tabs" id="pmcc-panes" role="group" aria-label="PMCC 视图" hidden>
+      <button class="button-secondary" type="button" data-pmcc-pane="holdings" aria-pressed="true" aria-controls="pmcc-pane-holdings">持仓</button>
+      <button class="button-secondary" type="button" data-pmcc-pane="scenario" aria-pressed="false" aria-controls="pmcc-pane-scenario">价格情景</button>
+      <button class="button-secondary" type="button" data-pmcc-pane="history" aria-pressed="false" aria-controls="pmcc-pane-history">策略历史</button>
+    </div>
+
+    <section class="panel" id="pmcc-pane-holdings" aria-label="策略持仓" hidden>
+      <div id="pmcc-account-summary">
+        <div class="pmcc-position-state">
+          <strong id="pmcc-state"></strong>
+          <span id="pmcc-asof"></span>
+          <button class="leaps-link" type="button" id="pmcc-data-action" hidden></button>
+        </div>
+        <div class="pmcc-overview-metrics">
+          <div class="pmcc-overview-pnl">
+            <span>组合总盈亏</span><strong id="pmcc-total-pnl"></strong>
+            <dl class="pmcc-overview-split">
+              <div><dt id="pmcc-realized-label">已实现</dt><dd id="pmcc-realized-pnl"></dd></div>
+              <div><dt>未实现</dt><dd id="pmcc-unrealized-pnl"></dd></div>
+            </dl>
+          </div>
+          <div><span>最近到期</span><strong id="pmcc-nearest-expiry"></strong><small id="pmcc-expiry-note"></small></div>
+          <div>
+            <span>短腿覆盖</span><strong id="pmcc-coverage-count"></strong><small id="pmcc-coverage-note"></small>
+            <button class="leaps-link" id="pmcc-confirm-shorts" type="button" hidden>确认短腿归属</button>
+          </div>
+        </div>
+        <div class="pmcc-holding-actions">
+          <div class="pmcc-residual-controls" id="pmcc-residual-controls" hidden>
+            <strong>残值构成</strong>
+            <select class="period-select" id="pmcc-residual-mode" aria-label="残值金额口径">
+              <option value="contract">每张</option>
+              <option value="position">持仓合计</option>
+            </select>
+            <p class="pmcc-residual-legend" id="pmcc-residual-legend"></p>
+          </div>
+          <button class="leaps-link" type="button" id="pmcc-roll-shortcut" hidden></button>
+        </div>
+        <div class="pmcc-holdings" id="pmcc-holdings"></div>
+      </div>
+    </section>
+
+    <div id="pmcc-pane-scenario" hidden>
+      <section class="panel pmcc-scenario" id="pmcc-scenario" aria-labelledby="pmcc-scenario-title" hidden>
+        <h2 class="panel-title" id="pmcc-scenario-title">标的价格情景</h2>
+        <div class="pmcc-scenario-presets" id="pmcc-scenario-presets" role="group" aria-label="常用情景范围">
+          <button class="button-secondary" type="button" data-unit="percent" data-range="5" aria-pressed="false">±5%</button>
+          <button class="button-secondary" type="button" data-unit="percent" data-range="10" aria-pressed="false">±10%</button>
+          <button class="button-secondary" type="button" data-unit="amount" data-range="25" aria-pressed="false">±$25</button>
+          <button class="button-secondary" type="button" data-unit="amount" data-range="50" aria-pressed="false">±$50</button>
+        </div>
+        <details class="pmcc-scenario-settings" id="pmcc-scenario-settings">
+          <summary>自定义范围与图表设置</summary>
+          <form class="review-form pmcc-scenario-form" id="pmcc-scenario-form">
+            <label>范围单位
+              <select class="period-select" id="pmcc-scenario-range-unit">
+                <option value="percent">百分比</option>
+                <option value="amount">美元</option>
+              </select>
+            </label>
+            <label id="pmcc-scenario-percent-field">标的涨跌范围（±%）
+              <input class="period-select" id="pmcc-scenario-range" type="number" min="1" max="50" step="any" value="10" required>
+            </label>
+            <label id="pmcc-scenario-amount-field" hidden>标的涨跌范围（±美元）
+              <input class="period-select" id="pmcc-scenario-amount" type="number" min="0.01" step="0.01" value="50" required disabled>
+            </label>
+            <button class="button-primary" id="pmcc-scenario-run" type="submit">计算情景</button>
+            <div class="pmcc-scenario-axis-controls" role="group" aria-label="图表坐标与指标">
+              <select class="period-select" id="pmcc-scenario-axis" aria-label="情景图横轴单位">
+                <option value="percent">横轴 · 涨跌幅</option>
+                <option value="amount">横轴 · 涨跌额</option>
+              </select>
+              <select class="period-select" id="pmcc-scenario-view" aria-label="情景图左轴指标">
+                <option value="change">左轴 · 盈亏变化</option>
+                <option value="total">左轴 · 组合总盈亏</option>
+                <option value="delta">左轴 · 净 Delta</option>
+                <option value="theta">左轴 · 净 Theta</option>
+              </select>
+              <select class="period-select" id="pmcc-scenario-compare" aria-label="情景图右轴指标">
+                <option value="">单指标</option>
+                <option value="change" disabled>右轴 · 盈亏变化</option>
+                <option value="total">右轴 · 组合总盈亏</option>
+                <option value="delta">右轴 · 净 Delta</option>
+                <option value="theta" selected>右轴 · 净 Theta</option>
+              </select>
+            </div>
+            <details class="pmcc-scenario-options" id="pmcc-scenario-options">
+              <summary>基准价与定价假设</summary>
+              <div class="review-form">
+                <label>手工标的基准价（同日收盘，可选）
+                  <input class="period-select" id="pmcc-scenario-spot" type="number" min="0.01" max="10000000" step="any">
+                </label>
+                <label>年化利率（%）
+                  <input class="period-select" id="pmcc-scenario-rate" type="number" min="-5" max="30" step="any" value="4" required>
+                </label>
+                <label>年化股息率（%）
+                  <input class="period-select" id="pmcc-scenario-yield" type="number" min="0" max="20" step="any" value="1" required>
+                </label>
+                <label>期权行权方式
+                  <select class="period-select" id="pmcc-scenario-style">
+                    <option value="">按标的选择</option><option value="american">美式</option><option value="european">欧式</option>
+                  </select>
+                </label>
+              </div>
+            </details>
+          </form>
+        </details>
+        <p class="review-feedback" id="pmcc-scenario-status" role="status"></p>
+        <div id="pmcc-scenario-result" hidden>
+          <p class="panel-subtitle" id="pmcc-scenario-reference"></p>
+          <div class="pmcc-scenario-legend" aria-label="图例">
+            <span id="pmcc-scenario-left-label"></span>
+            <span id="pmcc-scenario-right-label"></span>
+          </div>
+          <div id="pmcc-scenario-chart" class="pmcc-scenario-chart">
+            <div class="pmcc-scenario-plot" id="pmcc-scenario-plot"></div>
+            <div class="pmcc-scenario-tooltip" id="pmcc-scenario-tooltip" hidden>
+              <strong id="pmcc-scenario-tooltip-spot"></strong>
+              <span id="pmcc-scenario-tooltip-move"></span>
+              <dl id="pmcc-scenario-tooltip-metrics"></dl>
+            </div>
+          </div>
+          <label class="pmcc-scenario-slider" for="pmcc-scenario-point">查看情景
+            <input id="pmcc-scenario-point" type="range" min="0" step="1">
+          </label>
+          <div class="pmcc-summary pmcc-scenario-summary" aria-live="polite">
+            <div><span>情景标的价</span><strong id="pmcc-scenario-current-spot"></strong><small id="pmcc-scenario-current-spot-change"></small></div>
+            <div class="pmcc-value-main"><span>相对当前盈亏变化</span><strong id="pmcc-scenario-current-change"></strong></div>
+            <div><span>情景组合总盈亏</span><strong id="pmcc-scenario-current-total"></strong></div>
+            <div><span>净 Delta（标的涨 $1）</span><strong id="pmcc-scenario-current-delta"></strong></div>
+            <div><span>净 Theta（过 1 自然日）</span><strong id="pmcc-scenario-current-theta"></strong></div>
+          </div>
+          <details class="pmcc-details">
+            <summary>查看逐点明细</summary>
+          <div class="table-scroll pmcc-scenario-table">
+            <table aria-label="标的价格情景明细">
+              <thead><tr id="pmcc-scenario-columns"></tr></thead>
+              <tbody id="pmcc-scenario-rows"></tbody>
+            </table>
+          </div>
+          <p class="panel-subtitle">从 IBKR 日终报价反推各腿隐含波动率。横轴改变标的价格，隐含波动率、利率和股息率固定。盈亏和 Delta 使用当前剩余期限，Theta 单独估算时间经过一个自然日的影响。组合总盈亏包含已实现盈亏，假设平仓的价差与费用另计。</p>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <div class="pmcc-history" id="pmcc-pane-history" aria-label="策略历史" hidden>
+      <section class="panel" aria-labelledby="pmcc-money-title">
+        <h2 class="panel-title" id="pmcc-money-title">盈亏与现金流</h2>
+        <dl class="pmcc-money-details">
+          <div><dt>长腿已实现</dt><dd id="pmcc-long-pnl"></dd></div>
+          <div><dt>短腿已实现</dt><dd id="pmcc-short-pnl"></dd></div>
+          <div><dt>短腿已归档净现金流</dt><dd id="pmcc-short-cash"></dd></div>
+        </dl>
+        <p class="panel-subtitle">现金流按已发生的收付与费用汇总。未实现盈亏按券商日终估值和剩余成本计算，金额为美元。</p>
+      </section>
+      <section class="panel" id="pmcc-rolling" aria-labelledby="pmcc-rolling-title" hidden>
+        <div class="panel-heading">
+          <h2 class="panel-title" id="pmcc-rolling-title">滚仓</h2>
+          <div class="ibkr-import-actions" id="pmcc-roll-actions" hidden>
+            <select class="period-select" id="pmcc-roll-candidate" aria-label="选择待确认滚仓"></select>
+            <button class="button-secondary" type="button" id="pmcc-roll-confirm">确认滚仓</button>
+          </div>
+        </div>
+        <p class="import-subtitle" id="pmcc-roll-status"></p>
+        <ul class="pmcc-list" id="pmcc-roll-list"></ul>
+      </section>
+
+      <section class="panel" id="pmcc-timeline" aria-labelledby="pmcc-timeline-title" hidden>
+        <div class="panel-heading">
+          <h2 class="panel-title" id="pmcc-timeline-title">交易时间线</h2>
+          <select class="period-select" id="pmcc-timeline-side" aria-label="筛选时间线方向">
+            <option value="all">全部腿</option><option value="long">长腿</option><option value="short">短腿</option>
+          </select>
+        </div>
+        <ul class="pmcc-list" id="pmcc-timeline-list"></ul>
+        <button class="button-secondary" type="button" id="pmcc-timeline-more" hidden>显示更多成交</button>
+      </section>
+    </div>
+  </section>
+
+  <dialog class="review-preferences pmcc-editor" id="pmcc-editor" aria-labelledby="pmcc-editor-title">
+    <div class="review-preference-header">
+      <h2 class="panel-title" id="pmcc-editor-title">确认策略腿归属</h2>
+      <button class="button-secondary" id="pmcc-editor-close" type="button">取消</button>
+    </div>
+    <form class="review-form" id="pmcc-form">
+      <label>策略名称<input class="period-select" id="pmcc-name" maxlength="80" required placeholder="例如 SPY PMCC"></label>
+      <label>账户和标的<select class="period-select" id="pmcc-scope" required></select></label>
+      <label>搜索开仓<input class="search-input" id="pmcc-leg-search" type="search" placeholder="开仓日、到期日或行权价"></label>
+      <div>
+        <h3 class="panel-title">长期 Long Call</h3>
+        <div class="pmcc-choices" id="pmcc-long-candidates"></div>
+      </div>
+      <div>
+        <h3 class="panel-title" id="pmcc-short-candidates-title" tabindex="-1">短期 Short Call</h3>
+        <p class="import-subtitle">请选择属于此档案的开仓成交。</p>
+        <div class="pmcc-choices" id="pmcc-short-candidates"></div>
+      </div>
+      <p class="review-feedback" id="pmcc-editor-status" role="status"></p>
+      <button class="button-primary" type="submit">保存档案</button>
+    </form>
+  </dialog>
+</template>

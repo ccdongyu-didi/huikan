@@ -1,0 +1,89 @@
+// Package app assembles the HTTP service and the offline migration command.
+package app
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+
+	"time"
+
+	authpolicy "huikan/internal/identity"
+	"huikan/internal/migration"
+	"huikan/internal/mysqlstore"
+	"huikan/internal/workbench"
+)
+
+func Run() error {
+	store, err := mysqlstore.New(configValue)
+	if err != nil {
+		return err
+	}
+	addr := envOr("LISTEN_ADDR", "127.0.0.1:8080")
+	origin, err := authpolicy.ParseOrigin(envOr("APP_ORIGIN", "http://"+addr))
+	if err != nil {
+		return err
+	}
+	authDB, err := openIdentity(store)
+	if err != nil {
+		return err
+	}
+	defer authDB.Close()
+	db, err := store.Workspace("trades")
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer db.Close()
+
+	handler, closeMembers, err := workbench.NewHandler(origin, authDB, db, store.Workspace)
+	if err != nil {
+		return err
+	}
+	defer closeMembers()
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	log.Printf("回看交易日志已启动：http://%s（MySQL）", addr)
+	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve HTTP: %w", err)
+	}
+	return nil
+}
+
+func openIdentity(s *mysqlstore.Store) (*sql.DB, error) {
+	db, err := s.System()
+	if err != nil {
+		return nil, err
+	}
+	err = (authpolicy.Store{DB: db}).Bootstrap(func() (string, error) {
+		for _, path := range []string{legacyIdentity(), legacyTrades()} {
+			if _, e := os.Stat(path); !os.IsNotExist(e) {
+				return "", errors.New("检测到旧数据库或无法检查路径，请先运行 migrate-sqlite 或检查 DB_PATH 和 AUTH_DB_PATH")
+			}
+		}
+		return configValue("ADMIN_PASSWORD"), nil
+	})
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// MigrateSQLite copies an offline installation. DDL precedes the transaction
+// because MySQL commits implicitly on CREATE DATABASE and CREATE TABLE.
+func MigrateSQLite() error {
+	s, err := mysqlstore.New(configValue)
+	if err != nil {
+		return err
+	}
+	return migration.Copy(s, legacyTrades(), legacyIdentity())
+}

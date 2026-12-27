@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 def source_state():
     files = [*ROOT.glob("*.go"), ROOT / "go.mod", ROOT / "go.sum"]
     files.extend(path for path in (ROOT / "internal").rglob("*")
-                 if path.suffix in {".go", ".html", ".css", ".js"})
+                 if path.suffix in {".go", ".html", ".css", ".js", ".csv", ".py", ".sql"})
     state = {}
     for path in files:
         try:

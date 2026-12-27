@@ -22,9 +22,28 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     };
     return b;
   }
+  // Render only assistant text. Cards and actions remain separate DOM nodes.
+  const md = window.markdownit?.({html:false, breaks:true, linkify:false});
+  if (md) {
+    md.validateLink = href => /^https?:\/\//i.test(href);
+    md.renderer.rules.image = (tokens,i) => md.utils.escapeHtml(tokens[i].content);
+    md.renderer.rules.table_open = () => '<div class="ag-table"><table>';
+    md.renderer.rules.table_close = () => '</table></div>';
+  }
   function message(text,user=false) {
-    const card = element(log,"article",text);
+    const card = element(log,"article");
     if (user) card.className = "ag-user";
+    if (user || !md) {
+      card.textContent = text;
+    } else {
+      const body = element(card,"div");
+      body.className = "ag-markdown";
+      body.innerHTML = md.render(text || "");
+      for (const link of body.querySelectorAll("a")) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+    }
     log.scrollTop = log.scrollHeight;
     return card;
   }

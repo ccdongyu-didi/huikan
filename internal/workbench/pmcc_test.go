@@ -8,9 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"huikan/internal/calendar"
+	"huikan/internal/ingestion"
+	"huikan/internal/ledger"
 )
 
 func TestPMCCStrategyArchivesLegsAndRollCash(t *testing.T) {
+	t.Setenv("HUIKAN_PMCC", "1")
 	db, err := openDatabase(filepath.Join(t.TempDir(), "pmcc.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -28,21 +33,21 @@ func TestPMCCStrategyArchivesLegsAndRollCash(t *testing.T) {
 		<Trade` + old + ` tradeID="3" dateTime="20260109;100000" buySell="BUY" openCloseIndicator="C" quantity="1" tradePrice="2.5"/>
 		<Trade` + next + ` tradeID="4" dateTime="20260109;100100" buySell="SELL" openCloseIndicator="O" quantity="-1" tradePrice="3"/>
 		</Trades></FlexStatement></FlexStatements></FlexQueryResponse>`)
-	dates := reviewRange{From: "2026-01-01", To: "2026-01-31"}
-	fills, accounts, skipped, err := parseTradeBackfillBatch(report, dates)
+	dates := calendar.Range{From: "2026-01-01", To: "2026-01-31"}
+	fills, accounts, skipped, err := ingestion.ParseTradeBackfillBatch(report, dates)
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := tradeBackfillBatch{Range: dates, Status: "done", Accounts: accounts, Skipped: skipped}
-	job := &tradeBackfill{key: "test", Batches: []tradeBackfillBatch{batch}}
-	if err := app.saveTradeBackfillBatch(ctx, job, &batch, fills); err != nil {
+	batch := ingestion.TradeBackfillBatch{Range: dates, Status: "done", Accounts: accounts, Skipped: skipped}
+	job := &ingestion.TradeBackfill{ConfigKey: "test", Batches: []ingestion.TradeBackfillBatch{batch}}
+	if err := app.ingest().SaveTradeBackfillBatch(ctx, job, &batch, fills); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.applyTradeBackfill(ctx, job); err != nil {
+	if err := app.ingest().ApplyTradeBackfill(ctx, job); err != nil {
 		t.Fatal(err)
 	}
-	roll := pmccRoll{From: ibkrCloseKey("U123", "2"), Close: ibkrCloseKey("U123", "3"), To: ibkrCloseKey("U123", "4")}
-	request := pmccStrategy{Name: "SPY PMCC", Legs: []string{ibkrCloseKey("U123", "1"), roll.From, roll.To}, Rolls: []pmccRoll{roll}}
+	roll := pmccRoll{From: ledger.CloseKey("U123", "2"), Close: ledger.CloseKey("U123", "3"), To: ledger.CloseKey("U123", "4")}
+	request := pmccStrategy{Name: "SPY PMCC", Legs: []string{ledger.CloseKey("U123", "1"), roll.From, roll.To}, Rolls: []pmccRoll{roll}}
 	save := func(strategy pmccStrategy) *httptest.ResponseRecorder {
 		payload, _ := json.Marshal(strategy)
 		r := httptest.NewRequest(http.MethodPost, "/api/pmcc", strings.NewReader(string(payload)))

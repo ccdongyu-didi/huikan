@@ -1,0 +1,1 @@
+GRANT CREATE, SELECT, INSERT, UPDATE, DELETE, REFERENCES ON `huikan\_%`.* TO 'huikan'@'%';

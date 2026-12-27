@@ -17,6 +17,10 @@ func TestTradeAPICRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	checkTradeCRUD(t, db)
+}
+
+func checkTradeCRUD(t *testing.T, db *sql.DB) {
 
 	app := &service{db: db}
 	payload := testTradePayload(t, trade{
@@ -173,4 +177,61 @@ func serveAPI(t *testing.T, app *service, method, path, body string) *httptest.R
 	response := httptest.NewRecorder()
 	app.handleAPI(response, request)
 	return response
+}
+
+func TestTradeRating(t *testing.T) {
+	db, err := openDatabase(filepath.Join(t.TempDir(), "ratings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := &service{db: db}
+	payload := testTradePayload(t, trade{ID: "grade", Asset: "SPY", OptionType: "put", Side: "long", Strike: 500, Entry: 2, Exit: 3, Quantity: 1, Multiplier: 100})
+	request := func(method, path, body string, status int) string {
+		t.Helper()
+		res := serveAPI(t, app, method, "/api/trades"+path, body)
+		if res.Code != status {
+			t.Fatalf("%s %s got %d: %s", method, path, res.Code, res.Body.String())
+		}
+		return res.Body.String()
+	}
+	request("POST", "", payload, 201)
+	request("PATCH", "/missing", `{"rating":"A"}`, 404)
+	for _, body := range []string{`{}`, `{"rating":null}`, `{"rating":"D"}`, `{"rating":"A","exit":0}`} {
+		request("PATCH", "/grade", body, 400)
+	}
+	check := func(want string) {
+		t.Helper()
+		var got []ratedTrade
+		if err := json.Unmarshal([]byte(request("GET", "", "", 200)), &got); err != nil || len(got) != 1 || got[0].Rating != want || got[0].Exit != 3 {
+			t.Fatalf("want %q got %+v %v", want, got, err)
+		}
+	}
+	for _, bad := range []string{`{"tags":[{"kind":"wrong","name":"测试"}]}`, `{"tags":[{"kind":"repeat","name":"  "}]}`, `{"tags":null}`} {
+		request("PATCH", "/grade", bad, 400)
+	}
+	checkTags := func(want string) {
+		t.Helper()
+		var got []ratedTrade
+		if err := json.Unmarshal([]byte(request("GET", "", "", 200)), &got); err != nil || len(got) != 1 || string(got[0].Tags) != want {
+			t.Fatalf("tags want %s got %+v %v", want, got, err)
+		}
+	}
+	tags := `[{"kind":"improve","name":"低位卖 CALL"},{"kind":"repeat","name":"按计划止盈"}]`
+	request("PATCH", "/grade", `{"tags":[{"kind":"improve","name":"  低位卖   CALL "},{"kind":"improve","name":"低位卖 call"},{"kind":"repeat","name":"按计划止盈"}]}`, 200)
+	checkTags(tags)
+	for _, rating := range []string{"A", "C", "", "B"} {
+		request("PATCH", "/grade", `{"rating":"`+rating+`"}`, 204)
+		request("PUT", "/grade", payload, 200)
+		check(rating)
+		checkTags(tags)
+	}
+	request("PATCH", "/grade", `{"tags":[]}`, 200)
+	checkTags("[]")
+	check("B")
+	request("PATCH", "/grade", `{"tags":`+tags+`}`, 200)
+	request("DELETE", "/grade", "", 204)
+	request("POST", "", payload, 201)
+	check("")
+	checkTags("[]")
 }

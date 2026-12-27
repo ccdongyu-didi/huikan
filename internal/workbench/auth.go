@@ -9,11 +9,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
+
+	authpolicy "huikan/internal/identity"
 )
 
 //go:embed web/auth.html
@@ -30,7 +30,14 @@ type authInput struct {
 	ID       int64  `json:"id"`
 	Enabled  *bool  `json:"enabled"`
 }
+type workspaceIdentity struct{}
+
+type identity = authpolicy.Session
+
+func (a *authServer) identities() authpolicy.Store { return authpolicy.Store{DB: a.db} }
+
 type authServer struct {
+	members  *memberStore
 	db       *sql.DB
 	next     http.Handler
 	origin   *url.URL
@@ -39,14 +46,6 @@ type authServer struct {
 	attempts map[string]int
 }
 
-func parseOrigin(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || raw != u.Scheme+"://"+u.Host ||
-		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()))) {
-		return nil, errors.New("APP_ORIGIN 需要公网 HTTPS 或本机 HTTP 来源，不含路径")
-	}
-	return u, nil
-}
 func (a *authServer) limited(addr, user string) bool {
 	host, _, _ := net.SplitHostPort(addr)
 	a.mu.Lock()
@@ -72,7 +71,7 @@ func (a *authServer) cookieName() string {
 	return "huikan_session"
 }
 func (a *authServer) cookie(w http.ResponseWriter, key string) {
-	age := int(lifetime.Seconds())
+	age := int(authpolicy.Lifetime.Seconds())
 	if key == "" {
 		age = -1
 	}
@@ -90,15 +89,6 @@ func readAuth(w http.ResponseWriter, r *http.Request) (authInput, bool) {
 	return in, true
 }
 
-var validName = regexp.MustCompile(`^[a-zA-Z0-9_\p{Han}-]{2,32}$`)
-
-func validPassword(s string) bool {
-	n := utf8.RuneCountInString(s)
-	return n >= 8 && n <= 64 && strings.TrimSpace(s) != ""
-}
-func validNew(in authInput) bool {
-	return validPassword(in.Password) && in.Password == in.Confirm
-}
 func (a *authServer) enter(w http.ResponseWriter, r *http.Request) {
 	in, ok := readAuth(w, r)
 	if !ok {
@@ -108,13 +98,17 @@ func (a *authServer) enter(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 429, "尝试次数过多，请稍后再试")
 		return
 	}
-	key := randomKey(32)
+	var key string
+	var err error
 	if r.URL.Path == "/api/auth/register" {
-		if !validName.MatchString(in.Username) || strings.EqualFold(in.Username, "dongyu") || !validNew(in) || in.Invite == "" || a.register(in, key) != nil {
+		if in.Password == in.Confirm {
+			key, err = a.identities().Register(in.Username, in.Password, in.Invite)
+		}
+		if err != nil || key == "" {
 			writeError(w, 400, "注册失败，请检查邀请码、用户名及两次密码")
 			return
 		}
-	} else if a.login(in, key) != nil {
+	} else if key, err = a.identities().Login(in.Username, in.Password); err != nil {
 		writeError(w, 401, "用户名或密码错误，或账号不可用")
 		return
 	}
@@ -126,19 +120,14 @@ func (a *authServer) changePassword(w http.ResponseWriter, r *http.Request, u id
 	if !ok {
 		return
 	}
-	var old string
-	if !u.Change || !validNew(in) || a.db.QueryRow("SELECT password FROM users WHERE id=?", u.ID).Scan(&old) != nil || matchesPassword(in.Password, old) {
+	err := authpolicy.ErrPassword
+	if in.Password == in.Confirm {
+		err = a.identities().ChangePassword(u, in.Password)
+	}
+	if errors.Is(err, authpolicy.ErrPassword) {
 		writeError(w, 400, "请两次输入相同且不同于初始密码的新密码")
 		return
 	}
-	hash := passwordHash(in.Password, randomKey(16))
-	err := authTx(a.db, func(tx *sql.Tx) error {
-		if e := changed(tx.Exec("UPDATE users SET password=?,must_change=0 WHERE id=? AND password=? AND must_change=1", hash, u.ID, old)); e != nil {
-			return e
-		}
-		_, e := tx.Exec("DELETE FROM sessions WHERE user_id=?", u.ID)
-		return e
-	})
 	if err != nil {
 		writeError(w, 409, "修改失败，请重新登录")
 		return
@@ -155,6 +144,12 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	get := r.Method == "GET"
 	post := r.Method == "POST"
 	if get && p == "/api/health" {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		if a.db != nil && a.db.PingContext(ctx) != nil {
+			writeError(w, 503, "数据库暂时不可用")
+			return
+		}
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 		return
 	}
@@ -172,11 +167,11 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var u identity
+
 	var key string
 	if c, err := r.Cookie(a.cookieName()); err == nil {
 		key = c.Value
-		err = a.db.QueryRow(`SELECT u.id,u.username,u.admin,u.must_change FROM sessions s JOIN users u ON u.id=s.user_id
- WHERE s.digest=? AND s.expires>unixepoch() AND u.enabled=1`, digest(key)).Scan(&u.ID, &u.Username, &u.Admin, &u.Change)
+		u, err = a.identities().Resolve(key)
 		if err != nil && err != sql.ErrNoRows {
 			writeError(w, 503, "暂时无法验证身份")
 			return
@@ -199,13 +194,18 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	u.Available = u.Admin && !u.Change
+
+	if scope := r.Header.Get("X-Workspace"); scope != "" && scope != u.Scope() {
+		w.Header().Set("X-Workspace-Changed", "1")
+		writeError(w, 409, "工作台已切换，请刷新")
+		return
+	}
 	if get && p == "/api/me" {
 		writeJSON(w, 200, u)
 		return
 	}
 	if post && p == "/api/auth/logout" {
-		if _, err := a.db.Exec("DELETE FROM sessions WHERE digest=?", digest(key)); err != nil {
+		if err := a.identities().Logout(key); err != nil {
 			writeError(w, 503, "退出失败")
 			return
 		}
@@ -225,6 +225,16 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	ctx := context.WithValue(r.Context(), sessionUserKey{}, u.ID)
+	r = r.WithContext(context.WithValue(ctx, workspaceIdentity{}, u))
+	if !u.Admin {
+		if a.members == nil || p == "/admin" || strings.HasPrefix(p, "/api/admin/") {
+			writeError(w, 403, "无访问权限")
+			return
+		}
+		a.serveMember(w, r, u)
+		return
+	}
 	if get && p == "/admin" {
 		page()
 		return
@@ -233,43 +243,28 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.manage(w, r)
 		return
 	}
-	a.next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), researchOwner{}, u.ID)))
+	a.next.ServeHTTP(w, r)
 }
 
 func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	if r.Method == "GET" {
-		var query string
+		var list []authpolicy.Entry
+		var err error
 		switch p {
 		case "/api/admin/users":
-			query = "SELECT id,username,enabled FROM users WHERE admin=0 ORDER BY id DESC"
+			list, err = a.identities().Users()
 		case "/api/admin/invites":
-			query = "SELECT i.id,coalesce(u.username,''),i.revoked IS NULL AND i.used_by IS NULL FROM invites i LEFT JOIN users u ON u.id=i.used_by ORDER BY i.id DESC"
+			list, err = a.identities().Invites()
 		default:
 			http.NotFound(w, r)
 			return
 		}
-		rows, err := a.db.Query(query)
 		if err != nil {
 			writeError(w, 500, "读取失败")
 			return
 		}
-		defer rows.Close()
-		list := []map[string]any{}
-		for rows.Next() {
-			var id int64
-			var name string
-			var active bool
-			if rows.Scan(&id, &name, &active) != nil {
-				writeError(w, 500, "读取失败")
-				return
-			}
-			list = append(list, map[string]any{"id": id, "username": name, "enabled": active})
-		}
-		if rows.Err() != nil {
-			writeError(w, 500, "读取失败")
-			return
-		}
+
 		writeJSON(w, 200, list)
 		return
 	}
@@ -278,8 +273,8 @@ func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p == "/api/admin/invites" {
-		code := randomKey(20)
-		if _, err := a.db.Exec("INSERT INTO invites(digest) VALUES(?)", digest(code)); err != nil {
+		code, err := a.identities().Invite()
+		if err != nil {
 			writeError(w, 500, "创建失败")
 			return
 		}
@@ -293,18 +288,9 @@ func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch {
 	case p == "/api/admin/invites/revoke":
-		err = changed(a.db.Exec("UPDATE invites SET revoked=unixepoch() WHERE id=? AND revoked IS NULL AND used_by IS NULL", in.ID))
+		err = a.identities().Revoke(in.ID)
 	case p == "/api/admin/users" && in.Enabled != nil:
-		err = authTx(a.db, func(tx *sql.Tx) error {
-			if e := changed(tx.Exec("UPDATE users SET enabled=? WHERE id=? AND admin=0", *in.Enabled, in.ID)); e != nil {
-				return e
-			}
-			if !*in.Enabled {
-				_, e := tx.Exec("DELETE FROM sessions WHERE user_id=?", in.ID)
-				return e
-			}
-			return nil
-		})
+		err = a.identities().SetEnabled(in.ID, *in.Enabled)
 	default:
 		http.NotFound(w, r)
 		return
@@ -317,4 +303,4 @@ func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
 }
 
 // Signed-in workspace identity shared by user-scoped tools.
-type researchOwner struct{}
+type sessionUserKey struct{}

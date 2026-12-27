@@ -3,10 +3,12 @@
 !go.sum
 !main.go
 !internal/
-!internal/*/
-!internal/*/*.go
-internal/*/*_test.go
+!internal/**/*.go
+!internal/workbench/spy_vix_daily.csv
+internal/**/*_test.go
 !internal/workbench/web/
 !internal/workbench/web/*.html
 !internal/workbench/web/*.css
 !internal/workbench/web/*.js
+!internal/workbench/trade_review.py
+!internal/mysqlstore/mysql_*.sql

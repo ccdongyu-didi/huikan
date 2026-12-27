@@ -3,9 +3,10 @@ package workbench
 import (
 	"context"
 	"encoding/json"
-	"math"
-	"slices"
+
 	"testing"
+
+	"huikan/internal/risk"
 )
 
 func TestBudgetAccount(t *testing.T) {
@@ -46,48 +47,58 @@ func TestBudgetAccount(t *testing.T) {
 	}
 	call("C", "", 400)
 }
-func TestBudgetWarning(t *testing.T) {
-	p := []ibkrAdjustedPoint{{ibkrNAVPoint: ibkrNAVPoint{Date: "2025-12-17", NAV: 100}}, {ibkrNAVPoint: ibkrNAVPoint{Date: "2025-12-18", NAV: 80}}}
-	for _, flow := range []float64{-20, 20} {
-		p[1].NAV = 100 + flow
-		p[1].Deposits = max(flow, 0)
-		p[1].Withdrawals = max(-flow, 0)
-		if w := budgetDrawdown(p, p[1].Date); w == nil || w.Loss != 0 {
-			t.Fatal(w)
-		}
-	}
-	p[1].NAV = 100
-	if w := budgetDrawdown(p, p[1].Date); w == nil || !w.Alert || math.Abs(w.Loss-.2) > 1e-10 {
-		t.Fatal(w)
-	}
-	if budgetDrawdown(p, "2025-12-19") != nil {
-		t.Fatal("stale")
-	}
-	p[0].Date = "2025-12-16"
-	if budgetDrawdown(p, p[1].Date) != nil {
-		t.Fatal("gap")
-	}
-}
 
-func TestBudgetFixedShocks(t *testing.T) {
-	a := accountStress{Date: "2026-01-01", Spot: 100}
-	a.Contracts = []stressContract{heatLeg("2026-01-11", "P", 95, 2, -2), heatLeg("2026-05-21", "C", 100, 6, 1)}
-	a.Contracts[0].Multiplier = 50
-	b := accountStress{Date: a.Date, Spot: a.Spot}
-	b.Contracts = append([]stressContract(nil), a.Contracts...)
-	a.priceBudget()
-	if err := b.calculate(context.Background(), 10, heatRequest{90, "linear"}); err != nil || a.Covered != 2 || b.Covered != 2 {
-		t.Fatal(err, a, b)
+func TestBudgetLatestCompleteSession(t *testing.T) {
+	s, day := stressFixture(t)
+	const target = "2025-12-22"
+	if err := risk.SetFloor(context.Background(), s.db, "A", "0", false); err != nil {
+		t.Fatal(err)
 	}
-	for j, col := range a.Columns {
-		k := slices.IndexFunc(b.Columns, func(other stressColumn) bool { return col.Days == other.Days })
-		if k < 0 || col.Date != b.Columns[k].Date {
-			t.Fatal(col)
+	check := func(want string) {
+		t.Helper()
+		out, err := s.valuation().Budget(context.Background(), "A", target)
+		if err != nil {
+			t.Fatal(err)
 		}
-		for i, c := range a.Contracts {
-			if math.Abs(c.Changes[j]-b.Contracts[i].Changes[k*21]) > 1e-6 {
-				t.Fatal(j, i, c)
+		got := out.Fallback
+		if want == target {
+			if got != nil {
+				t.Fatal("stale after refresh")
 			}
+			got = out.Stress
+		}
+		if got == nil {
+			t.Fatal("missing valuation", want)
+		}
+		if got.Date != want || got.Covered != 1 || len(got.Points) != 3 || got.NAV == nil || *got.NAV != map[string]float64{target: 9000, "2025-12-19": 11000, "2025-12-18": 12000}[want] {
+			t.Fatal(want, got)
 		}
 	}
+	stressFill(t, s, "A", day.Date, "1", "open", "C", "100")
+	for _, id := range []string{"2", "3", "4"} {
+		delete(day.Positions, id)
+	}
+	save := func(date string, nav int) {
+		t.Helper()
+		day.Date = date
+		if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{day}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec("INSERT INTO ibkr_daily_nav VALUES ('A',?,'USD',?,'test')", date, nav); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec("INSERT INTO leaps_daily(date,close) VALUES (?,100)", date); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(day.Date, 12000)
+	save("2025-12-19", 11000)
+	save("2025-12-20", 13000)
+	check("2025-12-19")
+	if _, err := s.db.Exec("UPDATE leaps_daily SET close=500 WHERE date='2025-12-19'"); err != nil {
+		t.Fatal(err)
+	}
+	check("2025-12-18")
+	save(target, 9000)
+	check(target)
 }

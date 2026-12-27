@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"huikan/internal/calendar"
+	"huikan/internal/ingestion"
 )
 
 func TestFlexSyncDownloadsAndDeduplicates(t *testing.T) {
@@ -18,7 +21,7 @@ func TestFlexSyncDownloadsAndDeduplicates(t *testing.T) {
  <Trade currency="USD" levelOfDetail="EXECUTION" assetCategory="OPT" conid="4321" underlyingSymbol="AAPL" expiry="20240119" strike="100" multiplier="100" putCall="C" tradeID="2" dateTime="20240103;110000" buySell="SELL" openCloseIndicator="C" quantity="-1" tradePrice="3" ibCommission="-1"/>
  </Trades></FlexStatement></FlexStatements></FlexQueryResponse>`
 	calls := 0
-	client := &http.Client{Transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
 		q := r.URL.Query()
 		body := report
@@ -42,7 +45,7 @@ func TestFlexSyncDownloadsAndDeduplicates(t *testing.T) {
 	})}
 	from, _ := time.Parse(time.DateOnly, "2024-01-01")
 	to, _ := time.Parse(time.DateOnly, "2024-01-31")
-	xmlReport, err := fetchFlexReport(context.Background(), client, "https://example.test/", flexCredentials{"7", "42"}, from, to, 0)
+	xmlReport, err := ingestion.FetchFlexReport(context.Background(), client, "https://example.test/", ingestion.FlexCredentials{Token: "7", QueryID: "42"}, from, to, 0)
 	if err != nil || string(xmlReport) != report || calls != 3 {
 		t.Fatalf("fetch result: %v, calls %d", err, calls)
 	}
@@ -53,21 +56,21 @@ func TestFlexSyncDownloadsAndDeduplicates(t *testing.T) {
 	defer db.Close()
 	app := &service{db: db}
 	for attempt := 0; attempt < 2; attempt++ {
-		seen := make(map[[2]string]ibkrExecution)
-		fills, skipped, err := parseIBKR(xmlReport, seen)
+		seen := make(map[[2]string]ingestion.Execution)
+		fills, skipped, err := ingestion.ParseIBKR(xmlReport, seen)
 		if err != nil {
 			t.Fatal(err)
 		}
 		w := httptest.NewRecorder()
-		app.finishIBKRImport(w, httptest.NewRequest("POST", "/", nil), fills, seen, ibkrImportResult{Skipped: skipped}, &reviewRange{From: "2024-01-01", To: "2024-01-31"})
-		var result ibkrImportResult
+		app.ingest().FinishIBKRImport(w, httptest.NewRequest("POST", "/", nil), fills, seen, ingestion.ImportResult{Skipped: skipped}, &calendar.Range{From: "2024-01-01", To: "2024-01-31"})
+		var result ingestion.ImportResult
 		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Imported != 1-attempt || result.Duplicates != attempt {
 			t.Fatalf("unexpected import: %s", w.Body.String())
 		}
 	}
 	statusResponse := httptest.NewRecorder()
-	app.getIBKRSyncStatus(statusResponse, httptest.NewRequest("GET", "/", nil))
-	var status ibkrSyncStatus
+	app.ingest().GetIBKRSyncStatus(statusResponse, httptest.NewRequest("GET", "/", nil))
+	var status ingestion.SyncStatus
 	if err := json.Unmarshal(statusResponse.Body.Bytes(), &status); err != nil ||
 		statusResponse.Code != 200 || status.SyncedAt.IsZero() ||
 		status.Range.From != "2024-01-01" || status.Range.To != "2024-01-31" ||
@@ -75,16 +78,16 @@ func TestFlexSyncDownloadsAndDeduplicates(t *testing.T) {
 		t.Fatalf("unexpected persisted sync status: %s", statusResponse.Body.String())
 	}
 
-	seen := make(map[[2]string]ibkrExecution)
-	fills, skipped, err := parseIBKR(xmlReport, seen)
+	seen := make(map[[2]string]ingestion.Execution)
+	fills, skipped, err := ingestion.ParseIBKR(xmlReport, seen)
 	if err != nil {
 		t.Fatal(err)
 	}
 	upload := httptest.NewRecorder()
-	app.finishIBKRImport(upload, httptest.NewRequest("POST", "/", nil), fills, seen, ibkrImportResult{Skipped: skipped}, nil)
+	app.ingest().FinishIBKRImport(upload, httptest.NewRequest("POST", "/", nil), fills, seen, ingestion.ImportResult{Skipped: skipped}, nil)
 	historyResponse := httptest.NewRecorder()
-	app.getIBKRImportHistory(historyResponse, httptest.NewRequest("GET", "/", nil))
-	var history []ibkrSyncStatus
+	app.ingest().GetIBKRImportHistory(historyResponse, httptest.NewRequest("GET", "/", nil))
+	var history []ingestion.SyncStatus
 	if err := json.Unmarshal(historyResponse.Body.Bytes(), &history); err != nil ||
 		upload.Code != 200 || historyResponse.Code != 200 || len(history) != 3 ||
 		history[0].Range != nil || history[0].Result.Duplicates != 1 ||

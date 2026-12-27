@@ -1,15 +1,38 @@
 name: huikan
 services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_USER: huikan
+    env_file: ./data/mysql.env
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql-init.sql:/docker-entrypoint-initdb.d/01-huikan.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -uhuikan -e "SELECT 1"']
+      interval: 5s
+      timeout: 4s
+      retries: 30
   huikan:
     build: .
     restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${HUIKAN_PORT:-18080}:8080"
     environment:
       APP_ORIGIN: "${APP_ORIGIN:-http://127.0.0.1:${HUIKAN_PORT:-18080}}"
+      MYSQL_ADDR: mysql:3306
     volumes:
       - huikan-data:/app/data
-    env_file: ./data/huikan.env
+    env_file:
+      - ./data/huikan.env
+      - ./data/mysql.env
 
 volumes:
   huikan-data:
+  mysql-data:

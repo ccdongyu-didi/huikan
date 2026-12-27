@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"huikan/internal/agent"
 )
 
 func TestAgentPreferences(t *testing.T) {
@@ -26,11 +28,11 @@ func TestAgentPreferences(t *testing.T) {
  (1,'偏好','默认查询今年的交易','确认'),
  (1,'偏好','默认按净盈亏降序','确认'),
  (1,'理念','超卖抄底','确认')`)
-	in := agentInput{Today: "2026-12-21"}
-	ask := func(user int64, q string) agentReply {
+	in := agent.Input{Today: "2026-12-21"}
+	ask := func(user int64, q string) agent.Reply {
 		t.Helper()
 		in.Question = q
-		out, e := s.askAgent(context.Background(), user, in)
+		out, e := s.assistant(user).Ask(context.Background(), in)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -41,10 +43,10 @@ func TestAgentPreferences(t *testing.T) {
 	if a.Mode != "detail" || len(a.Charts) != 3 || len(a.Scope.Keys) != 3 || !strings.Contains(a.Trace, "长期偏好") {
 		t.Fatal(a)
 	}
-	if v := ask(1, q+"，这次用全景"); v.Mode != "fit" || !strings.Contains(v.Trace, "本次要求") {
+	if v := ask(1, q+"，这次用全景"); v.Mode != "detail" || strings.Contains(v.Trace, "全景") {
 		t.Fatal(v)
 	}
-	if ask(1, q).Mode != "detail" || ask(2, q).Mode != "fit" {
+	if ask(1, q).Mode != "detail" || ask(2, q).Mode != "detail" {
 		t.Fatal("temporary override leaked")
 	}
 	if v := ask(1, "查看交易记录"); v.Order != "pnl_desc" || v.From != "2026-01-01" || len(v.Keys) != 13 {
@@ -60,16 +62,16 @@ func TestAgentPreferences(t *testing.T) {
 		t.Fatal(v)
 	}
 	exec("INSERT INTO agent_memories(owner,kind,body,source) VALUES(1,'偏好','K线默认全景','确认')")
-	if ask(1, q).Mode != "fit" {
-		t.Fatal("newer setting ignored")
+	if ask(1, q).Mode != "detail" {
+		t.Fatal("legacy panorama preference applied")
 	}
 	exec("DELETE FROM agent_memories WHERE id=5")
 	if ask(1, q).Mode != "detail" {
 		t.Fatal("stale setting")
 	}
 	exec("UPDATE agent_memories SET body='K线默认全景' WHERE id=1")
-	if ask(1, q).Mode != "fit" {
-		t.Fatal("edit ignored")
+	if ask(1, q).Mode != "detail" {
+		t.Fatal("edited panorama preference applied")
 	}
 	exec("DELETE FROM agent_memories WHERE id=1")
 	if !strings.Contains(ask(1, q).Trace, "系统默认") {
@@ -87,20 +89,12 @@ func TestAgentPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Question = "打开第二笔"
-	if _, err := s.askAgent(context.Background(), 1, in); err == nil {
+	if _, err := s.assistant(1).Ask(context.Background(), in); err == nil {
 		t.Fatal("stale object accepted")
 	}
 	in.Scope = nil
-	if _, err := s.askAgent(context.Background(), 1, in); err == nil {
+	if _, err := s.assistant(1).Ask(context.Background(), in); err == nil {
 		t.Fatal("prior thread leaked")
-	}
-}
-
-func TestAgentCognitiveMemory(t *testing.T) {
-	for _, body := range []string{"如果盈利，K线默认全景", "K线默认使用逐日明细或者全景", "不要默认打开全景K线", "我主要做超卖抄底"} {
-		if memorySetting(agentItem{Kind: "理念", Body: body}).Key != "" {
-			t.Fatal(body)
-		}
 	}
 }
 
@@ -124,7 +118,7 @@ func TestAgentRollingYearLossRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{"近一年，已平仓的交易中，亏损Top10", "最近 12 个月已平仓亏损 TOP 10", "过去1年亏损前十笔"} {
-		out, err := s.askAgent(context.Background(), 1, agentInput{Question: q, Today: "2026-12-22", Page: []byte(`{"from":"2026-11-01","to":"2026-11-30"}`)})
+		out, err := s.assistant(1).Ask(context.Background(), agent.Input{Question: q, Today: "2026-12-22", Page: []byte(`{"from":"2026-11-01","to":"2026-11-30"}`)})
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
@@ -141,7 +135,7 @@ func TestAgentRollingYearLossRanking(t *testing.T) {
 	if _, err := db.Exec("UPDATE trades SET exit=entry+1 WHERE id<'demo-12'"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := s.askAgent(context.Background(), 1, agentInput{Question: "近一年，已平仓的交易中，亏损Top10", Today: "2026-12-22"})
+	out, err := s.assistant(1).Ask(context.Background(), agent.Input{Question: "近一年，已平仓的交易中，亏损Top10", Today: "2026-12-22"})
 	if err != nil || len(out.Charts) != 2 || !strings.Contains(out.Text, "只有 2 笔") {
 		t.Fatal(out, err)
 	}

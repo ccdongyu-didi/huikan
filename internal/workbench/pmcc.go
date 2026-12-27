@@ -5,23 +5,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"strings"
 	"time"
-)
 
-const pmccSchema = `
-CREATE TABLE IF NOT EXISTS pmcc_strategies (
-	id INTEGER PRIMARY KEY,
-	payload TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS pmcc_strategy_legs (
-	open_id TEXT PRIMARY KEY,
-	strategy_id INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS pmcc_strategy_legs_by_strategy ON pmcc_strategy_legs (strategy_id);`
+	"huikan/internal/ingestion"
+	"huikan/internal/ledger"
+	"huikan/internal/positions"
+)
 
 type pmccClose struct {
 	ID          string  `json:"id"`
@@ -78,7 +72,7 @@ func readPMCCLegs(ctx context.Context, tx *sql.Tx, activeKey string) ([]pmccLeg,
 	closes := make(map[string]pmccSettlement)
 	for rows.Next() {
 		var payload string
-		var source ibkrExecution
+		var source ingestion.Execution
 		if err := rows.Scan(&payload); err != nil {
 			rows.Close()
 			return nil, err
@@ -90,19 +84,19 @@ func readPMCCLegs(ctx context.Context, tx *sql.Tx, activeKey string) ([]pmccLeg,
 		if source.Right != "C" {
 			continue
 		}
-		id := ibkrCloseKey(source.Account, source.ID)
+		id := ledger.CloseKey(source.Account, source.ID)
 		_, openSeen := index[id]
 		_, closeSeen := closes[id]
 		if openSeen || closeSeen {
 			continue
 		}
-		fill, err := parseIBKRFill(source)
+		fill, err := ingestion.ParseIBKRFill(source)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		item := fill.item
-		clock := pmccClock{item.Date, fill.at.Format("15:04:05"), fill.id}
+		item := fill.Item
+		clock := pmccClock{Date: item.Date, Time: fill.At.Format("15:04:05"), ID: fill.ID}
 		if source.Position != "O" {
 			closes[id] = pmccSettlement{
 				ID: id, Account: source.Account, Contract: source.Contract, Date: item.Date,
@@ -110,19 +104,19 @@ func readPMCCLegs(ctx context.Context, tx *sql.Tx, activeKey string) ([]pmccLeg,
 				Quantity: item.Quantity, Clock: clock,
 			}
 			if closes[id].Kind != "" {
-				price, _ := cashFlowNumber(source.Price)
+				price, _ := ingestion.CashFlowNumber(source.Price)
 				event := closes[id]
-				event.Price, event.Fees, event.FeesKnown = &price, fill.feePerContract*item.Quantity, true
+				event.Price, event.Fees, event.FeesKnown = &price, fill.FeePerContract*item.Quantity, true
 				closes[id] = event
 			}
 			continue
 		}
-		price, err := cashFlowNumber(source.Price)
+		price, err := ingestion.CashFlowNumber(source.Price)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		fees := fill.feePerContract * item.Quantity
+		fees := fill.FeePerContract * item.Quantity
 		premium := price * item.Quantity * item.Multiplier
 		if item.Side == "long" {
 			premium = -premium
@@ -139,7 +133,7 @@ func readPMCCLegs(ctx context.Context, tx *sql.Tx, activeKey string) ([]pmccLeg,
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT ibkr_open_id, ibkr_close_id, trade_date, quantity, entry, exit, multiplier, fees-fee_rebate
+	rows, err = tx.QueryContext(ctx, `SELECT ibkr_open_id, ibkr_close_id, trade_date, quantity, entry, `+"`exit`"+`, multiplier, fees-fee_rebate
 		FROM trades WHERE option_type='call' AND ibkr_open_id<>'' AND ibkr_close_id<>'' AND ibkr_realized IS NULL
 		ORDER BY trade_date, ibkr_close_id`)
 	if err != nil {
@@ -250,7 +244,11 @@ func validatePMCC(strategy pmccStrategy, legs []pmccLeg) error {
 		covered := allocatePMCCCoverage(open, clock.Date, false)
 		for _, leg := range open {
 			if leg.Side == "short" && leg.Expiration >= clock.Date && leg.Quantity > covered[leg.ID] {
-				return errors.New("短腿开仓时长腿覆盖张数不足，请核对成交时间、到期日和已占用张数")
+				when := clock.Date
+				if clock.Time != "" {
+					when += " " + clock.Time
+				}
+				return fmt.Errorf("%s 开仓后，%s %s 到期、行权价 %g 的短 Call 仅覆盖 %g/%g 张", when, leg.Asset, leg.Expiration, leg.Strike, covered[leg.ID], leg.Quantity)
 			}
 		}
 	}
@@ -318,7 +316,7 @@ func (s *service) handlePMCC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	legs, err := readPMCCLegs(ctx, tx, flexTradeKey(loadFlexCredentials()))
+	legs, err := readPMCCLegs(ctx, tx, ingestion.TradeArchiveKey())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "无法读取 IBKR 开仓归档")
 		return
@@ -329,18 +327,18 @@ func (s *service) handlePMCC(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "无法读取 PMCC 档案")
 			return
 		}
-		target := pmccTargetDate()
-		snapshots, err := readPMCCPositionDays(ctx, tx, target)
+		target := latestCompletedSession()
+		snapshots, err := positions.LatestByAccount(ctx, tx, target)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "无法读取日终持仓")
 			return
 		}
-		statuses := pmccStatuses(strategies, legs, snapshots, target)
+		statuses := pmccWorkbenchStatuses(strategies, legs, snapshots, target)
 		if err := tx.Commit(); err != nil {
 			writeError(w, http.StatusInternalServerError, "无法读取 PMCC 档案")
 			return
 		}
-		_, syncErr := loadPMCCPositionConfig()
+		syncErr := ingestion.ValidatePositionConfig()
 		issue := ""
 		if syncErr != nil {
 			issue = syncErr.Error()
@@ -398,14 +396,18 @@ func savePMCCStrategy(ctx context.Context, tx *sql.Tx, strategy *pmccStrategy) e
 			return err
 		}
 		if count == 0 {
-			return sql.ErrNoRows
+			// MySQL also reports zero when saving an unchanged strategy.
+			var exists int
+			if err := tx.QueryRowContext(ctx, "SELECT 1 FROM pmcc_strategies WHERE id=?", strategy.ID).Scan(&exists); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM pmcc_strategy_legs WHERE strategy_id=?`, strategy.ID); err != nil {
 			return err
 		}
 	}
 	for _, id := range strategy.Legs {
-		result, err := tx.ExecContext(ctx, `INSERT INTO pmcc_strategy_legs VALUES (?, ?) ON CONFLICT(open_id) DO NOTHING`, id, strategy.ID)
+		result, err := tx.ExecContext(ctx, `INSERT INTO pmcc_strategy_legs VALUES (?, ?) ON DUPLICATE KEY UPDATE open_id=open_id`, id, strategy.ID)
 		if err != nil {
 			return err
 		}

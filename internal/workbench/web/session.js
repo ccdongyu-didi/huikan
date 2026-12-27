@@ -7,7 +7,17 @@
   channel?.addEventListener('message', leave);
   window.authChanged = () => { channel?.postMessage('changed'); leave(); };
   window.fetch = async (...args) => {
+    const scope = document.documentElement.dataset.workspace;
+    if (scope && typeof args[0] === 'string' && args[0].startsWith('/api/')) {
+      const headers = new Headers(args[1]?.headers);
+      headers.set('X-Workspace',scope);
+      args[1] = {...args[1],headers};
+    }
     const response = await request(...args);
+    if (response.headers.get('X-Workspace-Changed')) {
+      leave();
+      throw Error('工作台已切换，请刷新');
+    }
     if (!publicPage && response.status === 401) leave();
     return response;
   };
@@ -28,6 +38,8 @@
       const state = JSON.stringify(me);
       if ((current && state !== current) || (document.querySelector('.app-shell') && !me.workspaceAvailable)) return leave();
       current = state;
+      const name = document.querySelector('.member-name');
+      if (name) name.textContent = me.username;
       document.documentElement.style.visibility = '';
     } catch { leave(); }
   };

@@ -1,0 +1,92 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+/* 交易研究 */
+#research-view:not([hidden]) {display:grid;grid-template-columns: minmax(185px,24%) minmax(0,1fr);gap:18px;align-items:start;font-size:14px;line-height:1.65}
+#research-view [hidden],#rs-back {display:none}
+#research-view .panel {min-width:0;padding:24px;overflow-wrap:anywhere}
+#research-view h2 {font-size:20px;margin:0 0 6px}
+#research-view p,#research-view small {color:#626e66;margin:8px 0 14px}
+#research-view .rs-side {padding:16px}
+#research-view .rs-side h2 {font-size:13px;margin:24px 8px 10px}
+#rs-new,.rs-row {width:100%}
+.rs-row {padding:12px;border:0;border-radius:10px;text-align:left;background:none;color:inherit}
+.rs-row.chosen,.rs-row:hover {background:var(--green-soft);color:var(--green)}
+.rs-row strong {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#rs-form textarea,.rs-fields input,.rs-fields select {display:block;width:100%;min-width:0;border:1px solid #d7ded9;border-radius:10px;padding:12px;background:white;color:var(--ink);margin-top:6px}
+#rs-form textarea {resize:vertical;margin:20px 0}
+.rs-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.rs-fields,.rs-check {font-size:13px}
+.rs-check input {accent-color:var(--green)}
+#research-view button+button,#rs-detail strong+button {margin-left:8px}
+#rs-confirm,.rs-step,#rs-detail .review-report {margin-top:20px;border-top:1px solid var(--line);padding-top:18px}
+.rs-scope {background:var(--canvas);border-radius:12px;padding:16px;font-size:13px}
+#research-view .rs-scope p {margin:5px 0}
+#research-view #rs-error {color:var(--red)}
+#research-view #rs-feedback:not(:empty) {color:var(--red);background:var(--red-soft);padding:10px 14px;border-radius:8px;scroll-margin-bottom:120px}
+#rs-preview:disabled {opacity:.6;cursor:not-allowed}
+#research-view p:empty {display:none}
+#rs-dialog {width:min(750px,94vw);max-height:88dvh;overflow:auto;border:0;border-radius:16px;padding:22px;color:var(--ink)}
+#rs-dialog::backdrop {background:#102a2266}
+#rs-dialog pre {overflow:auto;background:var(--canvas);padding:12px}
+#rs-dialog table {min-width:0;width:100%;margin-bottom:12px}
+#research-view summary {cursor:pointer;color:var(--green)}
+#rs-close {position:sticky;top:0;margin-bottom:16px}
+@media(max-width:900px){
+  #research-view:not([hidden]),.rs-fields {grid-template-columns:minmax(0,1fr)}
+  #research-view:not(.history) .rs-side,#research-view.history .rs-main {display:none}
+  #rs-back {display:inline-flex;margin-bottom:16px}
+  #research-view .panel {padding:16px}
+}
+#research-view .rs-check {display:block;margin:18px 0}
+#research-view .review-table {max-width:100%;overflow-x:auto}
+#research-view .rs-side {max-height:78vh;overflow:auto}
+#rs-dialog td {white-space:nowrap}
+#rs-confirm {scroll-margin-bottom:90px}
+
+</style>
+      <section id="research-view">
+        <aside class="panel rs-side">
+          <button class="button-primary" id="rs-new">＋ 新建研究</button>
+          <h2>研究历史</h2>
+          <div id="rs-list"></div>
+        </aside>
+        <div class="panel rs-main">
+          <button class="button-secondary" id="rs-back">研究历史</button>
+          <p role="alert" id="rs-error"></p>
+          <form id="rs-form" novalidate>
+            <h2>你想研究什么？</h2>
+            <p>从真实成交中寻找规律，查看支持或反驳假设的证据。</p>
+            <textarea id="rs-goal" required maxlength="1500" rows="5" aria-label="研究目标" placeholder="例如，研究我的交易行为，找出值得复查的规律，并检查反例。"></textarea>
+            <div class="rs-fields">
+              <label>交易账户<select id="rs-account"><option value="">全部可用账户</option></select></label>
+              <label>开始日期<input type="date" id="rs-from"></label>
+              <label>结束日期<input type="date" id="rs-to"></label>
+            </div>
+            <p>留空使用全部可用日期。仅统计已同步的 IBKR 美股期权原始成交。</p>
+            <label class="rs-check"><input type="checkbox" id="rs-zone" required> 我确认 Flex 报表使用纽约时间</label>
+            <p id="rs-ready" role="status"></p>
+            <p id="rs-feedback" role="alert"></p>
+            <button class="button-primary" id="rs-preview" type="submit" aria-describedby="rs-ready rs-feedback">预览研究范围</button>
+            <button class="button-secondary" id="rs-sync" type="button">查看数据同步</button>
+            <div id="rs-confirm" hidden></div>
+          </form>
+          <article id="rs-detail" hidden></article>
+        </div>
+        <dialog id="rs-dialog"><button class="button-secondary" id="rs-close">返回报告</button><div id="rs-experiment"></div></dialog>
+      </section>
+<script src="/assets/research.js"></script>
+<script>
+  async function request(path, options) {
+    const response = await fetch(path, options);
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error);
+    return body;
+  }
+  window.createResearchPage(request, text => {
+    const node = document.createElement("div");
+    node.textContent = text;
+    return node;
+  }, () => {})(true);
+</script>

@@ -10,42 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
-)
 
-func TestTradePeriods(t *testing.T) {
-	for _, tc := range [][4]string{
-		{"2026-12-22", "近半年", "2026-06-22", "2026-12-22"},
-		{"2026-12-22", "近六个月", "2026-06-22", "2026-12-22"},
-		{"2026-12-22", "近180天", "2026-06-26", "2026-12-22"},
-		{"2026-12-22", "最近三十天", "2026-11-23", "2026-12-22"},
-		{"2026-12-22", "过去十二个月", "2025-12-22", "2026-12-22"},
-		{"2024-02-29", "近一年", "2023-02-28", "2024-02-29"},
-		{"2024-03-31", "近一个月", "2024-02-29", "2024-03-31"},
-		{"2024-03-31", "上月", "2024-02-01", "2024-02-29"},
-		{"2024-03-31", "去年", "2023-01-01", "2023-12-31"},
-		{"2024-03-31", "2024年第一季度", "2024-01-01", "2024-03-31"},
-		{"2026-01-01", "上季度", "2025-10-01", "2025-12-31"},
-		{"2026-01-01", "本周", "2025-12-29", "2026-01-01"},
-		{"2026-01-05", "上周", "2025-12-29", "2026-01-04"},
-		{"2026-01-05", "近两周", "2025-12-23", "2026-01-05"},
-		{"2026-12-22", "2025年2月", "2025-02-01", "2025-02-28"},
-		{"2026-12-22", "2025年2月1日到2025年3月15日", "2025-02-01", "2025-03-15"},
-		{"2026-12-22", "2025-02-01 至 2025-03-15", "2025-02-01", "2025-03-15"},
-		{"2026-12-22", "2026-12-21", "2026-12-21", "2026-12-21"},
-	} {
-		today, _ := time.Parse(time.DateOnly, tc[0])
-		period, err := parseAgentPeriod(tc[1]+"亏损Top10", today)
-		if err != nil || period.from != tc[2] || period.to != tc[3] {
-			t.Errorf("%s: %+v %v", tc[1], period, err)
-		}
-	}
-	for _, bad := range []string{"近0天", "2025-02-29", "2025年13月", "2025年第二季度和今年", "2025-03-03到2025-01-01", "2027年"} {
-		if _, err := parseAgentPeriod(bad, time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)); err == nil {
-			t.Errorf("accepted %s", bad)
-		}
-	}
-}
+	"huikan/internal/agent"
+)
 
 func rankingFixture(t *testing.T) *service {
 	db, err := openDatabase(filepath.Join(t.TempDir(), "test.db"))
@@ -71,13 +38,13 @@ func TestTradeActions(t *testing.T) {
 		{"2026-11-01至2026-11-30亏损Top10", "", 10},
 		{"近半年亏损Top10并展示买卖点", "chart", 10}, {"在交易记录中筛选近半年亏损Top10", "trades", 10},
 	} {
-		out, err := s.askAgent(context.Background(), 1, agentInput{Question: tc.q, Today: "2026-12-22"})
+		out, err := s.assistant(1).Ask(context.Background(), agent.Input{Question: tc.q, Today: "2026-12-22"})
 		if err != nil || out.Action != tc.action || len(out.Charts) != tc.n || out.ResultKind == "" {
 			t.Errorf("%s: %+v %v", tc.q, out, err)
 		}
 	}
 	for _, q := range []string{"亏损Top0", "最近13笔", "盈利前十三笔"} {
-		if _, err := s.askAgent(context.Background(), 1, agentInput{Question: q, Today: "2026-12-22"}); err == nil || !strings.Contains(err.Error(), "12") {
+		if _, err := s.assistant(1).Ask(context.Background(), agent.Input{Question: q, Today: "2026-12-22"}); err == nil || !strings.Contains(err.Error(), "12") {
 			t.Fatal(q, err)
 		}
 	}
@@ -89,21 +56,30 @@ func TestTradeModelResults(t *testing.T) {
 	old := deepSeekClient
 	defer func() { deepSeekClient = old }()
 	q := "近半年亏损Top10"
-	in := agentInput{Today: "2026-12-22", Question: q}
-	local, e := s.askAgent(context.Background(), 1, in)
+	in := agent.Input{Today: "2026-12-22", Question: q}
+	local, e := s.assistant(1).Ask(context.Background(), in)
 	if e != nil {
 		t.Fatal(e)
 	}
+	saved, err := s.assistant(1).Append(context.Background(), agent.Input{Question: "风险概览", Answer: "private-snapshot-marker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Thread = saved.Thread
 	in.Question = "请解释" + q
-	if _, e = s.askAgent(context.Background(), 1, in); e == nil || e.Error() != "需要授权" {
+	if _, e = s.assistant(1).Ask(context.Background(), in); e == nil || e.Error() != "需要授权" {
 		t.Fatal(e)
 	}
 	in.Consent = true
 	for _, mode := range []string{"text", "group", "ambiguous", "selected", "invalid", "other", "aggregate"} {
 		t.Run(mode, func(t *testing.T) {
 			round := 0
-			deepSeekClient = &http.Client{Transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
+			deepSeekClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				round++
+				body, err := io.ReadAll(r.Body)
+				if err != nil || strings.Contains(string(body), "private-snapshot-marker") {
+					t.Fatal("local snapshot sent to model", err)
+				}
 				name, args := "search_trades", `{"sort":"largest_loss","from":"2026-12-01"}`
 				if mode == "other" {
 					args = `{"sort":"largest_gain"}`
@@ -129,7 +105,7 @@ func TestTradeModelResults(t *testing.T) {
 			if mode == "aggregate" {
 				input.Question = "请分析近半年胜率"
 			}
-			got, err := s.askAgent(context.Background(), 1, input)
+			got, err := s.assistant(1).Ask(context.Background(), input)
 			if mode == "ambiguous" || mode == "invalid" || mode == "other" {
 				if err == nil {
 					t.Fatal("expected clarification")
@@ -150,7 +126,7 @@ func TestTradeModelResults(t *testing.T) {
 			if string(a) != string(b) || got.Action != "" || got.Scope.From != local.Scope.From || !slices.Equal(got.Keys, local.Keys) {
 				t.Fatal(got)
 			}
-			follow, err := s.askAgent(context.Background(), 1, agentInput{Today: in.Today, Question: "打开第十笔", Scope: got.Scope})
+			follow, err := s.assistant(1).Ask(context.Background(), agent.Input{Today: in.Today, Question: "打开第十笔", Scope: got.Scope})
 			if err != nil || len(follow.Keys) != 1 || follow.Keys[0] != local.Keys[9] {
 				t.Fatal(follow, err)
 			}
@@ -163,17 +139,17 @@ func TestTradeRankingLotsAndScope(t *testing.T) {
 	if _, err := s.db.Exec("UPDATE trades SET ibkr_close_id='lots' WHERE id IN ('demo-01','demo-02')"); err != nil {
 		t.Fatal(err)
 	}
-	in := agentInput{Today: "2026-12-22", Question: "2026 年第四季度亏损 Top 12"}
-	out, err := s.askAgent(context.Background(), 1, in)
+	in := agent.Input{Today: "2026-12-22", Question: "2026 年第四季度亏损 Top 12"}
+	out, err := s.assistant(1).Ask(context.Background(), in)
 	if err != nil || len(out.Charts) != 12 || out.Charts[0].Key != "close:lots" || out.Charts[0].PnL != -402 || out.Charts[0].Quantity != 2 {
 		t.Fatal(out, err)
 	}
 	in.Account = "another-account"
-	if out, err = s.askAgent(context.Background(), 1, in); err != nil || len(out.Charts) != 0 || out.Action != "" {
+	if out, err = s.assistant(1).Ask(context.Background(), in); err != nil || len(out.Charts) != 0 || out.Action != "" {
 		t.Fatal(out, err)
 	}
 	in.Page = []byte(`{"batch":true}`)
-	if _, err = s.askAgent(context.Background(), 1, in); err == nil {
+	if _, err = s.assistant(1).Ask(context.Background(), in); err == nil {
 		t.Fatal("ignored batch")
 	}
 }

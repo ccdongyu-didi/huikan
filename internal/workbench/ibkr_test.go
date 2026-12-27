@@ -3,6 +3,7 @@ package workbench
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"math"
 	"mime/multipart"
@@ -11,6 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"huikan/internal/ingestion"
+	"huikan/internal/query"
 )
 
 func TestIBKRBatchImport(t *testing.T) {
@@ -19,6 +23,10 @@ func TestIBKRBatchImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	checkIBKRBatchImport(t, db)
+}
+
+func checkIBKRBatchImport(t *testing.T, db *sql.DB) {
 	app := &service{db: db}
 
 	report := func(rows string) string {
@@ -65,12 +73,12 @@ func TestIBKRBatchImport(t *testing.T) {
 
 	preview := uploadWithPreview(true, report(open+close))
 	expect(http.StatusOK, preview)
-	var previewResult ibkrImportResult
+	var previewResult ingestion.ImportResult
 	if err := json.Unmarshal(preview.Body.Bytes(), &previewResult); err != nil ||
 		previewResult.Imported != 1 || len(previewResult.WrittenClosings) != 0 {
 		t.Fatalf("unexpected import preview: %s", preview.Body.String())
 	}
-	for _, table := range []string{"trades", "ibkr_closings", "ibkr_import_history", "ibkr_import_activity"} {
+	for _, table := range []string{"trades", "ibkr_closings", "ibkr_import_history", "ibkr_import_activity", "ibkr_sync_attempts"} {
 		var count int
 		if err := db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("preview left records in %s: %d, %v", table, count, err)
@@ -79,9 +87,14 @@ func TestIBKRBatchImport(t *testing.T) {
 
 	response := upload(report(close))
 	expect(http.StatusOK, response)
-	var pending ibkrImportResult
+	var pending ingestion.ImportResult
 	if err := json.Unmarshal(response.Body.Bytes(), &pending); err != nil || len(pending.Pending) != 1 || pending.Imported != 0 {
 		t.Fatalf("unexpected pending import: %s", response.Body.String())
+	}
+	runHistory := serveAPI(t, app, http.MethodGet, "/api/ibkr/runs", "")
+	if !strings.Contains(runHistory.Body.String(), `"kind":"xml"`) ||
+		!strings.Contains(runHistory.Body.String(), `"status":"completed"`) {
+		t.Fatalf("confirmed upload is missing from run history: %s", runHistory.Body.String())
 	}
 	withRealized := strings.Replace(close, "/>", ` fifoPnlRealized="0"/>`, 1)
 	expect(http.StatusOK, upload(report(withRealized)))
@@ -98,7 +111,7 @@ func TestIBKRBatchImport(t *testing.T) {
 		}
 		response := upload(report(close), report(open), report(open+close))
 		expect(http.StatusOK, response)
-		var result ibkrImportResult
+		var result ingestion.ImportResult
 		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 			t.Fatal(err)
 		}
@@ -126,13 +139,13 @@ func TestIBKRBatchImport(t *testing.T) {
 	for attempt := 0; attempt < 2; attempt++ {
 		response := upload(report(shortOpen + reverse + expire + exercise))
 		expect(http.StatusOK, response)
-		var result ibkrImportResult
+		var result ingestion.ImportResult
 		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Imported != 3*(1-attempt) ||
 			result.Duplicates != 3*attempt || result.Realized != 1-attempt || result.OpenContracts != 0 || len(result.Pending) != 0 {
 			t.Fatalf("unexpected lifecycle import: %s", response.Body)
 		}
 	}
-	lifecycle, err := app.loadReviewData(context.Background(), reviewRange{"2024-01-05", "2024-01-19"})
+	lifecycle, err := app.queries().QueryClosingLots(context.Background(), query.ClosingQuery{Limit: -1, From: "2024-01-05", To: "2024-01-19"})
 	if err != nil || len(lifecycle.Trades) != 3 || lifecycle.NetPnL != 2 {
 		t.Fatalf("rebate or settlement lost in review: %+v (%v)", lifecycle, err)
 	}

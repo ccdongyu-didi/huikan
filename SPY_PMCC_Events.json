@@ -1,0 +1,2987 @@
+{
+  "schema": "spy-pmcc-research-v1",
+  "description": "近似还原 SPY 价格的历史核对数据。只含衍生结果，不含期权成交。禁止把未来标签和结果用作信号输入。",
+  "params": {
+    "signal_years": [
+      2008,
+      2024
+    ],
+    "raw_range": [
+      "2007-01-03",
+      "2025-02-07"
+    ],
+    "drawdown": 0.05,
+    "skip_sessions": 63,
+    "rebound": 0.05,
+    "watch_sessions": 126,
+    "otm": 0.02,
+    "top_up_cap": 0.01,
+    "top_down_min": 0.02,
+    "rsi_length": 14,
+    "rsi_threshold": 70,
+    "divergence_min": 5
+  },
+  "episodes": [
+    {
+      "dip": "2008-01-02",
+      "entry": "2008-01-03",
+      "watch_end": "2008-07-03",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2008-04-04",
+      "entry": "2008-04-07",
+      "watch_end": "2008-10-03",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2008-07-07",
+      "entry": "2008-07-08",
+      "watch_end": "2009-01-06",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2008-10-06",
+      "entry": "2008-10-07",
+      "watch_end": "2009-04-08",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2009-01-07",
+      "entry": "2009-01-08",
+      "watch_end": "2009-07-10",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2009-04-09",
+      "entry": "2009-04-13",
+      "watch_end": "2009-10-09",
+      "REBOUND": "2009-05-04",
+      "RSI_UP": "2009-07-23",
+      "DIVERGENCE": "2009-08-13",
+      "FAILED_BREAKOUT": "2009-05-07",
+      "RSI_DOWN": "2009-07-29"
+    },
+    {
+      "dip": "2009-07-13",
+      "entry": "2009-07-14",
+      "watch_end": "2010-01-12",
+      "REBOUND": "2009-07-21",
+      "RSI_UP": "2009-07-23",
+      "DIVERGENCE": "2009-08-13",
+      "FAILED_BREAKOUT": "2009-07-22",
+      "RSI_DOWN": "2009-07-29"
+    },
+    {
+      "dip": "2009-10-30",
+      "entry": "2009-11-02",
+      "watch_end": "2010-05-05",
+      "REBOUND": "2009-11-09",
+      "RSI_UP": "2010-03-11",
+      "DIVERGENCE": "2010-01-19",
+      "FAILED_BREAKOUT": "2009-12-02",
+      "RSI_DOWN": "2010-03-19"
+    },
+    {
+      "dip": "2010-02-04",
+      "entry": "2010-02-05",
+      "watch_end": "2010-08-06",
+      "REBOUND": "2010-03-02",
+      "RSI_UP": "2010-03-11",
+      "DIVERGENCE": "2010-04-23",
+      "FAILED_BREAKOUT": "2010-03-25",
+      "RSI_DOWN": "2010-03-19"
+    },
+    {
+      "dip": "2010-05-07",
+      "entry": "2010-05-10",
+      "watch_end": "2010-11-05",
+      "REBOUND": "2010-11-04",
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2010-08-09",
+      "entry": "2010-08-10",
+      "watch_end": "2011-02-08",
+      "REBOUND": "2010-10-18",
+      "RSI_UP": "2010-10-18",
+      "DIVERGENCE": "2010-10-22",
+      "FAILED_BREAKOUT": "2010-11-09",
+      "RSI_DOWN": "2010-11-09"
+    },
+    {
+      "dip": "2011-03-16",
+      "entry": "2011-03-17",
+      "watch_end": "2011-09-15",
+      "REBOUND": "2011-04-26",
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2011-05-02",
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2011-06-16",
+      "entry": "2011-06-17",
+      "watch_end": "2011-12-15",
+      "REBOUND": "2011-07-01",
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2011-09-16",
+      "entry": "2011-09-19",
+      "watch_end": "2012-03-20",
+      "REBOUND": "2011-10-27",
+      "RSI_UP": "2012-02-03",
+      "DIVERGENCE": "2012-02-16",
+      "FAILED_BREAKOUT": "2012-01-23",
+      "RSI_DOWN": "2012-02-10"
+    },
+    {
+      "dip": "2011-12-16",
+      "entry": "2011-12-19",
+      "watch_end": "2012-06-20",
+      "REBOUND": "2011-12-23",
+      "RSI_UP": "2012-02-03",
+      "DIVERGENCE": "2012-02-16",
+      "FAILED_BREAKOUT": "2012-01-23",
+      "RSI_DOWN": "2012-02-10"
+    },
+    {
+      "dip": "2012-05-14",
+      "entry": "2012-05-15",
+      "watch_end": "2012-11-14",
+      "REBOUND": "2012-08-07",
+      "RSI_UP": "2012-09-07",
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2012-08-21",
+      "RSI_DOWN": "2012-09-10"
+    },
+    {
+      "dip": "2012-11-07",
+      "entry": "2012-11-08",
+      "watch_end": "2013-05-13",
+      "REBOUND": "2012-12-18",
+      "RSI_UP": "2013-01-22",
+      "DIVERGENCE": "2013-03-05",
+      "FAILED_BREAKOUT": "2013-01-03",
+      "RSI_DOWN": "2013-01-30"
+    },
+    {
+      "dip": "2013-06-24",
+      "entry": "2013-06-25",
+      "watch_end": "2013-12-23",
+      "REBOUND": "2013-07-11",
+      "RSI_UP": "2013-08-02",
+      "DIVERGENCE": "2013-10-17",
+      "FAILED_BREAKOUT": "2013-07-23",
+      "RSI_DOWN": "2013-08-05"
+    },
+    {
+      "dip": "2014-02-03",
+      "entry": "2014-02-04",
+      "watch_end": "2014-08-05",
+      "REBOUND": "2014-02-18",
+      "RSI_UP": "2014-06-05",
+      "DIVERGENCE": "2014-04-02",
+      "FAILED_BREAKOUT": "2014-03-21",
+      "RSI_DOWN": "2014-06-11"
+    },
+    {
+      "dip": "2014-10-10",
+      "entry": "2014-10-13",
+      "watch_end": "2015-04-15",
+      "REBOUND": "2014-10-28",
+      "RSI_UP": "2014-11-18",
+      "DIVERGENCE": "2014-12-03",
+      "FAILED_BREAKOUT": "2014-10-29",
+      "RSI_DOWN": "2014-11-19"
+    },
+    {
+      "dip": "2015-08-21",
+      "entry": "2015-08-24",
+      "watch_end": "2016-02-24",
+      "REBOUND": "2015-08-27",
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2015-10-20",
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2015-12-11",
+      "entry": "2015-12-14",
+      "watch_end": "2016-06-15",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2016-06-27",
+      "entry": "2016-06-28",
+      "watch_end": "2016-12-27",
+      "REBOUND": "2016-07-11",
+      "RSI_UP": "2016-11-25",
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2016-07-13",
+      "RSI_DOWN": "2016-11-28"
+    },
+    {
+      "dip": "2018-02-05",
+      "entry": "2018-02-06",
+      "watch_end": "2018-08-07",
+      "REBOUND": "2018-07-25",
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2018-05-08",
+      "entry": "2018-05-09",
+      "watch_end": "2018-11-06",
+      "REBOUND": "2018-07-25",
+      "RSI_UP": "2018-08-29",
+      "DIVERGENCE": "2018-08-20",
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": "2018-08-30"
+    },
+    {
+      "dip": "2018-10-10",
+      "entry": "2018-10-11",
+      "watch_end": "2019-04-15",
+      "REBOUND": "2019-04-01",
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2019-01-14",
+      "entry": "2019-01-15",
+      "watch_end": "2019-07-17",
+      "REBOUND": "2019-02-12",
+      "RSI_UP": "2019-02-19",
+      "DIVERGENCE": "2019-03-13",
+      "FAILED_BREAKOUT": "2019-03-04",
+      "RSI_DOWN": "2019-02-21"
+    },
+    {
+      "dip": "2019-05-29",
+      "entry": "2019-05-30",
+      "watch_end": "2019-11-26",
+      "REBOUND": "2019-06-19",
+      "RSI_UP": "2019-11-08",
+      "DIVERGENCE": "2019-07-26",
+      "FAILED_BREAKOUT": "2019-09-19",
+      "RSI_DOWN": "2019-11-11"
+    },
+    {
+      "dip": "2020-02-25",
+      "entry": "2020-02-26",
+      "watch_end": "2020-08-25",
+      "REBOUND": "2020-08-03",
+      "RSI_UP": "2020-08-10",
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2020-08-11",
+      "RSI_DOWN": "2020-08-11"
+    },
+    {
+      "dip": "2020-05-27",
+      "entry": "2020-05-28",
+      "watch_end": "2020-11-24",
+      "REBOUND": "2020-06-05",
+      "RSI_UP": "2020-06-05",
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2020-07-23",
+      "RSI_DOWN": "2020-06-10"
+    },
+    {
+      "dip": "2020-09-08",
+      "entry": "2020-09-09",
+      "watch_end": "2021-03-11",
+      "REBOUND": "2020-11-13",
+      "RSI_UP": null,
+      "DIVERGENCE": "2021-02-04",
+      "FAILED_BREAKOUT": "2020-12-03",
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2021-09-30",
+      "entry": "2021-10-01",
+      "watch_end": "2022-04-01",
+      "REBOUND": "2021-10-26",
+      "RSI_UP": "2021-11-02",
+      "DIVERGENCE": "2021-11-16",
+      "FAILED_BREAKOUT": "2021-11-19",
+      "RSI_DOWN": "2021-11-10"
+    },
+    {
+      "dip": "2022-01-19",
+      "entry": "2022-01-20",
+      "watch_end": "2022-07-22",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2022-04-21",
+      "entry": "2022-04-22",
+      "watch_end": "2022-10-21",
+      "REBOUND": null,
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": null,
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2022-07-25",
+      "entry": "2022-07-26",
+      "watch_end": "2023-01-25",
+      "REBOUND": "2022-07-29",
+      "RSI_UP": "2022-08-12",
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2022-08-01",
+      "RSI_DOWN": "2022-08-17"
+    },
+    {
+      "dip": "2022-10-24",
+      "entry": "2022-10-25",
+      "watch_end": "2023-04-27",
+      "REBOUND": "2022-11-30",
+      "RSI_UP": null,
+      "DIVERGENCE": null,
+      "FAILED_BREAKOUT": "2022-12-01",
+      "RSI_DOWN": null
+    },
+    {
+      "dip": "2023-01-26",
+      "entry": "2023-01-27",
+      "watch_end": "2023-07-31",
+      "REBOUND": "2023-06-02",
+      "RSI_UP": "2023-06-12",
+      "DIVERGENCE": "2023-06-30",
+      "FAILED_BREAKOUT": "2023-06-05",
+      "RSI_DOWN": "2023-06-20"
+    },
+    {
+      "dip": "2023-05-03",
+      "entry": "2023-05-04",
+      "watch_end": "2023-11-02",
+      "REBOUND": "2023-06-02",
+      "RSI_UP": "2023-06-12",
+      "DIVERGENCE": "2023-06-30",
+      "FAILED_BREAKOUT": "2023-06-05",
+      "RSI_DOWN": "2023-06-20"
+    },
+    {
+      "dip": "2023-09-21",
+      "entry": "2023-09-22",
+      "watch_end": "2024-03-25",
+      "REBOUND": "2023-11-20",
+      "RSI_UP": "2023-11-20",
+      "DIVERGENCE": "2023-12-26",
+      "FAILED_BREAKOUT": "2023-11-29",
+      "RSI_DOWN": "2023-11-29"
+    },
+    {
+      "dip": "2024-04-19",
+      "entry": "2024-04-22",
+      "watch_end": "2024-10-21",
+      "REBOUND": "2024-05-15",
+      "RSI_UP": "2024-05-21",
+      "DIVERGENCE": "2024-07-02",
+      "FAILED_BREAKOUT": "2024-05-16",
+      "RSI_DOWN": "2024-05-22"
+    }
+  ],
+  "unique_signal_days": {
+    "REBOUND": {
+      "hit_episodes": 32,
+      "summary": {
+        "n": 30,
+        "top10": 5,
+        "h10": {
+          "up": 22,
+          "touch_2pct": 12,
+          "finish_above_2pct": 10,
+          "mean_excess_2pct": 0.00363915,
+          "min_close_le_minus_3pct": 5
+        },
+        "h15": {
+          "up": 22,
+          "touch_2pct": 17,
+          "finish_above_2pct": 13,
+          "mean_excess_2pct": 0.00574168,
+          "min_close_le_minus_3pct": 5
+        }
+      },
+      "events": [
+        {
+          "signal": "2009-05-04",
+          "reference": "2009-05-05",
+          "top10": false,
+          "h10": {
+            "end": "2009-05-19",
+            "return": 0.00607198,
+            "max_high_return": 0.02925591,
+            "min_close_return": -0.02097593,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2009-05-27",
+            "return": -0.01004637,
+            "max_high_return": 0.02925591,
+            "min_close_return": -0.02097593,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2009-07-21",
+          "reference": "2009-07-22",
+          "top10": false,
+          "h10": {
+            "end": "2009-08-05",
+            "return": 0.05086342,
+            "max_high_return": 0.055573,
+            "min_close_return": 0.02197802,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2009-08-12",
+            "return": 0.0548404,
+            "max_high_return": 0.0678179,
+            "min_close_return": 0.02197802,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2009-11-09",
+          "reference": "2009-11-10",
+          "top10": false,
+          "h10": {
+            "end": "2009-11-24",
+            "return": 0.01277489,
+            "max_high_return": 0.01970983,
+            "min_close_return": -0.00510996,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2009-12-02",
+            "return": 0.01523862,
+            "max_high_return": 0.02208231,
+            "min_close_return": -0.00510996,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2010-03-02",
+          "reference": "2010-03-03",
+          "top10": false,
+          "h10": {
+            "end": "2010-03-17",
+            "return": 0.04283552,
+            "max_high_return": 0.04630867,
+            "min_close_return": 0.00311693,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2010-03-24",
+            "return": 0.04060914,
+            "max_high_return": 0.04648678,
+            "min_close_return": 0.00311693,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2010-10-18",
+          "reference": "2010-10-19",
+          "top10": false,
+          "h10": {
+            "end": "2010-11-02",
+            "return": 0.02347297,
+            "max_high_return": 0.02595734,
+            "min_close_return": 0.00976613,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2010-11-09",
+            "return": 0.04180588,
+            "max_high_return": 0.05328536,
+            "min_close_return": 0.00976613,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2010-11-04",
+          "reference": "2010-11-05",
+          "top10": true,
+          "h10": {
+            "end": "2010-11-19",
+            "return": -0.01979956,
+            "max_high_return": 0.00179255,
+            "min_close_return": -0.03715473,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2010-11-29",
+            "return": -0.02900676,
+            "max_high_return": 0.00179255,
+            "min_close_return": -0.03715473,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2011-04-26",
+          "reference": "2011-04-27",
+          "top10": false,
+          "h10": {
+            "end": "2011-05-11",
+            "return": -0.00899241,
+            "max_high_return": 0.01120366,
+            "min_close_return": -0.0151839,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2011-05-18",
+            "return": -0.00965578,
+            "max_high_return": 0.01120366,
+            "min_close_return": -0.01842707,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2011-07-01",
+          "reference": "2011-07-05",
+          "top10": false,
+          "h10": {
+            "end": "2011-07-19",
+            "return": -0.00807115,
+            "max_high_return": 0.0141245,
+            "min_close_return": -0.02391451,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2011-07-26",
+            "return": -0.00358718,
+            "max_high_return": 0.0141245,
+            "min_close_return": -0.02391451,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2011-10-27",
+          "reference": "2011-10-28",
+          "top10": true,
+          "h10": {
+            "end": "2011-11-11",
+            "return": -0.01508554,
+            "max_high_return": 0.00015552,
+            "min_close_return": -0.05132193,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2011-11-18",
+            "return": -0.05147745,
+            "max_high_return": 0.00015552,
+            "min_close_return": -0.05147745,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2011-12-23",
+          "reference": "2011-12-27",
+          "top10": false,
+          "h10": {
+            "end": "2012-01-11",
+            "return": 0.02158444,
+            "max_high_return": 0.02506325,
+            "min_close_return": -0.01304554,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2012-01-19",
+            "return": 0.03937381,
+            "max_high_return": 0.04024352,
+            "min_close_return": -0.01304554,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2012-08-07",
+          "reference": "2012-08-08",
+          "top10": false,
+          "h10": {
+            "end": "2012-08-22",
+            "return": 0.00946687,
+            "max_high_return": 0.01857783,
+            "min_close_return": 0.00085415,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2012-08-29",
+            "return": 0.00733148,
+            "max_high_return": 0.01857783,
+            "min_close_return": 0.00085415,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2012-12-18",
+          "reference": "2012-12-19",
+          "top10": true,
+          "h10": {
+            "end": "2013-01-04",
+            "return": 0.01441541,
+            "max_high_return": 0.01607873,
+            "min_close_return": -0.02952388,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-01-11",
+            "return": 0.01926675,
+            "max_high_return": 0.01982119,
+            "min_close_return": -0.02952388,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2013-07-11",
+          "reference": "2013-07-12",
+          "top10": false,
+          "h10": {
+            "end": "2013-07-26",
+            "return": 0.0094914,
+            "max_high_return": 0.01396848,
+            "min_close_return": 0.0,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-08-02",
+            "return": 0.02047517,
+            "max_high_return": 0.02059456,
+            "min_close_return": 0.0,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2014-02-18",
+          "reference": "2014-02-19",
+          "top10": false,
+          "h10": {
+            "end": "2014-03-05",
+            "return": 0.02589881,
+            "max_high_return": 0.02759261,
+            "min_close_return": 0.00475358,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2014-03-12",
+            "return": 0.02327614,
+            "max_high_return": 0.03245547,
+            "min_close_return": 0.00475358,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2014-10-28",
+          "reference": "2014-10-29",
+          "top10": false,
+          "h10": {
+            "end": "2014-11-12",
+            "return": 0.02952905,
+            "max_high_return": 0.03129574,
+            "min_close_return": 0.00641058,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2014-11-19",
+            "return": 0.03588915,
+            "max_high_return": 0.03942254,
+            "min_close_return": 0.00641058,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2015-08-27",
+          "reference": "2015-08-28",
+          "top10": true,
+          "h10": {
+            "end": "2015-09-14",
+            "return": -0.01640907,
+            "max_high_return": 0.00095343,
+            "min_close_return": -0.03768567,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2015-09-21",
+            "return": -0.01410076,
+            "max_high_return": 0.01811521,
+            "min_close_return": -0.03768567,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2016-07-11",
+          "reference": "2016-07-12",
+          "top10": false,
+          "h10": {
+            "end": "2016-07-26",
+            "return": 0.00837404,
+            "max_high_return": 0.01125843,
+            "min_close_return": -9.304e-05,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2016-08-02",
+            "return": 0.00279135,
+            "max_high_return": 0.01256106,
+            "min_close_return": -9.304e-05,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2018-07-25",
+          "reference": "2018-07-26",
+          "top10": false,
+          "h10": {
+            "end": "2018-08-09",
+            "return": 0.00614103,
+            "max_high_return": 0.00942331,
+            "min_close_return": -0.01196442,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2018-08-16",
+            "return": 0.00257641,
+            "max_high_return": 0.00942331,
+            "min_close_return": -0.01196442,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-02-12",
+          "reference": "2019-02-13",
+          "top10": false,
+          "h10": {
+            "end": "2019-02-28",
+            "return": 0.01341867,
+            "max_high_return": 0.02298265,
+            "min_close_return": -0.0021819,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-03-07",
+            "return": 7.273e-05,
+            "max_high_return": 0.02501909,
+            "min_close_return": -0.0021819,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-04-01",
+          "reference": "2019-04-02",
+          "top10": false,
+          "h10": {
+            "end": "2019-04-16",
+            "return": 0.01465189,
+            "max_high_return": 0.01762423,
+            "min_close_return": 0.00157359,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-04-24",
+            "return": 0.02189041,
+            "max_high_return": 0.0251425,
+            "min_close_return": 0.00157359,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2019-06-19",
+          "reference": "2019-06-20",
+          "top10": false,
+          "h10": {
+            "end": "2019-07-05",
+            "return": 0.00878794,
+            "max_high_return": 0.01000473,
+            "min_close_return": -0.01821808,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-07-12",
+            "return": 0.01619009,
+            "max_high_return": 0.01646049,
+            "min_close_return": -0.01821808,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2020-06-05",
+          "reference": "2020-06-08",
+          "top10": false,
+          "h10": {
+            "end": "2020-06-22",
+            "return": -0.03892327,
+            "max_high_return": 0.00024752,
+            "min_close_return": -0.0698948,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2020-06-29",
+            "return": -0.05798267,
+            "max_high_return": 0.00024752,
+            "min_close_return": -0.07162748,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2020-08-03",
+          "reference": "2020-08-04",
+          "top10": false,
+          "h10": {
+            "end": "2020-08-18",
+            "return": 0.02602557,
+            "max_high_return": 0.02738896,
+            "min_close_return": 0.00621099,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2020-08-25",
+            "return": 0.04259832,
+            "max_high_return": 0.04287099,
+            "min_close_return": 0.00621099,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2020-11-13",
+          "reference": "2020-11-16",
+          "top10": false,
+          "h10": {
+            "end": "2020-12-01",
+            "return": 0.00954298,
+            "max_high_return": 0.01412141,
+            "min_close_return": -0.01996856,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2020-12-08",
+            "return": 0.02096147,
+            "max_high_return": 0.0226439,
+            "min_close_return": -0.01996856,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2021-10-26",
+          "reference": "2021-10-27",
+          "top10": false,
+          "h10": {
+            "end": "2021-11-10",
+            "return": 0.0213244,
+            "max_high_return": 0.03683306,
+            "min_close_return": 0.00964885,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2021-11-17",
+            "return": 0.03128167,
+            "max_high_return": 0.03683306,
+            "min_close_return": 0.00964885,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2022-07-29",
+          "reference": "2022-08-01",
+          "top10": false,
+          "h10": {
+            "end": "2022-08-15",
+            "return": 0.04403924,
+            "max_high_return": 0.04537819,
+            "min_close_return": -0.00659737,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2022-08-22",
+            "return": 0.00628089,
+            "max_high_return": 0.05102612,
+            "min_close_return": -0.00659737,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2022-11-30",
+          "reference": "2022-12-01",
+          "top10": true,
+          "h10": {
+            "end": "2022-12-15",
+            "return": -0.04357111,
+            "max_high_return": 0.00763415,
+            "min_close_return": -0.04357111,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2022-12-22",
+            "return": -0.06544258,
+            "max_high_return": 0.00763415,
+            "min_close_return": -0.06716088,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2023-06-02",
+          "reference": "2023-06-05",
+          "top10": false,
+          "h10": {
+            "end": "2023-06-20",
+            "return": 0.02360103,
+            "max_high_return": 0.03933505,
+            "min_close_return": -0.00128775,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2023-06-27",
+            "return": 0.02123624,
+            "max_high_return": 0.03933505,
+            "min_close_return": -0.00128775,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2023-11-20",
+          "reference": "2023-11-21",
+          "top10": false,
+          "h10": {
+            "end": "2023-12-06",
+            "return": 0.00328722,
+            "max_high_return": 0.0140755,
+            "min_close_return": 0.00266949,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2023-12-13",
+            "return": 0.03801266,
+            "max_high_return": 0.03858627,
+            "min_close_return": 0.00266949,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2024-05-15",
+          "reference": "2024-05-16",
+          "top10": false,
+          "h10": {
+            "end": "2024-05-31",
+            "return": -0.00249674,
+            "max_high_return": 0.00828463,
+            "min_close_return": -0.01150012,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2024-06-07",
+            "return": 0.01008152,
+            "max_high_return": 0.01551003,
+            "min_close_return": -0.01150012,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        }
+      ]
+    },
+    "RSI_UP": {
+      "hit_episodes": 24,
+      "summary": {
+        "n": 20,
+        "top10": 2,
+        "h10": {
+          "up": 15,
+          "touch_2pct": 6,
+          "finish_above_2pct": 4,
+          "mean_excess_2pct": 0.00178222,
+          "min_close_le_minus_3pct": 3
+        },
+        "h15": {
+          "up": 16,
+          "touch_2pct": 11,
+          "finish_above_2pct": 8,
+          "mean_excess_2pct": 0.00527647,
+          "min_close_le_minus_3pct": 3
+        }
+      },
+      "events": [
+        {
+          "signal": "2009-07-23",
+          "reference": "2009-07-24",
+          "top10": false,
+          "h10": {
+            "end": "2009-08-07",
+            "return": 0.03201795,
+            "max_high_return": 0.04037932,
+            "min_close_return": -0.00428266,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2009-08-14",
+            "return": 0.02773529,
+            "max_high_return": 0.04037932,
+            "min_close_return": -0.00428266,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2010-03-11",
+          "reference": "2010-03-12",
+          "top10": false,
+          "h10": {
+            "end": "2010-03-26",
+            "return": 0.00970033,
+            "max_high_return": 0.02347133,
+            "min_close_return": 0.00034644,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2010-04-05",
+            "return": 0.02858133,
+            "max_high_return": 0.02927421,
+            "min_close_return": 0.00034644,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2010-10-18",
+          "reference": "2010-10-19",
+          "top10": false,
+          "h10": {
+            "end": "2010-11-02",
+            "return": 0.02347297,
+            "max_high_return": 0.02595734,
+            "min_close_return": 0.00976613,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2010-11-09",
+            "return": 0.04180588,
+            "max_high_return": 0.05328536,
+            "min_close_return": 0.00976613,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2012-02-03",
+          "reference": "2012-02-06",
+          "top10": false,
+          "h10": {
+            "end": "2012-02-21",
+            "return": 0.01509967,
+            "max_high_return": 0.01941386,
+            "min_close_return": -0.00059506,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2012-02-28",
+            "return": 0.02320738,
+            "max_high_return": 0.0243975,
+            "min_close_return": -0.00059506,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2012-09-07",
+          "reference": "2012-09-10",
+          "top10": false,
+          "h10": {
+            "end": "2012-09-24",
+            "return": 0.01491185,
+            "max_high_return": 0.03205352,
+            "min_close_return": 0.00278726,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2012-10-01",
+            "return": 0.00592293,
+            "max_high_return": 0.03205352,
+            "min_close_return": -0.00146331,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2013-01-22",
+          "reference": "2013-01-23",
+          "top10": false,
+          "h10": {
+            "end": "2013-02-06",
+            "return": 0.01198366,
+            "max_high_return": 0.014126,
+            "min_close_return": 0.00026779,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-02-13",
+            "return": 0.0186115,
+            "max_high_return": 0.0216911,
+            "min_close_return": 0.00026779,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2013-08-02",
+          "reference": "2013-08-05",
+          "top10": true,
+          "h10": {
+            "end": "2013-08-19",
+            "return": -0.03473931,
+            "max_high_return": 0.00023433,
+            "min_close_return": -0.03473931,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-08-26",
+            "return": -0.02753368,
+            "max_high_return": 0.00023433,
+            "min_close_return": -0.03596954,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2014-06-05",
+          "reference": "2014-06-06",
+          "top10": false,
+          "h10": {
+            "end": "2014-06-20",
+            "return": 0.00286621,
+            "max_high_return": 0.00624424,
+            "min_close_return": -0.00941755,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2014-06-27",
+            "return": 0.00225202,
+            "max_high_return": 0.00624424,
+            "min_close_return": -0.00941755,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2014-11-18",
+          "reference": "2014-11-19",
+          "top10": false,
+          "h10": {
+            "end": "2014-12-04",
+            "return": 0.01188968,
+            "max_high_return": 0.0148621,
+            "min_close_return": 0.00175421,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2014-12-11",
+            "return": -0.005019,
+            "max_high_return": 0.01588539,
+            "min_close_return": -0.01003801,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2016-11-25",
+          "reference": "2016-11-28",
+          "top10": false,
+          "h10": {
+            "end": "2016-12-12",
+            "return": 0.02617017,
+            "max_high_return": 0.02939042,
+            "min_close_return": -0.004082,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2016-12-19",
+            "return": 0.02290457,
+            "max_high_return": 0.03564949,
+            "min_close_return": -0.004082,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2018-08-29",
+          "reference": "2018-08-30",
+          "top10": false,
+          "h10": {
+            "end": "2018-09-14",
+            "return": 0.00196342,
+            "max_high_return": 0.00330681,
+            "min_close_return": -0.00933485,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2018-09-21",
+            "return": 0.00578692,
+            "max_high_return": 0.01250388,
+            "min_close_return": -0.00933485,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-02-19",
+          "reference": "2019-02-20",
+          "top10": false,
+          "h10": {
+            "end": "2019-03-06",
+            "return": -0.00387917,
+            "max_high_return": 0.01242771,
+            "min_close_return": -0.00387917,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-03-13",
+            "return": 0.01052405,
+            "max_high_return": 0.01429546,
+            "min_close_return": -0.01418771,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-11-08",
+          "reference": "2019-11-11",
+          "top10": false,
+          "h10": {
+            "end": "2019-11-25",
+            "return": 0.0162802,
+            "max_high_return": 0.0162802,
+            "min_close_return": 0.00210799,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-12-03",
+            "return": 0.00389168,
+            "max_high_return": 0.02312307,
+            "min_close_return": 0.00210799,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2020-06-05",
+          "reference": "2020-06-08",
+          "top10": false,
+          "h10": {
+            "end": "2020-06-22",
+            "return": -0.03892327,
+            "max_high_return": 0.00024752,
+            "min_close_return": -0.0698948,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2020-06-29",
+            "return": -0.05798267,
+            "max_high_return": 0.00024752,
+            "min_close_return": -0.07162748,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2020-08-10",
+          "reference": "2020-08-11",
+          "top10": false,
+          "h10": {
+            "end": "2020-08-25",
+            "return": 0.03398335,
+            "max_high_return": 0.03425378,
+            "min_close_return": 0.01207896,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2020-09-01",
+            "return": 0.05946336,
+            "max_high_return": 0.05982392,
+            "min_close_return": 0.01207896,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2021-11-02",
+          "reference": "2021-11-03",
+          "top10": false,
+          "h10": {
+            "end": "2021-11-17",
+            "return": 0.00735927,
+            "max_high_return": 0.01278189,
+            "min_close_return": -0.00236702,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2021-11-24",
+            "return": 0.01015665,
+            "max_high_return": 0.01897917,
+            "min_close_return": -0.00236702,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2022-08-12",
+          "reference": "2022-08-15",
+          "top10": true,
+          "h10": {
+            "end": "2022-08-29",
+            "return": -0.06116215,
+            "max_high_return": 0.00669216,
+            "min_close_return": -0.06116215,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2022-09-06",
+            "return": -0.08884018,
+            "max_high_return": 0.00669216,
+            "min_close_return": -0.08884018,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2023-06-12",
+          "reference": "2023-06-13",
+          "top10": false,
+          "h10": {
+            "end": "2023-06-28",
+            "return": -0.00064123,
+            "max_high_return": 0.01658041,
+            "min_close_return": -0.01195438,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2023-07-06",
+            "return": 0.00687033,
+            "max_high_return": 0.01749645,
+            "min_close_return": -0.01195438,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2023-11-20",
+          "reference": "2023-11-21",
+          "top10": false,
+          "h10": {
+            "end": "2023-12-06",
+            "return": 0.00328722,
+            "max_high_return": 0.0140755,
+            "min_close_return": 0.00266949,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2023-12-13",
+            "return": 0.03801266,
+            "max_high_return": 0.03858627,
+            "min_close_return": 0.00266949,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2024-05-21",
+          "reference": "2024-05-22",
+          "top10": false,
+          "h10": {
+            "end": "2024-06-06",
+            "return": 0.00911613,
+            "max_high_return": 0.01055055,
+            "min_close_return": -0.01362701,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2024-06-13",
+            "return": 0.02381896,
+            "max_high_return": 0.02697092,
+            "min_close_return": -0.01362701,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        }
+      ]
+    },
+    "DIVERGENCE": {
+      "hit_episodes": 20,
+      "summary": {
+        "n": 17,
+        "top10": 6,
+        "h10": {
+          "up": 8,
+          "touch_2pct": 5,
+          "finish_above_2pct": 3,
+          "mean_excess_2pct": 0.00123887,
+          "min_close_le_minus_3pct": 6
+        },
+        "h15": {
+          "up": 11,
+          "touch_2pct": 6,
+          "finish_above_2pct": 2,
+          "mean_excess_2pct": 0.0004486,
+          "min_close_le_minus_3pct": 6
+        }
+      },
+      "events": [
+        {
+          "signal": "2009-08-13",
+          "reference": "2009-08-14",
+          "top10": false,
+          "h10": {
+            "end": "2009-08-28",
+            "return": 0.02569699,
+            "max_high_return": 0.03532096,
+            "min_close_return": -0.02460562,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2009-09-04",
+            "return": 0.01260046,
+            "max_high_return": 0.03532096,
+            "min_close_return": -0.02460562,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2010-01-19",
+          "reference": "2010-01-20",
+          "top10": true,
+          "h10": {
+            "end": "2010-02-03",
+            "return": -0.03564843,
+            "max_high_return": 0.00333655,
+            "min_close_return": -0.05707261,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2010-02-10",
+            "return": -0.06040917,
+            "max_high_return": 0.00333655,
+            "min_close_return": -0.07024322,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2010-04-23",
+          "reference": "2010-04-26",
+          "top10": true,
+          "h10": {
+            "end": "2010-05-10",
+            "return": -0.04276885,
+            "max_high_return": 0.0,
+            "min_close_return": -0.08314792,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2010-05-17",
+            "return": -0.06098063,
+            "max_high_return": 0.0,
+            "min_close_return": -0.08314792,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2010-10-22",
+          "reference": "2010-10-25",
+          "top10": false,
+          "h10": {
+            "end": "2010-11-08",
+            "return": 0.03192923,
+            "max_high_return": 0.03555181,
+            "min_close_return": -0.00278012,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2010-11-15",
+            "return": 0.01112047,
+            "max_high_return": 0.03580455,
+            "min_close_return": -0.00278012,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2012-02-16",
+          "reference": "2012-02-17",
+          "top10": false,
+          "h10": {
+            "end": "2012-03-05",
+            "return": 0.00249249,
+            "max_high_return": 0.0130489,
+            "min_close_return": -0.00278572,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2012-03-12",
+            "return": 0.00857708,
+            "max_high_return": 0.0130489,
+            "min_close_return": -0.0121692,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2013-03-05",
+          "reference": "2013-03-06",
+          "top10": false,
+          "h10": {
+            "end": "2013-03-20",
+            "return": 0.00770177,
+            "max_high_return": 0.01482105,
+            "min_close_return": 0.00064721,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-03-27",
+            "return": 0.01087308,
+            "max_high_return": 0.01482105,
+            "min_close_return": -0.00097081,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2013-10-17",
+          "reference": "2013-10-18",
+          "top10": false,
+          "h10": {
+            "end": "2013-11-01",
+            "return": 0.01043638,
+            "max_high_return": 0.01789093,
+            "min_close_return": 5.734e-05,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-11-08",
+            "return": 0.01662939,
+            "max_high_return": 0.01863639,
+            "min_close_return": 5.734e-05,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2014-04-02",
+          "reference": "2014-04-03",
+          "top10": true,
+          "h10": {
+            "end": "2014-04-17",
+            "return": -0.0118751,
+            "max_high_return": 0.00567248,
+            "min_close_return": -0.03774585,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2014-04-25",
+            "return": -0.01240524,
+            "max_high_return": 0.00567248,
+            "min_close_return": -0.03774585,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2014-12-03",
+          "reference": "2014-12-04",
+          "top10": true,
+          "h10": {
+            "end": "2014-12-18",
+            "return": -0.0042377,
+            "max_high_return": 0.0256188,
+            "min_close_return": -0.04695175,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2014-12-26",
+            "return": 0.00375614,
+            "max_high_return": 0.0256188,
+            "min_close_return": -0.04695175,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2018-08-20",
+          "reference": "2018-08-21",
+          "top10": false,
+          "h10": {
+            "end": "2018-09-05",
+            "return": 0.00939443,
+            "max_high_return": 0.0188587,
+            "min_close_return": -0.00192079,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2018-09-12",
+            "return": 0.00970874,
+            "max_high_return": 0.0188587,
+            "min_close_return": -0.00192079,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-03-13",
+          "reference": "2019-03-14",
+          "top10": false,
+          "h10": {
+            "end": "2019-03-28",
+            "return": -0.00163602,
+            "max_high_return": 0.0142974,
+            "min_close_return": -0.00753992,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-04-04",
+            "return": 0.02137497,
+            "max_high_return": 0.02343778,
+            "min_close_return": -0.00753992,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2019-07-26",
+          "reference": "2019-07-29",
+          "top10": true,
+          "h10": {
+            "end": "2019-08-12",
+            "return": -0.04444887,
+            "max_high_return": -0.00086244,
+            "min_close_return": -0.05851328,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-08-19",
+            "return": -0.03031811,
+            "max_high_return": -0.00086244,
+            "min_close_return": -0.05851328,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2021-02-04",
+          "reference": "2021-02-05",
+          "top10": false,
+          "h10": {
+            "end": "2021-02-22",
+            "return": -0.0017281,
+            "max_high_return": 0.01666194,
+            "min_close_return": -0.0017281,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2021-03-01",
+            "return": 0.00482319,
+            "max_high_return": 0.01666194,
+            "min_close_return": -0.01893168,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2021-11-16",
+          "reference": "2021-11-17",
+          "top10": true,
+          "h10": {
+            "end": "2021-12-02",
+            "return": -0.02294186,
+            "max_high_return": 0.01153501,
+            "min_close_return": -0.03768104,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2021-12-09",
+            "return": -0.00380228,
+            "max_high_return": 0.01153501,
+            "min_close_return": -0.03768104,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2023-06-30",
+          "reference": "2023-07-03",
+          "top10": false,
+          "h10": {
+            "end": "2023-07-18",
+            "return": 0.02343451,
+            "max_high_return": 0.02494423,
+            "min_close_return": -0.01180739,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2023-07-25",
+            "return": 0.02625115,
+            "max_high_return": 0.02918047,
+            "min_close_return": -0.01180739,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2023-12-26",
+          "reference": "2023-12-27",
+          "top10": false,
+          "h10": {
+            "end": "2024-01-11",
+            "return": -0.00033577,
+            "max_high_return": 0.00337873,
+            "min_close_return": -0.01937,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2024-01-19",
+            "return": 0.01242366,
+            "max_high_return": 0.01303226,
+            "min_close_return": -0.01937,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2024-07-02",
+          "reference": "2024-07-03",
+          "top10": false,
+          "h10": {
+            "end": "2024-07-18",
+            "return": 0.00217604,
+            "max_high_return": 0.02484314,
+            "min_close_return": 0.00217604,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2024-07-25",
+            "return": -0.02366445,
+            "max_high_return": 0.02484314,
+            "min_close_return": -0.02366445,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        }
+      ]
+    },
+    "FAILED_BREAKOUT": {
+      "hit_episodes": 27,
+      "summary": {
+        "n": 25,
+        "top10": 5,
+        "h10": {
+          "up": 16,
+          "touch_2pct": 11,
+          "finish_above_2pct": 9,
+          "mean_excess_2pct": 0.00485944,
+          "min_close_le_minus_3pct": 5
+        },
+        "h15": {
+          "up": 20,
+          "touch_2pct": 17,
+          "finish_above_2pct": 10,
+          "mean_excess_2pct": 0.00642769,
+          "min_close_le_minus_3pct": 5
+        }
+      },
+      "events": [
+        {
+          "signal": "2009-05-07",
+          "reference": "2009-05-08",
+          "top10": false,
+          "h10": {
+            "end": "2009-05-22",
+            "return": -0.04269276,
+            "max_high_return": -0.00204323,
+            "min_close_return": -0.04634907,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2009-06-01",
+            "return": 0.01914184,
+            "max_high_return": 0.02344338,
+            "min_close_return": -0.04634907,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2009-07-22",
+          "reference": "2009-07-23",
+          "top10": false,
+          "h10": {
+            "end": "2009-08-06",
+            "return": 0.0227296,
+            "max_high_return": 0.03429917,
+            "min_close_return": -0.00020477,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2009-08-13",
+            "return": 0.03993038,
+            "max_high_return": 0.04464011,
+            "min_close_return": -0.00020477,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2009-12-02",
+          "reference": "2009-12-03",
+          "top10": false,
+          "h10": {
+            "end": "2009-12-17",
+            "return": -0.00181192,
+            "max_high_return": 0.01811922,
+            "min_close_return": -0.0069759,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2009-12-24",
+            "return": 0.01902519,
+            "max_high_return": 0.02011234,
+            "min_close_return": -0.0069759,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2010-03-25",
+          "reference": "2010-03-26",
+          "top10": false,
+          "h10": {
+            "end": "2010-04-12",
+            "return": 0.02719163,
+            "max_high_return": 0.02976497,
+            "min_close_return": 0.00360268,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2010-04-19",
+            "return": 0.0277063,
+            "max_high_return": 0.04280323,
+            "min_close_return": 0.00360268,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2010-11-09",
+          "reference": "2010-11-10",
+          "top10": true,
+          "h10": {
+            "end": "2010-11-24",
+            "return": -0.01547912,
+            "max_high_return": -0.0022932,
+            "min_close_return": -0.03218673,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2010-12-02",
+            "return": 0.0037674,
+            "max_high_return": 0.0045045,
+            "min_close_return": -0.03218673,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2011-05-02",
+          "reference": "2011-05-03",
+          "top10": true,
+          "h10": {
+            "end": "2011-05-17",
+            "return": -0.01886097,
+            "max_high_return": 0.00279968,
+            "min_close_return": -0.01886097,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2011-05-24",
+            "return": -0.02784941,
+            "max_high_return": 0.00279968,
+            "min_close_return": -0.02784941,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2012-01-23",
+          "reference": "2012-01-24",
+          "top10": false,
+          "h10": {
+            "end": "2012-02-07",
+            "return": 0.0253309,
+            "max_high_return": 0.02715655,
+            "min_close_return": -0.00106496,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2012-02-14",
+            "return": 0.02837365,
+            "max_high_return": 0.03149247,
+            "min_close_return": -0.00106496,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2012-08-21",
+          "reference": "2012-08-22",
+          "top10": false,
+          "h10": {
+            "end": "2012-09-06",
+            "return": 0.01374982,
+            "max_high_return": 0.01382034,
+            "min_close_return": -0.00937808,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2012-09-13",
+            "return": 0.03363418,
+            "max_high_return": 0.03680722,
+            "min_close_return": -0.00937808,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2013-01-03",
+          "reference": "2013-01-04",
+          "top10": false,
+          "h10": {
+            "end": "2013-01-18",
+            "return": 0.01339072,
+            "max_high_return": 0.01448384,
+            "min_close_return": -0.00560224,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-01-28",
+            "return": 0.0252784,
+            "max_high_return": 0.02705472,
+            "min_close_return": -0.00560224,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2013-07-23",
+          "reference": "2013-07-24",
+          "top10": false,
+          "h10": {
+            "end": "2013-08-07",
+            "return": 0.00391645,
+            "max_high_return": 0.01453833,
+            "min_close_return": 0.00047472,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-08-14",
+            "return": 0.00130548,
+            "max_high_return": 0.01453833,
+            "min_close_return": 0.00047472,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2014-03-21",
+          "reference": "2014-03-24",
+          "top10": false,
+          "h10": {
+            "end": "2014-04-07",
+            "return": -0.0058243,
+            "max_high_return": 0.02302756,
+            "min_close_return": -0.0058243,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2014-04-14",
+            "return": -0.01342825,
+            "max_high_return": 0.02302756,
+            "min_close_return": -0.02114005,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2014-10-29",
+          "reference": "2014-10-30",
+          "top10": false,
+          "h10": {
+            "end": "2014-11-13",
+            "return": 0.02412479,
+            "max_high_return": 0.02733474,
+            "min_close_return": 0.00847628,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2014-11-20",
+            "return": 0.0310964,
+            "max_high_return": 0.03280169,
+            "min_close_return": 0.00847628,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2015-10-20",
+          "reference": "2015-10-21",
+          "top10": false,
+          "h10": {
+            "end": "2015-11-04",
+            "return": 0.04216002,
+            "max_high_return": 0.04860045,
+            "min_close_return": 0.01689373,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2015-11-11",
+            "return": 0.02918008,
+            "max_high_return": 0.04860045,
+            "min_close_return": 0.01689373,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2016-07-13",
+          "reference": "2016-07-14",
+          "top10": false,
+          "h10": {
+            "end": "2016-07-28",
+            "return": 0.00296118,
+            "max_high_return": 0.00573729,
+            "min_close_return": -0.00138805,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2016-08-04",
+            "return": 0.00129552,
+            "max_high_return": 0.0070328,
+            "min_close_return": -0.00268357,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-03-04",
+          "reference": "2019-03-05",
+          "top10": false,
+          "h10": {
+            "end": "2019-03-19",
+            "return": 0.01214967,
+            "max_high_return": 0.01913841,
+            "min_close_return": -0.01634291,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-03-26",
+            "return": 0.00756218,
+            "max_high_return": 0.02211311,
+            "min_close_return": -0.01634291,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-09-19",
+          "reference": "2019-09-20",
+          "top10": true,
+          "h10": {
+            "end": "2019-10-04",
+            "return": -0.01317554,
+            "max_high_return": 0.00522999,
+            "min_close_return": -0.03426311,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-10-11",
+            "return": -0.00670511,
+            "max_high_return": 0.00522999,
+            "min_close_return": -0.03426311,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2020-07-23",
+          "reference": "2020-07-24",
+          "top10": false,
+          "h10": {
+            "end": "2020-08-07",
+            "return": 0.04269509,
+            "max_high_return": 0.04366118,
+            "min_close_return": 0.00090376,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2020-08-14",
+            "return": 0.04973822,
+            "max_high_return": 0.05422588,
+            "min_close_return": 0.00090376,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2020-08-11",
+          "reference": "2020-08-12",
+          "top10": false,
+          "h10": {
+            "end": "2020-08-26",
+            "return": 0.03002015,
+            "max_high_return": 0.03087956,
+            "min_close_return": -0.00180773,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2020-09-02",
+            "return": 0.0600403,
+            "max_high_return": 0.06315197,
+            "min_close_return": -0.00180773,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2020-12-03",
+          "reference": "2020-12-04",
+          "top10": false,
+          "h10": {
+            "end": "2020-12-18",
+            "return": -0.00181155,
+            "max_high_return": 0.00705691,
+            "min_close_return": -0.01400568,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2020-12-28",
+            "return": 0.00627281,
+            "max_high_return": 0.02327971,
+            "min_close_return": -0.01400568,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2021-11-19",
+          "reference": "2021-11-22",
+          "top10": true,
+          "h10": {
+            "end": "2021-12-07",
+            "return": 0.00153988,
+            "max_high_return": 0.00429882,
+            "min_close_return": -0.0365079,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2021-12-14",
+            "return": -0.00898261,
+            "max_high_return": 0.00714332,
+            "min_close_return": -0.0365079,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2022-08-01",
+          "reference": "2022-08-02",
+          "top10": false,
+          "h10": {
+            "end": "2022-08-16",
+            "return": 0.05303142,
+            "max_high_return": 0.05800618,
+            "min_close_return": 0.00806254,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2022-08-23",
+            "return": 0.01051316,
+            "max_high_return": 0.05800618,
+            "min_close_return": 0.00806254,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2022-12-01",
+          "reference": "2022-12-02",
+          "top10": true,
+          "h10": {
+            "end": "2022-12-16",
+            "return": -0.05809638,
+            "max_high_return": 0.00879801,
+            "min_close_return": -0.05809638,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2022-12-23",
+            "return": -0.0589811,
+            "max_high_return": 0.00879801,
+            "min_close_return": -0.06608341,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2023-06-05",
+          "reference": "2023-06-06",
+          "top10": false,
+          "h10": {
+            "end": "2023-06-21",
+            "return": 0.01614373,
+            "max_high_return": 0.03707684,
+            "min_close_return": -0.0034577,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2023-06-28",
+            "return": 0.01950798,
+            "max_high_return": 0.03707684,
+            "min_close_return": -0.0034577,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2023-11-29",
+          "reference": "2023-11-30",
+          "top10": false,
+          "h10": {
+            "end": "2023-12-14",
+            "return": 0.03420245,
+            "max_high_return": 0.03797108,
+            "min_close_return": -0.00359334,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2023-12-21",
+            "return": 0.03571429,
+            "max_high_return": 0.04272568,
+            "min_close_return": -0.00359334,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2024-05-16",
+          "reference": "2024-05-17",
+          "top10": false,
+          "h10": {
+            "end": "2024-06-03",
+            "return": -0.00311644,
+            "max_high_return": 0.00683728,
+            "min_close_return": -0.01291907,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2024-06-10",
+            "return": 0.01172915,
+            "max_high_return": 0.01405232,
+            "min_close_return": -0.01291907,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        }
+      ]
+    },
+    "RSI_DOWN": {
+      "hit_episodes": 24,
+      "summary": {
+        "n": 20,
+        "top10": 4,
+        "h10": {
+          "up": 14,
+          "touch_2pct": 10,
+          "finish_above_2pct": 6,
+          "mean_excess_2pct": 0.00239845,
+          "min_close_le_minus_3pct": 2
+        },
+        "h15": {
+          "up": 15,
+          "touch_2pct": 14,
+          "finish_above_2pct": 9,
+          "mean_excess_2pct": 0.00601161,
+          "min_close_le_minus_3pct": 3
+        }
+      },
+      "events": [
+        {
+          "signal": "2009-07-29",
+          "reference": "2009-07-30",
+          "top10": false,
+          "h10": {
+            "end": "2009-08-13",
+            "return": 0.0293909,
+            "max_high_return": 0.0340529,
+            "min_close_return": 0.00141887,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2009-08-20",
+            "return": 0.02351272,
+            "max_high_return": 0.0340529,
+            "min_close_return": -0.00364853,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2010-03-19",
+          "reference": "2010-03-22",
+          "top10": false,
+          "h10": {
+            "end": "2010-04-06",
+            "return": 0.02092624,
+            "max_high_return": 0.02272727,
+            "min_close_return": -0.00017153,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2010-04-13",
+            "return": 0.02778731,
+            "max_high_return": 0.02958834,
+            "min_close_return": -0.00017153,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2010-11-09",
+          "reference": "2010-11-10",
+          "top10": true,
+          "h10": {
+            "end": "2010-11-24",
+            "return": -0.01547912,
+            "max_high_return": -0.0022932,
+            "min_close_return": -0.03218673,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2010-12-02",
+            "return": 0.0037674,
+            "max_high_return": 0.0045045,
+            "min_close_return": -0.03218673,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2012-02-10",
+          "reference": "2012-02-13",
+          "top10": false,
+          "h10": {
+            "end": "2012-02-28",
+            "return": 0.01625296,
+            "max_high_return": 0.01743499,
+            "min_close_return": -0.00591017,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2012-03-06",
+            "return": -0.0045065,
+            "max_high_return": 0.02090721,
+            "min_close_return": -0.00591017,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2012-09-10",
+          "reference": "2012-09-11",
+          "top10": false,
+          "h10": {
+            "end": "2012-09-25",
+            "return": 0.00138976,
+            "max_high_return": 0.02918491,
+            "min_close_return": 0.00138976,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2012-10-02",
+            "return": 0.00409978,
+            "max_high_return": 0.02918491,
+            "min_close_return": -0.00423876,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2013-01-30",
+          "reference": "2013-01-31",
+          "top10": false,
+          "h10": {
+            "end": "2013-02-14",
+            "return": 0.01730127,
+            "max_high_return": 0.01943888,
+            "min_close_return": -0.0010688,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-02-22",
+            "return": 0.01462926,
+            "max_high_return": 0.0239145,
+            "min_close_return": -0.0010688,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2013-08-05",
+          "reference": "2013-08-06",
+          "top10": true,
+          "h10": {
+            "end": "2013-08-20",
+            "return": -0.02450807,
+            "max_high_return": 0.0025922,
+            "min_close_return": -0.02928008,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2013-08-27",
+            "return": -0.03770472,
+            "max_high_return": 0.0025922,
+            "min_close_return": -0.03770472,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2014-06-11",
+          "reference": "2014-06-12",
+          "top10": false,
+          "h10": {
+            "end": "2014-06-26",
+            "return": 0.00981709,
+            "max_high_return": 0.01581069,
+            "min_close_return": 0.00304847,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2014-07-03",
+            "return": 0.02407771,
+            "max_high_return": 0.02454273,
+            "min_close_return": 0.00304847,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2014-11-19",
+          "reference": "2014-11-20",
+          "top10": false,
+          "h10": {
+            "end": "2014-12-05",
+            "return": 0.01177157,
+            "max_high_return": 0.01410643,
+            "min_close_return": 0.00087557,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2014-12-12",
+            "return": -0.0228135,
+            "max_high_return": 0.01410643,
+            "min_close_return": -0.0228135,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2016-11-28",
+          "reference": "2016-11-29",
+          "top10": false,
+          "h10": {
+            "end": "2016-12-13",
+            "return": 0.0310081,
+            "max_high_return": 0.03363361,
+            "min_close_return": -0.00602055,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2016-12-20",
+            "return": 0.02485175,
+            "max_high_return": 0.03363361,
+            "min_close_return": -0.00602055,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2018-08-30",
+          "reference": "2018-08-31",
+          "top10": false,
+          "h10": {
+            "end": "2018-09-17",
+            "return": -0.00334126,
+            "max_high_return": 0.00330681,
+            "min_close_return": -0.00933485,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2018-09-24",
+            "return": 0.00244566,
+            "max_high_return": 0.01250388,
+            "min_close_return": -0.00933485,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-02-21",
+          "reference": "2019-02-22",
+          "top10": false,
+          "h10": {
+            "end": "2019-03-08",
+            "return": -0.01676578,
+            "max_high_return": 0.00978004,
+            "min_close_return": -0.01676578,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-03-15",
+            "return": 0.00777388,
+            "max_high_return": 0.0116429,
+            "min_close_return": -0.01676578,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2019-11-11",
+          "reference": "2019-11-12",
+          "top10": false,
+          "h10": {
+            "end": "2019-11-26",
+            "return": 0.01647249,
+            "max_high_return": 0.01708738,
+            "min_close_return": 0.00032362,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2019-12-04",
+            "return": 0.00796117,
+            "max_high_return": 0.02097087,
+            "min_close_return": 0.00032362,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2020-06-10",
+          "reference": "2020-06-11",
+          "top10": true,
+          "h10": {
+            "end": "2020-06-25",
+            "return": 0.02242108,
+            "max_high_return": 0.04999834,
+            "min_close_return": 0.01160973,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2020-07-02",
+            "return": 0.03865474,
+            "max_high_return": 0.05019793,
+            "min_close_return": -0.00186288,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2020-08-11",
+          "reference": "2020-08-12",
+          "top10": false,
+          "h10": {
+            "end": "2020-08-26",
+            "return": 0.03002015,
+            "max_high_return": 0.03087956,
+            "min_close_return": -0.00180773,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2020-09-02",
+            "return": 0.0600403,
+            "max_high_return": 0.06315197,
+            "min_close_return": -0.00180773,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2021-11-10",
+          "reference": "2021-11-11",
+          "top10": false,
+          "h10": {
+            "end": "2021-11-26",
+            "return": -0.0103713,
+            "max_high_return": 0.02104446,
+            "min_close_return": -0.0103713,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2021-12-03",
+            "return": -0.02231662,
+            "max_high_return": 0.02104446,
+            "min_close_return": -0.02863427,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2022-08-17",
+          "reference": "2022-08-18",
+          "top10": true,
+          "h10": {
+            "end": "2022-09-01",
+            "return": -0.07354694,
+            "max_high_return": -0.00614644,
+            "min_close_return": -0.07644488,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2022-09-09",
+            "return": -0.04975578,
+            "max_high_return": -0.00614644,
+            "min_close_return": -0.08677464,
+            "touch_2pct": false,
+            "finish_above_2pct": false
+          }
+        },
+        {
+          "signal": "2023-06-20",
+          "reference": "2023-06-21",
+          "top10": false,
+          "h10": {
+            "end": "2023-07-06",
+            "return": 0.01085207,
+            "max_high_return": 0.02152021,
+            "min_close_return": -0.00804709,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2023-07-13",
+            "return": 0.03361383,
+            "max_high_return": 0.03549915,
+            "min_close_return": -0.00804709,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2023-11-29",
+          "reference": "2023-11-30",
+          "top10": false,
+          "h10": {
+            "end": "2023-12-14",
+            "return": 0.03420245,
+            "max_high_return": 0.03797108,
+            "min_close_return": -0.00359334,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          },
+          "h15": {
+            "end": "2023-12-21",
+            "return": 0.03571429,
+            "max_high_return": 0.04272568,
+            "min_close_return": -0.00359334,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        },
+        {
+          "signal": "2024-05-22",
+          "reference": "2024-05-23",
+          "top10": false,
+          "h10": {
+            "end": "2024-06-07",
+            "return": 0.01532436,
+            "max_high_return": 0.02078105,
+            "min_close_return": -0.00636931,
+            "touch_2pct": true,
+            "finish_above_2pct": false
+          },
+          "h15": {
+            "end": "2024-06-14",
+            "return": 0.03197962,
+            "max_high_return": 0.03452734,
+            "min_close_return": -0.00636931,
+            "touch_2pct": true,
+            "finish_above_2pct": true
+          }
+        }
+      ]
+    }
+  },
+  "market_only": {
+    "ALL": {
+      "n": 4279,
+      "top10": 876,
+      "h10": {
+        "up": 2671,
+        "touch_2pct": 2051,
+        "finish_above_2pct": 1236,
+        "mean_excess_2pct": 0.00511322,
+        "min_close_le_minus_3pct": 924
+      },
+      "h15": {
+        "up": 2773,
+        "touch_2pct": 2559,
+        "finish_above_2pct": 1604,
+        "mean_excess_2pct": 0.00768336,
+        "min_close_le_minus_3pct": 1215
+      }
+    },
+    "RSI_UP": {
+      "n": 43,
+      "top10": 6,
+      "h10": {
+        "up": 28,
+        "touch_2pct": 9,
+        "finish_above_2pct": 4,
+        "mean_excess_2pct": 0.00088809,
+        "min_close_le_minus_3pct": 5
+      },
+      "h15": {
+        "up": 29,
+        "touch_2pct": 18,
+        "finish_above_2pct": 11,
+        "mean_excess_2pct": 0.00272159,
+        "min_close_le_minus_3pct": 7
+      }
+    },
+    "DIVERGENCE": {
+      "n": 33,
+      "top10": 7,
+      "h10": {
+        "up": 17,
+        "touch_2pct": 11,
+        "finish_above_2pct": 5,
+        "mean_excess_2pct": 0.0014507,
+        "min_close_le_minus_3pct": 7
+      },
+      "h15": {
+        "up": 21,
+        "touch_2pct": 13,
+        "finish_above_2pct": 7,
+        "mean_excess_2pct": 0.00275562,
+        "min_close_le_minus_3pct": 9
+      }
+    },
+    "FAILED_BREAKOUT": {
+      "n": 88,
+      "top10": 16,
+      "h10": {
+        "up": 59,
+        "touch_2pct": 34,
+        "finish_above_2pct": 21,
+        "mean_excess_2pct": 0.00406784,
+        "min_close_le_minus_3pct": 17
+      },
+      "h15": {
+        "up": 65,
+        "touch_2pct": 53,
+        "finish_above_2pct": 32,
+        "mean_excess_2pct": 0.00676634,
+        "min_close_le_minus_3pct": 21
+      }
+    },
+    "RSI_DOWN": {
+      "n": 44,
+      "top10": 6,
+      "h10": {
+        "up": 27,
+        "touch_2pct": 16,
+        "finish_above_2pct": 7,
+        "mean_excess_2pct": 0.00123078,
+        "min_close_le_minus_3pct": 5
+      },
+      "h15": {
+        "up": 29,
+        "touch_2pct": 22,
+        "finish_above_2pct": 16,
+        "mean_excess_2pct": 0.00442478,
+        "min_close_le_minus_3pct": 8
+      }
+    }
+  }
+}

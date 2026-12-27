@@ -1,0 +1,15 @@
+schema: spec-driven
+
+context: |
+  Language: zh-CN. 保留 OpenSpec 的英文结构标题和 SHALL/MUST 关键词。
+  回看是本地复盘工作台。Go 提供同源 API，SQLite 保存本地数据，前端为内嵌的 HTML、CSS 和 JavaScript。
+  开发和验证约定见 .agents/skills/huikan-development/SKILL.md。功能入口、启动方式和架构图见 README.md。
+skillsScope: project
+
+rules:
+  proposal:
+    - 写清用户要解决的问题，以及涉及的页面、数据和计算口径。
+  specs:
+    - 用可验收的场景描述行为。涉及行情、净值或持仓时，明确日期、样本范围和缺数据时的显示。
+  tasks:
+    - 涉及运行代码时，包含相关测试和实际页面或接口的验证。

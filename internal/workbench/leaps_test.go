@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,9 +9,37 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
-	"huikan/internal/leaps"
+	"huikan/internal/market"
+	"huikan/internal/strategy/leaps"
 )
+
+func TestLEAPSFallbackUsesRawClosesForMissingCompletedSessions(t *testing.T) {
+	key := market.NewRange("SPY", "2026-01-02", "2026-01-06")
+	stamp := func(date string) int64 {
+		day, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return day.Add(14*time.Hour + 30*time.Minute).Unix()
+	}
+	payload := fmt.Sprintf(`{"chart":{"result":[{"meta":{"symbol":"SPY","currency":"USD","dataGranularity":"1d"},
+		"timestamp":[%d,%d,%d,%d,%d],"indicators":{"quote":[{"close":[100,101,102,null,104]}],"adjclose":[{"adjclose":[80,81,82,83,84]}]}}]}}`,
+		stamp("2026-01-02"), stamp("2026-01-03"), stamp("2026-01-05"), stamp("2026-01-06"), stamp("2026-01-07"))
+	candles, err := market.ReadYahooFallbackCloses(strings.NewReader(payload), key)
+	if err != nil || len(candles) != 2 {
+		t.Fatalf("expected two usable daily quotes, got %v, %v", candles, err)
+	}
+	local := 99.0
+	days := map[string]leaps.Day{key.From: {Date: key.From, Close: &local}}
+	sources := map[string]string{key.From: "本地 CSV"}
+	mergeLEAPSCloses(days, sources, candles, key.To, "Yahoo Finance")
+	if *days[key.From].Close != local || sources[key.From] != "本地 CSV" ||
+		*days["2026-01-05"].Close != 102 || sources["2026-01-05"] != "Yahoo Finance" || len(days) != 2 {
+		t.Fatalf("backup source must only fill gaps with raw completed prices: %v, %v", days, sources)
+	}
+}
 
 func TestLEAPSImportAndResearchAPI(t *testing.T) {
 	db, err := openDatabase(filepath.Join(t.TempDir(), "test.db"))
@@ -90,5 +119,44 @@ func TestLEAPSImportAndResearchAPI(t *testing.T) {
 	body, _ := json.Marshal(leapsRequest{LocalOnly: true, Settings: &result.Settings})
 	if response := send(researchPath, string(body), false); response.Code != http.StatusBadRequest {
 		t.Fatalf("invalid threshold accepted: %d", response.Code)
+	}
+}
+
+func TestSignalHistoryTwoYearsOffline(t *testing.T) {
+	db, err := openDatabase(filepath.Join(t.TempDir(), "signals.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &service{db: db}
+	read := func() leapsReport {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.handleLEAPSResearch(w, httptest.NewRequest("POST", "/api/leaps/research", strings.NewReader(`{"mode":"twoYears","offline":true}`)))
+		var report leapsReport
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &report) != nil || report.Current == nil {
+			t.Fatal(w.Code, w.Body.String()[:min(w.Body.Len(), 200)])
+		}
+		return report
+	}
+	a := read()
+	end, _ := time.Parse(time.DateOnly, a.To)
+	if a.From != end.AddDate(-2, 0, 1).Format(time.DateOnly) || a.To != a.BuiltinThrough || a.Data.Sessions < 490 || a.Data.CloseCount != a.Data.Sessions || a.Data.VIXCount != a.Data.Sessions || a.Series[0].Trend == nil || a.Series[0].Date < a.From {
+		t.Fatalf("unexpected coverage %s to %s: %+v", a.From, a.To, a.Data)
+	}
+	for _, stat := range a.Groups[0].Stats {
+		if stat.Count != a.Data.Sessions-stat.Days-1 {
+			t.Fatalf("window %d got %d", stat.Days, stat.Count)
+		}
+	}
+	if rows, err := market.ReadDays(context.Background(), s.db, a.To); err != nil || len(rows) != 0 {
+		t.Fatal("bundled data leaked into local CSV")
+	}
+	if _, err := db.Exec("INSERT INTO leaps_daily(date,close) VALUES(?,123.45)", a.To); err != nil {
+		t.Fatal(err)
+	}
+	b := read()
+	if b.CurrentSource != "本地 CSV" || *b.Current.Close != 123.45 || b.Current.VIX == nil {
+		t.Fatal("import priority or VIX fill failed")
 	}
 }

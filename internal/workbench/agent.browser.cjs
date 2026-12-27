@@ -10,7 +10,10 @@ const assert=require("node:assert/strict");
  p.on("pageerror",e=>errors.push(e.message));
  p.on("dialog",dialog=>dialog.accept());
  await p.clock.setFixedTime(new Date("2026-12-21T08:00:00Z"));
- await p.goto(base);
+ await p.goto(base+"#pmcc");
+ await p.waitForSelector("#journal-view");
+ assert.equal(await p.locator('[data-view="pmcc"], #pmcc-view, #pmcc-editor').count(),0);
+ assert.equal(await p.locator("#page-title").textContent(),"复盘总览");
  await p.click("#ag-open");
  await p.waitForSelector("#ag-log article");
  const send=async text=>{
@@ -97,7 +100,8 @@ const assert=require("node:assert/strict");
    await p.waitForSelector("#ag-log article button");
  }
  await send("找出今年盈利的Top3交易，并展示买卖点");
- assert.equal(await p.inputValue("#spy-scale"),"detail");
+ assert.ok(await p.locator("#spy-chart .spy-marker text").count() > 0);
+ assert.equal(await p.locator("#spy-scale").count(),0);
  assert.match(await p.textContent("#ag-log"),/长期偏好 · K 线 · 逐日明细/);
  if(mobile) await p.click("#ag-open");
  assert.equal(await p.locator("#ag-ranks,#spy-view .ag-trade,#spy-view #ag-reset").count(),0);
@@ -115,7 +119,7 @@ const assert=require("node:assert/strict");
  p.on("request",r=>{if(r.url().endsWith("/api/agent")&&r.postDataJSON().op==="ask")asks++});
  for(let i=0;i<3;i++){
    await cardClick(i,".ag-chart");
-   assert.equal(await p.inputValue("#spy-scale"),"detail");
+   assert.ok(await p.locator("#spy-chart .spy-marker text").count() > 0);
    assert.equal(await ranks.nth(i).locator(".ag-chart").getAttribute("aria-pressed"),"true");
    assert.match(await ranks.nth(i).innerText(),/2026-10-30 买入开仓、2026-11-01 卖出平仓/);
    assert.ok((await p.innerText("#spy-title")).includes(["AAPL","QQQ","SPY"][i]));
@@ -124,11 +128,11 @@ const assert=require("node:assert/strict");
  assert.equal(asks,0);
  console.log(await ranks.locator(".ag-head").allTextContents());
  await send("这次用全景打开第二笔");
- assert.equal(await p.inputValue("#spy-scale"),"fit");
+ assert.ok(await p.locator("#spy-chart .spy-marker text").count() > 0);
  assert.match(await p.innerText("#spy-title"),/QQQ/);
  if(mobile) await p.click("#ag-open");
  await send("打开第三笔");
- assert.equal(await p.inputValue("#spy-scale"),"detail");
+ assert.ok(await p.locator("#spy-chart .spy-marker text").count() > 0);
  assert.match(await p.innerText("#spy-title"),/SPY/);
  if(mobile) await p.click("#ag-open");
  await send("这些交易符合我的交易理念吗？");
@@ -151,7 +155,7 @@ const assert=require("node:assert/strict");
  assert.equal(await p.locator(".ag-trade.is-active").count(),0);
  await cardClick(0,"买卖点");
  assert.match(await p.innerText("#spy-title"),/AAPL/);
- assert.equal(await p.inputValue("#spy-scale"),"detail");
+ assert.ok(await p.locator("#spy-chart .spy-marker text").count() > 0);
  assert.equal(asks,count);
  await send("打开复盘总览");
  const question="近半年盈利 Top10";
@@ -170,6 +174,67 @@ const assert=require("node:assert/strict");
  await p.click("#ag-close");
  await p.click("#drawdown-clear-filter");
  assert.match(await p.innerText("#visible-count"),/共 15 笔/);
+ const closing=p.locator('[data-review-row="close:short-close"]');
+ const scrollLeft=()=>p.locator("#trade-scroll").evaluate(el=>el.scrollLeft);
+ for(const cell of [closing.locator(".asset-name"),closing.locator("td.trade-number").nth(1)]){
+   await cell.evaluate(el=>el.scrollIntoView({block:"center",inline:"center",behavior:"instant"}));
+   const left=await scrollLeft();
+   for(const expanded of ["true","false"]){
+     await cell.click();
+     assert.equal(await closing.locator(".trade-expand").getAttribute("aria-expanded"),expanded);
+     assert.equal(await scrollLeft(),left);
+   }
+ }
+ const expand=closing.locator(".trade-expand");
+ await expand.focus();
+ for(const key of ["Enter","Space"]){
+   await expand.press(key);
+   assert.ok(await expand.evaluate(el=>el===document.activeElement));
+ }
+ const rating=closing.locator("[data-rate]");
+ const grade=mobile?"B":"A";
+ const saved=p.waitForResponse(r=>r.request().method()==="PATCH");
+ await rating.selectOption(grade);
+ assert.equal((await saved).status(),204);
+ await closing.locator("[data-rate]:enabled").waitFor();
+ assert.equal(await rating.inputValue(),grade);
+ assert.equal(await closing.locator(".trade-expand").getAttribute("aria-expanded"),"false");
+ const lots=(await (await p.request.get(base+"/api/trades")).json()).filter(t=>t.ibkrCloseId==="short-close");
+ assert.deepEqual(lots.map(t=>t.rating),[grade,grade]);
+ const tagButton=closing.locator("[data-tags]");
+ await tagButton.click();
+ const editor=p.locator("#tag-dialog");
+ assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ if(mobile) {
+   assert.equal(await editor.locator('[aria-pressed="true"]').count(),2);
+   await editor.getByText("低位卖 CALL",{exact:true}).click();
+   await editor.getByText("按计划减仓",{exact:true}).click();
+ } else {
+   await editor.getByText("低位卖 CALL",{exact:true}).click();
+   await editor.getByLabel("新增值得重复标签").fill("按计划减仓");
+ }
+ await p.click("#tag-save");
+ await editor.waitFor({state:"hidden"});
+ assert.equal(await tagButton.locator(".tag-chip").count(),mobile?0:2);
+ assert.equal(await rating.inputValue(),grade);
+ assert.equal(await closing.locator(".trade-expand").getAttribute("aria-expanded"),"false");
+ const taggedLots=(await (await p.request.get(base+"/api/trades")).json()).filter(t=>t.ibkrCloseId==="short-close");
+ for(const lot of taggedLots) assert.deepEqual(lot.tags.map(t=>t.name),mobile?[]:["低位卖 CALL","按计划减仓"]);
+ if(!mobile){
+   await p.selectOption("#tag-filter","repeat:按计划减仓");
+   assert.equal(await table.count(),1);
+   await p.selectOption("#tag-filter","");
+   await table.first().locator("[data-tags]").click();
+   await editor.getByText("按计划减仓",{exact:true}).waitFor();
+   await p.click("#tag-cancel");
+ }
+ await closing.locator(".trade-chart").click();
+ await p.waitForSelector("#spy-chart .spy-marker",{state:"attached"});
+ assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
+ assert.match(await p.innerText("#spy-status"),/仅当前平仓/);
+ await p.click("#spy-reset");
+ await p.goBack();
+ await closing.waitFor();
  await p.click("#ag-open");
  await send("打开复盘总览");
  await p.route("**/api/agent",async route=>{
@@ -193,6 +258,26 @@ const assert=require("node:assert/strict");
  await send("全部历史 SPY Long Put 亏损 Top10");
  assert.match(await p.innerText("#ag-log article:last-child"),/没有匹配/);
  assert.equal(await recent.count(),0);
+ const markdown=["## 复盘","**盈利** 与 `USD`","- 第一笔","- 第二笔","","|标的|净盈亏|","|---|---:|","|SPY|100|","","```js","x".repeat(150),"```","[说明](https://example.com)","<img src=x onerror=alert(1)>","![图](https://example.com/image)","[无效](javascript:alert(1))"].join("\n");
+ await p.route("**/api/agent",route=>route.fulfill({json:{Text:markdown}}),{times:1});
+ await send("**保留原文**");
+ const checkMarkdown=async()=>{
+   const body=p.locator("#ag-log article:last-child .ag-markdown");
+   await body.locator("h2").waitFor();
+   assert.equal(await body.locator("strong").innerText(),"盈利");
+   assert.equal(await body.locator("li").count(),2);
+   assert.equal(await body.locator("td").last().innerText(),"100");
+   assert.equal(await body.locator("pre code").count(),1);
+   assert.equal(await body.locator("img,script").count(),0);
+   assert.equal(await body.locator("a").count(),1);
+   assert.equal(await body.locator("a").getAttribute("rel"),"noopener noreferrer");
+   assert.equal(await p.locator("#ag-log .ag-user").last().innerText(),"**保留原文**");
+   assert(await p.locator("#ag-log").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ };
+ await checkMarkdown();
+ await p.click("#ag-memory");
+ await p.click("#ag-memory");
+ await checkMarkdown();
  assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

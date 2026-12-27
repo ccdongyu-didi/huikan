@@ -1,0 +1,4 @@
+tradeview.work {
+    header Cache-Control "private, no-store"
+    reverse_proxy huikan:8080
+}

@@ -1,25 +1,32 @@
 package workbench
 
 import (
-	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
-	"huikan/internal/leaps"
+	"huikan/internal/calendar"
+	"huikan/internal/market"
+	"huikan/internal/strategy/leaps"
 )
 
-const leapsSchema = `
-	CREATE TABLE IF NOT EXISTS leaps_daily (
-		date TEXT PRIMARY KEY NOT NULL,
-		close REAL CHECK (close > 0),
-		vix REAL CHECK (vix > 0)
-	)`
+// Yahoo Finance unadjusted SPY closes and Cboe VIX closes, including indicator warm-up.
+//
+//go:embed spy_vix_daily.csv
+var signalCSV string
+
+var signalHistory = sync.OnceValues(func() ([]leaps.Day, error) {
+	return market.ReadCSV(strings.NewReader(signalCSV))
+})
 
 type leapsRequest struct {
+	Offline       bool                `json:"offline"`
 	Mode          string              `json:"mode"`
 	From          string              `json:"from"`
 	To            string              `json:"to"`
@@ -48,41 +55,25 @@ type leapsCoverage struct {
 }
 
 type leapsReport struct {
-	Defaults      leaps.Settings       `json:"defaults"`
-	Settings      leaps.Settings       `json:"settings"`
-	Mode          string               `json:"mode"`
-	From          string               `json:"from"`
-	To            string               `json:"to"`
-	LatestSession string               `json:"latestSession"`
-	Current       *leaps.Indicators    `json:"current,omitempty"`
-	CurrentSource string               `json:"currentSource"`
-	RecentStale   bool                 `json:"recentStale"`
-	VIXStale      bool                 `json:"vixStale"`
-	Conditions    []leaps.Condition    `json:"conditions"`
-	Series        []leapsPoint         `json:"series"`
-	Groups        []leaps.Group        `json:"groups"`
-	Data          leapsCoverage        `json:"data"`
-	ReferenceData leapsCoverage        `json:"referenceData"`
-	PublicVIX     bool                 `json:"publicVix"`
-	CoverageGroup string               `json:"coverageGroup"`
-	Options       []leaps.OptionResult `json:"options"`
-}
-
-func (s *service) readLEAPSDays(ctx context.Context, latest string) (map[string]leaps.Day, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT date, close, vix FROM leaps_daily WHERE date <= ?", latest)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	days := make(map[string]leaps.Day)
-	for rows.Next() {
-		var day leaps.Day
-		if err := rows.Scan(&day.Date, &day.Close, &day.VIX); err != nil {
-			return nil, err
-		}
-		days[day.Date] = day
-	}
-	return days, rows.Err()
+	BuiltinThrough string               `json:"builtinThrough,omitempty"`
+	Defaults       leaps.Settings       `json:"defaults"`
+	Settings       leaps.Settings       `json:"settings"`
+	Mode           string               `json:"mode"`
+	From           string               `json:"from"`
+	To             string               `json:"to"`
+	LatestSession  string               `json:"latestSession"`
+	Current        *leaps.Indicators    `json:"current,omitempty"`
+	CurrentSource  string               `json:"currentSource"`
+	RecentStale    bool                 `json:"recentStale"`
+	VIXStale       bool                 `json:"vixStale"`
+	Conditions     []leaps.Condition    `json:"conditions"`
+	Series         []leapsPoint         `json:"series"`
+	Groups         []leaps.Group        `json:"groups"`
+	Data           leapsCoverage        `json:"data"`
+	ReferenceData  leapsCoverage        `json:"referenceData"`
+	PublicVIX      bool                 `json:"publicVix"`
+	CoverageGroup  string               `json:"coverageGroup"`
+	Options        []leaps.OptionResult `json:"options"`
 }
 
 func (s *service) importLEAPSDays(w http.ResponseWriter, r *http.Request) {
@@ -95,45 +86,17 @@ func (s *service) importLEAPSDays(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	days, err := leaps.ReadCSV(http.MaxBytesReader(w, r.Body, 4<<20))
+	days, err := market.ReadCompletedCSV(http.MaxBytesReader(w, r.Body, 4<<20), time.Now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	latest := leaps.CompletedSession(time.Now())
-	for _, day := range days {
-		if day.Date > latest {
-			writeError(w, http.StatusBadRequest, "CSV 含尚未收盘的日期 "+day.Date)
-			return
-		}
-	}
-	if err := s.saveLEAPSDays(ctx, days); err != nil {
+	if err := s.marketStore().SaveDays(ctx, days); err != nil {
 		log.Printf("save LEAPS daily data: %v", err)
 		writeError(w, http.StatusInternalServerError, "保存行情失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"rows": len(days)})
-}
-
-func (s *service) saveLEAPSDays(ctx context.Context, days []leaps.Day) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	statement, err := tx.PrepareContext(ctx, `INSERT INTO leaps_daily(date, close, vix) VALUES(?, ?, ?)
-		ON CONFLICT(date) DO UPDATE SET close = COALESCE(excluded.close, leaps_daily.close),
-			vix = COALESCE(excluded.vix, leaps_daily.vix)`)
-	if err != nil {
-		return err
-	}
-	defer statement.Close()
-	for _, day := range days {
-		if _, err := statement.ExecContext(ctx, day.Date, day.Close, day.VIX); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
 }
 
 func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +116,7 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 	}
 	report := leapsReport{
 		Defaults: leaps.Defaults(), Settings: leaps.Defaults(), Series: []leapsPoint{},
-		Mode: request.Mode, LatestSession: leaps.CompletedSession(time.Now()),
+		Mode: request.Mode, LatestSession: calendar.CompletedSession(time.Now()),
 	}
 	if request.Settings != nil {
 		report.Settings = *request.Settings
@@ -162,9 +125,15 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if report.Mode == "" && request.LocalOnly {
+		report.Mode = "reference"
+	}
 	switch report.Mode {
-	case "", "reference":
+	case "reference":
 		report.Mode, report.From, report.To = "reference", leaps.SignalStart, leaps.SignalEnd
+	case "", "twoYears":
+		report.Mode = "twoYears"
+		report.To = report.LatestSession
 	case "latest":
 		report.From, report.To = leaps.SignalStart, report.LatestSession
 	case "custom":
@@ -174,7 +143,7 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		writeError(w, http.StatusBadRequest, "请选择最新、参考或自定义区间")
+		writeError(w, http.StatusBadRequest, "请选择近两年、最新、参考或自定义区间")
 		return
 	}
 	if len(request.Quotes) > 20 || (len(request.Quotes) > 0 && request.Options == nil) {
@@ -187,11 +156,19 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	days, err := s.readLEAPSDays(r.Context(), report.LatestSession)
+	report, err := s.buildLEAPSReport(r, request, report)
 	if err != nil {
 		log.Printf("read LEAPS daily data: %v", err)
 		writeError(w, http.StatusInternalServerError, "读取本地行情失败")
 		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (s *service) buildLEAPSReport(r *http.Request, request leapsRequest, report leapsReport) (leapsReport, error) {
+	days, err := market.ReadDays(r.Context(), s.db, report.LatestSession)
+	if err != nil {
+		return report, err
 	}
 
 	// Reference SPY closes come only from the imported research dataset.
@@ -202,12 +179,11 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var candles []spyCandle
-	if !request.LocalOnly {
-		var readings map[string]marketReading
-		readings, _, _, candles, report.RecentStale = loadMarketSnapshot(r)
-		vix := readings["vix"]
-		report.VIXStale = vix.Stale
-		for _, reading := range vix.history {
+	var fallback []spyCandle
+	if !request.LocalOnly && !request.Offline {
+		var history []market.VIXClose
+		history, report.VIXStale, candles, report.RecentStale = quotes.Snapshot(r.Context())
+		for _, reading := range history {
 			if reading.AsOf > report.LatestSession {
 				continue
 			}
@@ -220,18 +196,41 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if latestSource[report.LatestSession] == "" && (len(candles) == 0 || candles[len(candles)-1].Date < report.LatestSession) {
+			now := time.Now().UTC()
+			key := market.RecentSPY(now)
+			key.To = report.LatestSession
+			fallback, err = quotes.YahooCandles(r.Context(), key)
+			if err != nil {
+				log.Printf("load backup LEAPS SPY candles: %v", err)
+			}
+		}
 	}
 	reference := leaps.Align(days, leaps.ReferenceStart, leaps.ReferenceEnd)
 	report.ReferenceData = leapsDataCoverage(reference)
-	for _, candle := range candles {
-		if candle.Date > report.LatestSession || !finite(candle.Close) || candle.Close <= 0 || !leaps.IsSession(candle.Date) {
-			continue
+	mergeLEAPSCloses(days, latestSource, candles, report.LatestSession, market.Source("SPY"))
+	mergeLEAPSCloses(days, latestSource, fallback, report.LatestSession, "Yahoo Finance")
+	// Imported and refreshed values take precedence. Never write the bundled data to a workspace.
+	if !request.LocalOnly && report.Mode != "reference" {
+		history, err := signalHistory()
+		if err != nil {
+			return report, err
 		}
-		day := days[candle.Date]
-		if day.Close == nil {
-			day.Date, day.Close = candle.Date, &candle.Close
+		for _, sample := range history {
+			if sample.Date > report.LatestSession {
+				continue
+			}
+			day := days[sample.Date]
+			day.Date = sample.Date
+			if day.Close == nil {
+				day.Close = sample.Close
+				latestSource[day.Date] = "内置 SPY 日线"
+			}
+			if day.VIX == nil {
+				day.VIX = sample.VIX
+			}
 			days[day.Date] = day
-			latestSource[day.Date] = candleSource("SPY")
+			report.BuiltinThrough = day.Date
 		}
 	}
 	var first, last string
@@ -245,6 +244,17 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 	}
 	recent := leaps.Align(days, first, last)
 	observed := leaps.Calculate(recent, report.Settings)
+	if report.Mode == "twoYears" {
+		if last != "" {
+			report.To = last
+		}
+		end, _ := time.Parse(time.DateOnly, report.To)
+		report.From = end.AddDate(-2, 0, 1).Format(time.DateOnly)
+		// Warm up before cropping so early signals have a full lookback.
+		for len(recent) > 0 && recent[0].Date < report.From {
+			recent, observed = recent[1:], observed[1:]
+		}
+	}
 	if len(observed) > 0 {
 		report.Current = &observed[len(observed)-1]
 		report.CurrentSource = latestSource[report.Current.Date]
@@ -299,7 +309,21 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 			report.Options = append(report.Options, leaps.AnalyzeOption(*request.Options, quote, samples))
 		}
 	}
-	writeJSON(w, http.StatusOK, report)
+	return report, nil
+}
+
+func mergeLEAPSCloses(days map[string]leaps.Day, sources map[string]string, candles []spyCandle, latest, source string) {
+	for _, candle := range candles {
+		if candle.Date > latest || !finite(candle.Close) || candle.Close <= 0 || !calendar.IsSession(candle.Date) {
+			continue
+		}
+		day := days[candle.Date]
+		if day.Close == nil {
+			day.Date, day.Close = candle.Date, &candle.Close
+			days[day.Date] = day
+			sources[day.Date] = source
+		}
+	}
 }
 
 func leapsDataCoverage(days []leaps.Day) leapsCoverage {

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"huikan/internal/agent"
 )
 
 func optionFixture(t *testing.T) *service {
@@ -37,7 +39,7 @@ func TestAgentOptionFilters(t *testing.T) {
 		{"买入看跌期权", "long", "put", 1}, {"卖出看涨期权", "short", "call", 1}, {"Sell Put", "short", "put", 2}, {"Buy Call", "long", "call", 1},
 	} {
 		q := "近一年 " + tc.q + " SPY 亏损 Top10"
-		out, err := s.askAgent(context.Background(), 1, agentInput{Today: "2026-12-22", Question: q})
+		out, err := s.assistant(1).Ask(context.Background(), agent.Input{Today: "2026-12-22", Question: q})
 		if err != nil || out.Scope == nil || out.Scope.Side != tc.side || out.Scope.OptionType != tc.right || out.Scope.Asset != "SPY" || len(out.Charts) != tc.count || out.Matched != tc.count || out.Action != "" {
 			t.Fatalf("%s: %+v %v", q, out, err)
 		}
@@ -51,10 +53,10 @@ func TestAgentOptionFilters(t *testing.T) {
 
 func TestAgentOptionActions(t *testing.T) {
 	s := optionFixture(t)
-	in := agentInput{Today: "2026-12-22", Question: "在交易记录中筛选近一年 SPY Short Put 亏损Top2", Page: []byte(`{"side":"long"}`)}
-	ask := func(q string) agentReply {
+	in := agent.Input{Today: "2026-12-22", Question: "在交易记录中筛选近一年 SPY Short Put 亏损Top2", Page: []byte(`{"side":"long"}`)}
+	ask := func(q string) agent.Reply {
 		in.Question = q
-		out, err := s.askAgent(context.Background(), 1, in)
+		out, err := s.assistant(1).Ask(context.Background(), in)
 		if err != nil {
 			t.Fatal(q, err)
 		}
@@ -92,7 +94,7 @@ func TestAgentOptionActions(t *testing.T) {
 func TestAgentRejectedOptionFilters(t *testing.T) {
 	s := optionFixture(t)
 	for _, q := range []string{"Short Long", "Call Put", "看空", "看多", "排除 Short", "Short Put 持仓超过7天", "开仓 Delta 小于0.2", "0DTE", "Long 亏损超过500美元", "Long 5张以上", "Short 收益率超过10%"} {
-		out, err := s.askAgent(context.Background(), 1, agentInput{Today: "2026-12-22", Question: "近一年 " + q + " 亏损Top10"})
+		out, err := s.assistant(1).Ask(context.Background(), agent.Input{Today: "2026-12-22", Question: "近一年 " + q + " 亏损Top10"})
 		if err == nil || err.Error() == "需要授权" || len(out.Charts) != 0 || out.Action != "" {
 			t.Fatal(q, out, err)
 		}
@@ -106,7 +108,7 @@ func TestAgentOptionModel(t *testing.T) {
 	defer func() { deepSeekClient = old }()
 	for _, args := range []string{`{"sort":"largest_loss","asset":"SPY"}`, `{"sort":"largest_loss","asset":"SPY","option_type":"put","side":"short"}`, `{"sort":"largest_loss","side":"long"}`, `{"sort":"largest_loss","option_type":"stock"}`, `{"sort":"largest_loss","delta":0.2}`} {
 		round := 0
-		deepSeekClient = &http.Client{Transport: reviewTransport(func(r *http.Request) (*http.Response, error) {
+		deepSeekClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			round++
 			data := deepSeekTestEvents(`{"choices":[{"delta":{"content":"已查询"},"finish_reason":"stop"}]}`)
 			if round == 1 {
@@ -118,13 +120,33 @@ func TestAgentOptionModel(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
 		})}
-		out, err := s.askAgent(context.Background(), 1, agentInput{Question: "请解释近一年 SPY Short Put 亏损 Top2", Today: "2026-12-22", Consent: true})
+		out, err := s.assistant(1).Ask(context.Background(), agent.Input{Question: "请解释近一年 SPY Short Put 亏损 Top2", Today: "2026-12-22", Consent: true})
 		if !strings.Contains(args, "SPY") {
 			if err == nil || round != 1 {
 				t.Fatal(args, err)
 			}
 		} else if err != nil || out.Matched != 2 || out.Scope.Side != "short" || out.Scope.OptionType != "put" {
 			t.Fatal(args, out, err)
+		}
+	}
+}
+
+func TestAgentRankingWithoutCount(t *testing.T) {
+	s := optionFixture(t)
+	if _, err := s.db.Exec("UPDATE trades SET exit=15 WHERE side='long'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		q, sort      string
+		limit, cards int
+	}{
+		{"近三个月 Long Call 盈利排名", "largest_gain", 12, 1},
+		{"近三个月 Short Put 亏损排行", "largest_loss", 12, 3},
+		{"近三个月 Short Put 亏损排名前1笔", "largest_loss", 1, 1},
+	} {
+		out, err := s.assistant(1).Ask(context.Background(), agent.Input{Today: "2026-12-22", Question: tc.q})
+		if err != nil || out.ResultKind != "trade_ranking" || out.Sort != tc.sort || out.Requested != tc.limit || len(out.Charts) != tc.cards || out.From != "2026-09-22" || out.Action != "" {
+			t.Fatalf("%s: %+v %v", tc.q, out, err)
 		}
 	}
 }

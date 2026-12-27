@@ -16,15 +16,10 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     ["biasDecline", "负乖离（%）", true], ["adverse", "期间再跌（%）", true], ["deepAdverse", "期间深跌（%）", true],
     ["coverage0", "一年涨幅门槛 1（%）", true], ["coverage1", "一年涨幅门槛 2（%）", true], ["coverage2", "一年涨幅门槛 3（%）", true]
   ];
-  const quoteFields = [
-    ["expiration", "到期日", "date", "", true], ["strike", "行权价", "number", "", true],
-    ["multiplier", "乘数", "number", 100, true], ["bid", "买一 Bid"], ["ask", "卖一 Ask"],
-    ["manual", "手动价"], ["iv", "IV（%）"], ["delta", "Delta"], ["vega", "Vega"], ["theta", "Theta"]
-  ];
   const pageSize = 15;
-  const signalStorageKey = "huikan.leaps.selectedSignal";
+  const signalStorageKey = "huikan.leaps.selectedSignal" + (document.documentElement.dataset.member === "true" ? "." + document.documentElement.dataset.workspace : "");
   let report;
-  let applied = { mode: "latest" };
+  let applied = { mode: "twoYears" };
   let busy = false;
   let chartEnd = "";
   let page = 0;
@@ -99,8 +94,8 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     const source = el("market-source");
     if (current) {
       const notes = [current.date + "（美东收盘）", report.currentSource];
-      if (current.date !== latestSession) notes.push("最近应有交易日为 " + latestSession + "，当前行情有缺口");
-      else if (report.RecentStale && report.currentSource !== "本地 CSV") notes.push("使用缓存行情");
+      if (current.date !== latestSession) notes.push("截至 " + latestSession + " 的收盘行情尚未补齐");
+      else if (report.recentStale && report.currentSource === "Nasdaq") notes.push("使用缓存行情");
       if (current.vix == null) notes.push("同日 VIX 缺失");
       else if (report.vixStale) notes.push("VIX 来源含缓存");
       source.textContent = notes.join(" · ");
@@ -191,14 +186,17 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     const h = Number(el("horizon").value);
     const actual = report.groups[0].samples.filter(({outcomes}) => outcomes.some(({days}) => days === h));
     const eligible = actual.length ? ` · 实际合格信号日 ${actual[0].date} 至 ${actual.at(-1).date}` : "";
-    el("scope").textContent = `信号区间 ${from} 至 ${to}${eligible} · 独立条件跳过后续 ${settings.cooldown} 个交易日`;
+    el("scope").textContent = `${mode === "twoYears" ? "近 2 年" : "信号区间"} ${from} 至 ${to}${eligible} · 独立条件跳过后续 ${settings.cooldown} 个交易日`;
     const missing = data.sessions - data.closeCount;
     const warnings = [];
+    if (report.builtinThrough) warnings.push(`内置 SPY 与 VIX 日线至 ${report.builtinThrough}`);
     if (mode === "reference") warnings.push("文档参考区间使用本地 SPY 日线，三个窗口共用具备完整 252 日行情的样本");
     else if (data.lastClose) warnings.push(`行情截至 ${data.lastClose} · 只计入已走完 ${h} 个交易日的样本`);
     if (data.sessions) warnings.push(`${data.from} 至 ${data.to} · SPY ${data.closeCount}/${data.sessions} 日 · VIX ${data.vixCount}/${data.sessions} 日`);
     if (missing) warnings.push(`缺 ${missing} 个交易日的 SPY 收盘价，跨缺口的窗口不入样`);
-    el("open-import").hidden = missing === 0 && data.closeCount > 0;
+    const missingLatest = (mode === "latest" || mode === "twoYears") && data.lastClose < report.latestSession;
+    if (missingLatest) warnings.push(`尚缺截至 ${report.latestSession} 的最新收盘行情`);
+    el("open-import").hidden = missing === 0 && data.closeCount > 0 && !missingLatest;
     if (report.publicVix) warnings.push("VIX 缺项可由 Cboe 补齐");
     el("data").textContent = warnings.join(" · ");
     const coverage = h === 252 ? settings.coverage : [];
@@ -303,8 +301,10 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     filter = targetFilter;
     page = 0;
     renderHistory();
-    el("history-group").focus({ preventScroll: true });
-    el("history-group").closest(".leaps-distribution").scrollIntoView({ block: "start" });
+    if (!signal) {
+      el("history-group").focus({ preventScroll: true });
+      el("history-group").closest(".leaps-distribution").scrollIntoView({ block: "start" });
+    }
   }
 
   function clearSignalForGroup(key) {
@@ -312,102 +312,57 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     if (signal && signalGroup(signal) !== key) selectSignal("");
   }
 
-  function addQuote() {
-    const list = el("quotes");
-    if (list.children.length >= 20) return;
-    const fields = quoteFields.map(([key, label, type = "number", value = "", required]) =>
-      `<label>${label}<input class="period-select" name="${key}" type="${type}" value="${value}"
-        ${type === "number" ? 'step="' + (key === "multiplier" ? "1" : "any") + '"' : ""}${required ? " required" : ""}></label>`).join("");
-    list.insertAdjacentHTML("beforeend", `<fieldset class="leaps-quote"><legend>Call 合约</legend>${fields}
-      <button class="button-secondary" type="button" data-remove>移除</button></fieldset>`);
-    syncQuoteButtons();
-  }
-
-  function syncQuoteButtons() {
-    const rows = el("quotes").children;
-    el("add-quote").disabled = rows.length >= 20;
-    Array.from(rows).forEach((row) => { row.querySelector("[data-remove]").disabled = rows.length === 1; });
-  }
-
-  function optionRequest() {
-    const quotes = Array.from(el("quotes").children, (row) => Object.fromEntries(quoteFields.map(([key]) => {
-      const input = row.querySelector(`[name="${key}"]`);
-      return [key, input.type === "date" ? input.value : inputNumber(input)];
-    })));
-    return {
-      ...applied, quotes, coverageGroup: el("coverage-group").value, options: {
-        spot: inputNumber(el("spot")), asOf: new Date(el("asof").value + "+08:00").toISOString(),
-        mode: el("option-mode").value, expirySpot: inputNumber(el("expiry-spot"))
+  function displayReport(next, initial) {
+    report = next;
+    if (initial) {
+      configureInputs(report.settings);
+      el("to").value = report.latestSession;
+    }
+    renderPicker("history-group", report.groups, "drawdownAbove");
+    renderPicker("chart-group", report.groups.filter((group) => group.key !== "all"), "drawdownAbove");
+    const signal = report.conditions.find((condition) => condition.key === selectedSignal);
+    if (signal) {
+      const key = signalGroup(signal);
+      if (initial || el("history-group").value !== key) {
+        el("history-group").value = el("chart-group").value = key;
+        page = 0;
+        filter = "";
       }
-    };
+    }
+    el("from").max = report.latestSession;
+    el("to").max = report.latestSession;
+    if (!chartEnd && report.current) el("chart-end").value = report.current.date;
+    renderOverview();
+    renderHistory();
   }
 
-  function renderOptions() {
-    if (!applied.quotes?.length || !report.options?.length) return;
-    const group = report.groups.find((group) => group.key === report.coverageGroup);
-    const coverage = group.stats.find((item) => item.days === 252);
-    const mode = { ask: "卖一价", mid: "买卖中间价", manual: "手动成交价" }[applied.options.mode];
-    const asOf = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short" })
-      .format(new Date(applied.options.asOf));
-    const thresholds = coverage.coverage.map((row) => `涨幅 > ${percent(row.threshold)} · ${frequency(row.count, coverage.count)}${coverage.count ? `（${row.count}/${coverage.count}）` : ""}`);
-    el("option-status").textContent = `${asOf}（北京时间） · SPY ${dollars(applied.options.spot)} · 按${mode}估算 · ${groupLabel(group)} · ${coverage.count} 个一年期标的样本`;
-    const byExpiry = new Map();
-    applied.quotes.forEach((quote, i) => {
-      if (!byExpiry.has(quote.expiration)) byExpiry.set(quote.expiration, []);
-      const result = report.options[i];
-      const cells = [
-        dollars(quote.strike), number(result.days), number(quote.multiplier),
-        dollars(quote.bid), dollars(quote.ask), dollars(quote.manual), dollars(result.spread), dollars(result.price), quote.iv == null ? "—" : number(quote.iv) + "%",
-        number(quote.delta), number(quote.vega), number(quote.theta), dollars(result.intrinsic), dollars(result.extrinsic),
-        dollars(result.breakeven), percent(result.required), dollars(result.expiryPnL),
-        result.required == null ? "—" : frequency(result.overlap, result.count) + (result.count ? `（${result.overlap}/${result.count}）` : ""),
-        escapeHTML(result.warning || "—")
-      ];
-      byExpiry.get(quote.expiration).push("<tr>" + cells.map((value) => "<td>" + value + "</td>").join("") + "</tr>");
-    });
-    const columns = ["行权价", "剩余自然日", "乘数", "买一", "卖一", "手动价", "价差", "采用报价", "IV", "Delta", "Vega", "Theta",
-      "内在价值", "时间价值", "回本价", "所需涨幅", "每张到期损益", "一年期标的覆盖率", "报价提示"];
-    el("option-results").className = "leaps-option-results";
-    el("option-results").innerHTML = `<p class="panel-subtitle">${thresholds.join(" · ")}</p>` + [...byExpiry.keys()].sort().map((date) =>
-      `<h3 class="panel-title">到期日 ${escapeHTML(date)}（美东）</h3><div class="table-scroll leaps-table">${dataTable(columns, byExpiry.get(date), "同到期日合约")}</div>`
-    ).join("");
-  }
-
+  const research = request => apiRequest("/api/leaps/research", { method: "POST", body: JSON.stringify(request) });
+  let generation = 0;
   async function load(request = applied, feedback = el("status")) {
     if (busy) return;
+    const version = ++generation;
+    const initial = !report;
     busy = true;
     feedback.textContent = "正在读取行情并计算…";
     try {
-      const initial = !report;
-      report = await apiRequest("/api/leaps/research", { method: "POST", body: JSON.stringify(request) });
+      const next = await research(initial ? { ...request, offline: true } : request);
       applied = request;
-      if (initial) {
-        configureInputs(report.settings);
-        el("to").value = report.latestSession;
-      }
-      renderPicker("history-group", report.groups, "drawdownAbove");
-      renderPicker("chart-group", report.groups.filter((group) => group.key !== "all"), "drawdownAbove");
-      const signal = report.conditions.find((condition) => condition.key === selectedSignal);
-      if (signal) {
-        const key = signalGroup(signal);
-        if (initial || el("history-group").value !== key) {
-          el("history-group").value = el("chart-group").value = key;
-          page = 0;
-          filter = "";
-        }
-      }
-      renderPicker("coverage-group", report.groups, report.coverageGroup);
-      el("from").max = report.latestSession;
-      el("to").max = report.latestSession;
-      if (!chartEnd && report.current) el("chart-end").value = report.current.date;
+      displayReport(next, initial);
       feedback.textContent = "";
-      renderOverview();
-      renderHistory();
-      renderOptions();
     } catch (error) {
       feedback.textContent = error.message;
+      return;
     } finally {
       busy = false;
+    }
+    // Keep the embedded report usable while public quotes refresh.
+    if (initial && !request.localOnly) {
+      try {
+        const updated = await research(request);
+        if (version === generation) displayReport(updated, false);
+      } catch (error) {
+        if (version === generation) feedback.textContent = "行情刷新失败，保留已加载的历史数据。";
+      }
     }
   }
 
@@ -434,6 +389,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     event.preventDefault();
     if (busy) return;
     const status = el("import-status");
+    generation++;
     busy = true;
     status.textContent = "正在导入行情…";
     try {
@@ -488,17 +444,6 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
   });
   el("sample-prev").addEventListener("click", () => { page--; renderSamples(); });
   el("sample-next").addEventListener("click", () => { page++; renderSamples(); });
-  el("add-quote").addEventListener("click", addQuote);
-  el("quotes").addEventListener("click", (event) => {
-    if (!event.target.closest("[data-remove]")) return;
-    event.target.closest("fieldset").remove();
-    syncQuoteButtons();
-  });
-  el("option-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    load(optionRequest(), el("option-status"));
-  });
-  addQuote();
   if (typeof ResizeObserver === "function") {
     let previousWidth = 0;
     new ResizeObserver(([entry]) => {

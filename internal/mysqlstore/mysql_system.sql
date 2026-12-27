@@ -1,0 +1,35 @@
+CREATE TABLE IF NOT EXISTS users (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    username VARCHAR(128) COLLATE utf8mb4_0900_as_ci NOT NULL UNIQUE,
+    password VARCHAR(191) NOT NULL,
+    admin BIGINT NOT NULL DEFAULT 0,
+    enabled BIGINT NOT NULL DEFAULT 1,
+    must_change BIGINT NOT NULL DEFAULT 0,
+    created BIGINT NOT NULL DEFAULT (unix_timestamp()),
+    CHECK((admin=1 AND username='dongyu' AND enabled=1) OR (admin=0 AND username!='dongyu'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS invites (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    digest BINARY(32) UNIQUE NOT NULL,
+    created BIGINT NOT NULL DEFAULT (unix_timestamp()),
+    used_by BIGINT UNIQUE,
+    FOREIGN KEY (used_by) REFERENCES users(id),
+    revoked BIGINT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS sessions (
+    digest BINARY(32) PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    expires BIGINT NOT NULL,
+    INDEX sessions_user(user_id),
+    INDEX sessions_expiry(expires)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS workspaces (
+    owner BIGINT PRIMARY KEY,
+    FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE,
+    folder CHAR(32) NOT NULL UNIQUE DEFAULT (lower(hex(random_bytes(16)))),
+    demo BIGINT NOT NULL DEFAULT 1 CHECK(demo IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

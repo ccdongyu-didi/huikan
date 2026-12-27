@@ -1,6 +1,6 @@
 // Snapshot quantities are signed. The editor only accepts absolute counts.
 function sizingKey(scope, data) {
-  return JSON.stringify([scope.id, scope.currency, data.date, data.spot, data.nav, data.unknown,
+  return JSON.stringify([scope.id, scope.currency, data.symbol, data.date, data.spot, data.nav, data.unknown,
     data.contracts.map(c => [c.id,c.expiry,c.strike,c.right,c.quantity,c.multiplier,c.mark,c.reason])]);
 }
 

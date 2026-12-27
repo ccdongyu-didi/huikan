@@ -1,4 +1,4 @@
-function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath }) {
+function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath, signal, on, observe }) {
   const section = $("#pmcc-scenario");
   const el = (name) => $("#pmcc-scenario-" + name);
   const percentage = new Intl.NumberFormat("zh-CN", {
@@ -223,14 +223,14 @@ function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath }) {
     const range = unit === "amount" ? { amount: value } : { range: value / 100 };
     try {
       const data = await apiRequest("/api/pmcc/scenario", {
-        method: "POST", headers: { "X-PMCC": "1" },
+        signal, method: "POST", headers: { "X-PMCC": "1" },
         body: JSON.stringify({
           strategyId: strategyID, snapshotDate, spot: spot === "" ? undefined : Number(spot),
           ...range, rate: Number(el("rate").value) / 100,
           dividendYield: Number(el("yield").value) / 100, style: el("style").value
         })
       });
-      if (version !== requestVersion) return;
+      if (signal.aborted || version !== requestVersion) return;
       report = data;
       if (appliedRange?.unit !== unit) el("axis").value = unit;
       appliedRange = { unit, value };
@@ -245,31 +245,28 @@ function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath }) {
       el("result").hidden = false;
       renderSelection();
     } catch (error) {
-      if (version !== requestVersion) return;
+      if (signal.aborted || version !== requestVersion) return;
       el("status").textContent = report ? "更新失败 · " + error.message : error.message;
       if (error.message.includes("手填") || error.message.includes("定价范围")) {
         el("settings").open = el("options").open = true;
       }
     } finally {
-      if (version === requestVersion) {
+      if (!signal.aborted && version === requestVersion) {
         busy = el("run").disabled = false;
         renderPresets();
       }
     }
   }
 
-  section.addEventListener("toggle", () => {
-    if (section.open && !report) refresh();
-  });
-  el("form").addEventListener("submit", (event) => { event.preventDefault(); refresh(); });
+  on(el("form"), "submit", (event) => { event.preventDefault(); refresh(); });
   function renderRangeInput() {
     const dollars = el("range-unit").value === "amount";
     el("percent-field").hidden = el("range").disabled = dollars;
     el("amount-field").hidden = el("amount").disabled = !dollars;
   }
-  el("range-unit").addEventListener("change", renderRangeInput);
+  on(el("range-unit"), "change", renderRangeInput);
   renderRangeInput();
-  el("presets").addEventListener("click", (event) => {
+  on(el("presets"), "click", (event) => {
     const button = event.target.closest("[data-range]");
     if (!button || button.disabled) return;
     const { unit, range } = button.dataset;
@@ -278,7 +275,7 @@ function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath }) {
     renderRangeInput();
     refresh();
   });
-  el("axis").addEventListener("change", renderSelection);
+  on(el("axis"), "change", renderSelection);
   function updateAxisOptions() {
     const next = el("view").value;
     const secondary = el("compare");
@@ -287,25 +284,25 @@ function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath }) {
     leftMetric = next;
     renderSelection();
   }
-  el("view").addEventListener("change", updateAxisOptions);
+  on(el("view"), "change", updateAxisOptions);
   updateAxisOptions();
-  el("compare").addEventListener("change", renderSelection);
-  el("point").addEventListener("input", (event) => selectPoint(event.currentTarget.value));
-  el("plot").addEventListener("pointermove", (event) => {
+  on(el("compare"), "change", renderSelection);
+  on(el("point"), "input", (event) => selectPoint(event.currentTarget.value));
+  on(el("plot"), "pointermove", (event) => {
     if (event.pointerType !== "touch") previewPoint(chartPoint(event));
   });
-  el("plot").addEventListener("pointerleave", () => previewPoint(null));
-  el("plot").addEventListener("click", (event) => {
+  on(el("plot"), "pointerleave", () => previewPoint(null));
+  on(el("plot"), "click", (event) => {
     const point = chartPoint(event);
     if (point !== null) selectPoint(point);
   });
-  section.addEventListener("keydown", (event) => {
+  on(section, "keydown", (event) => {
     if (event.key !== "Escape" || !tooltipPinned) return;
     tooltipPinned = false;
     previewIndex = null;
     updateChartCursor();
   });
-  el("rows").addEventListener("click", (event) => {
+  on(el("rows"), "click", (event) => {
     const button = event.target.closest("[data-point]");
     if (!button) return;
     selectPoint(button.dataset.point);
@@ -314,17 +311,20 @@ function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath }) {
 
   if (typeof ResizeObserver === "function") {
     let width = 0;
-    new ResizeObserver(([entry]) => {
+    observe(el("plot"), ([entry]) => {
       if (entry.contentRect.width === width) return;
       width = entry.contentRect.width;
       if (width > 0 && !el("result").hidden) renderChart();
-    }).observe(el("plot"));
+    });
   }
 
-  return (id, date, data) => {
+  return (id, date, data, visible) => {
     section.hidden = !id;
     const signature = JSON.stringify([id, date, data?.snapshotDate, data?.total, data?.holdings]);
-    if (fingerprint === signature) return;
+    if (fingerprint === signature) {
+      if (visible && availability && !report && !busy && !el("status").textContent) refresh();
+      return;
+    }
     if (strategyID !== id || snapshotDate !== date) el("spot").value = "";
     fingerprint = signature;
     strategyID = id;
@@ -340,6 +340,6 @@ function setupPMCCScenario({ $, apiRequest, money, accountSeriesPath }) {
     renderPresets();
     el("status").textContent = availability ? ""
       : data?.holdings?.length ? "请先同步并核对同日持仓和期权日终报价。" : "该策略暂无可测算的期权持仓。";
-    if (availability && section.open) refresh();
+    if (availability && visible) refresh();
   };
 }

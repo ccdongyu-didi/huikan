@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"huikan/internal/ingestion"
 )
 
 func TestNAVBackfillResumesPendingBatches(t *testing.T) {
-	job := newNAVBackfill(time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC))
+	job := ingestion.NewNAVBackfill(time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC))
 	if job.Batches[0].Range.To != "2026-12-10" || job.Batches[len(job.Batches)-1].Range.From != "2022-01-01" {
 		t.Fatalf("unexpected historical range: %+v", job.Batches)
 	}
@@ -30,14 +32,14 @@ func TestNAVBackfillResumesPendingBatches(t *testing.T) {
 	}
 	defer db.Close()
 	app := &service{db: db}
-	job.key = "test-query"
+	job.ConfigKey = "test-query"
 	reportFor := func(date string) []byte {
 		return []byte(fmt.Sprintf(`<FlexQueryResponse><FlexStatements><FlexStatement accountId="U1">
 			<EquitySummaryInBase><EquitySummaryByReportDateInBase reportDate="%s" total="100"/></EquitySummaryInBase>
 			</FlexStatement></FlexStatements></FlexQueryResponse>`, date))
 	}
 	failedDate := job.Batches[1].Range.To
-	app.runNAVBackfill(job, flexCredentials{}, "USD", func(_ context.Context, _ flexCredentials, _, to time.Time) ([]byte, error) {
+	app.ingest().RunNAVBackfill(job, ingestion.FlexCredentials{}, "USD", func(_ context.Context, _ ingestion.FlexCredentials, _, to time.Time) ([]byte, error) {
 		date := to.Format(time.DateOnly)
 		if date == failedDate {
 			return nil, errors.New("no broker statement")
@@ -53,18 +55,18 @@ func TestNAVBackfillResumesPendingBatches(t *testing.T) {
 	}
 	defer db.Close()
 	app = &service{db: db}
-	stored, err := app.readNAVBackfill(ctx)
+	stored, err := app.ingest().ReadNAVBackfill(ctx)
 	if err != nil || stored == nil || stored.Status != "partial" || stored.Batches[0].Status != "done" || stored.Batches[1].Status != "failed" {
 		t.Fatalf("unexpected persisted checkpoint: %+v, %v", stored, err)
 	}
 	stored.Batches[1].Status, stored.Batches[1].Error = "pending", ""
-	app.runNAVBackfill(stored, flexCredentials{}, "USD", func(_ context.Context, _ flexCredentials, _, to time.Time) ([]byte, error) {
+	app.ingest().RunNAVBackfill(stored, ingestion.FlexCredentials{}, "USD", func(_ context.Context, _ ingestion.FlexCredentials, _, to time.Time) ([]byte, error) {
 		if date := to.Format(time.DateOnly); date != failedDate {
 			t.Fatalf("already completed date requested again: %s", date)
 		}
 		return reportFor(failedDate), nil
 	})
-	stored, err = app.readNAVBackfill(ctx)
+	stored, err = app.ingest().ReadNAVBackfill(ctx)
 	var count int
 	if err != nil || stored.Status != "completed" ||
 		db.QueryRow(`SELECT COUNT(*) FROM ibkr_daily_nav`).Scan(&count) != nil || count != len(job.Batches) {

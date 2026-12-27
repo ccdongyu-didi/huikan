@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +9,7 @@ import (
 )
 
 func TestEmbeddedPageAndAssets(t *testing.T) {
+	t.Setenv("HUIKAN_PMCC", "1")
 	page := httptest.NewRecorder()
 	serveApp(page, httptest.NewRequest(http.MethodGet, "/", nil))
 	for _, asset := range []struct {
@@ -16,8 +18,13 @@ func TestEmbeddedPageAndAssets(t *testing.T) {
 	}{
 		{"/assets/app.css", "text/css"},
 		{"/assets/app.js", "text/javascript"},
+		{"/assets/markdown-it.min.js", "text/javascript"},
 		{"/assets/agent.js", "text/javascript"},
 		{"/assets/leaps.js", "text/javascript"},
+		{"/assets/pmcc.css", "text/css"},
+		{"/assets/charts.js", "text/javascript"},
+		{"/assets/page.js", "text/javascript"},
+		{"/assets/pmcc.js", "text/javascript"},
 		{"/assets/pmcc-scenario.js", "text/javascript"},
 	} {
 		if !strings.Contains(page.Body.String(), asset.path) {
@@ -28,6 +35,50 @@ func TestEmbeddedPageAndAssets(t *testing.T) {
 		if response.Code != http.StatusOK || response.Body.Len() == 0 ||
 			!strings.HasPrefix(response.Header().Get("Content-Type"), asset.mime) {
 			t.Fatalf("failed to serve %s: status %d, content type %q", asset.path, response.Code, response.Header().Get("Content-Type"))
+		}
+	}
+}
+
+func TestPMCCOffline(t *testing.T) {
+	t.Setenv("HUIKAN_PMCC", "")
+	s := &service{}
+	page := httptest.NewRecorder()
+	serveApp(page, httptest.NewRequest("GET", "/", nil))
+	for _, token := range []string{`data-view="pmcc"`, `id="pmcc-view"`, `id="pmcc-editor"`, "pmcc-scenario.js", "pmcc.css", "pmcc.js"} {
+		if strings.Contains(page.Body.String(), token) || !strings.Contains(string(pmccHTML), token) {
+			t.Error(token)
+		}
+	}
+	if strings.Contains(s.assistant(1).Guide(), "PMCC") || !strings.Contains(page.Body.String(), `id="import-position-file"`) {
+		t.Fatal("unexpected module visibility")
+	}
+	for _, path := range []string{"/api/pmcc", "/api/pmcc/residual", "/api/pmcc/scenario"} {
+		for _, method := range []string{"GET", "POST"} {
+			w := httptest.NewRecorder()
+			s.handleAPI(w, httptest.NewRequest(method, path, nil))
+			if w.Code != 404 {
+				t.Errorf("%s %s returned %d", method, path, w.Code)
+			}
+		}
+	}
+}
+
+func TestPMCCAssetAccess(t *testing.T) {
+	for _, enabled := range []string{"", "1"} {
+		t.Setenv("HUIKAN_PMCC", enabled)
+		for _, admin := range []bool{false, true} {
+			for _, path := range []string{"/assets/pmcc.css", "/assets/pmcc.js", "/assets/pmcc-scenario.js", "/assets/positions.js", "/assets/charts.js"} {
+				req := httptest.NewRequest("GET", path, nil)
+				w := httptest.NewRecorder()
+				serveApp(w, req.WithContext(context.WithValue(req.Context(), workspaceIdentity{}, identity{Admin: admin})))
+				want := 200
+				if strings.Contains(path, "pmcc") && (!admin || enabled != "1") {
+					want = 404
+				}
+				if w.Code != want {
+					t.Errorf("%q admin=%t %s: %d", enabled, admin, path, w.Code)
+				}
+			}
 		}
 	}
 }

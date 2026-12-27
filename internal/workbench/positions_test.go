@@ -10,6 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"huikan/internal/calendar"
+	"huikan/internal/ingestion"
+	"huikan/internal/positions"
 )
 
 func positionFixture(t *testing.T) *service {
@@ -29,12 +33,12 @@ func seedPositions(t *testing.T, s *service) {
  <OpenPosition levelOfDetail="SUMMARY" assetCategory="OPT" currency="USD" reportDate="20251201" conid="1" underlyingSymbol="QQQ" strike="500" expiry="20251208" putCall="P" side="SHORT" position="2" multiplier="100" costBasisPrice="2.5" costBasisMoney="-500" markPrice="1.2" positionValue="-240"/>
  <OpenPosition levelOfDetail="SUMMARY" assetCategory="OPT" currency="USD" reportDate="20251201" conid="2" underlyingSymbol="QQQ" strike="510" expiry="20251204" putCall="C" side="LONG" position="4" multiplier="10" costBasisPrice="invalid" fifoPnlUnrealized="0"/>
  </OpenPositions></FlexStatement><FlexStatement accountId="B" toDate="20251201"><OpenPositions/></FlexStatement></FlexStatements></FlexQueryResponse>`
-	days, _, err := parsePMCCFlex([]byte(raw), reviewRange{}, "2025-12-02")
+	days, _, err := ingestion.ParsePositionReport([]byte(raw), calendar.Range{}, "2025-12-02")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err = s.savePMCCFlex(context.Background(), days, nil); err != nil {
+		if err = s.ingest().SavePositionReport(context.Background(), days, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +79,7 @@ func TestPositions(t *testing.T) {
 	if w := serveAPI(t, s, "POST", "/api/positions", ""); w.Code != 405 {
 		t.Fatal(w.Code)
 	}
-	if err := s.savePMCCFlex(context.Background(), []pmccPositionDay{{Account: "A", Date: "2025-12-02", Positions: map[string]pmccPosition{}}}, nil); err != nil {
+	if err := s.ingest().SavePositionReport(context.Background(), []pmccPositionDay{{Account: "A", Date: "2025-12-02", Positions: map[string]pmccPosition{}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if r := read(); r.Date != "2025-12-02" || len(r.Rows) != 0 {
@@ -93,7 +97,7 @@ func TestPositionsLegacy(t *testing.T) {
 		if day > "2025-12-01" {
 			symbol = "OTHER"
 		}
-		raw, _ := json.Marshal(ibkrExecution{Account: "A", Category: "OPT", Currency: "USD", Contract: "1", Right: "C", Underlying: symbol, Expiry: "20251201", Strike: "500", Multiplier: "10"})
+		raw, _ := json.Marshal(ingestion.Execution{Account: "A", Category: "OPT", Currency: "USD", Contract: "1", Right: "C", Underlying: symbol, Expiry: "20251201", Strike: "500", Multiplier: "10"})
 		if _, err := s.db.Exec("INSERT INTO ibkr_trade_executions VALUES('key','A',?,?,?)", day, day, raw); err != nil {
 			t.Fatal(err)
 		}
@@ -110,12 +114,12 @@ func TestPositionsLegacy(t *testing.T) {
 			t.Fatal(v)
 		}
 	}
-	p := pmccPosition{Quantity: 4, Multiplier: 10, Mark: optionalAmount("2"), PositionDetails: PositionDetails{Cost: optionalAmount("1"), Expiry: "2025-11-30"}}
-	if v := positionRow("1", r.Date, p, nil); *v.PnL != 40 || *v.DTE != -1 {
+	p := pmccPosition{Quantity: 4, Multiplier: 10, Mark: ingestion.OptionalAmount("2"), PositionDetails: PositionDetails{Cost: ingestion.OptionalAmount("1"), Expiry: "2025-11-30"}}
+	if v := positions.NewRow("1", r.Date, p, nil); *v.PnL != 40 || *v.DTE != -1 {
 		t.Fatal(v)
 	}
-	p.Value = optionalAmount("160")
-	if v := positionRow("1", r.Date, p, &contractFacts{asset: "ABC"}); v.Net != nil || v.PnL != nil || !strings.Contains(v.Issue, "张数") {
+	p.Value = ingestion.OptionalAmount("160")
+	if v := positions.NewRow("1", r.Date, p, &positions.ContractFacts{Asset: "ABC"}); v.Net != nil || v.PnL != nil || !strings.Contains(v.Issue, "张数") {
 		t.Fatal(v)
 	}
 }
@@ -134,6 +138,8 @@ func TestPositionsBrowser(t *testing.T) {
 		case "/assets/session.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			w.Write(sessionJS)
+		case "/api/agent":
+			s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, int64(1))))
 		case "/api/health", "/api/positions", "/api/trades":
 			s.handleAPI(w, r)
 		default:

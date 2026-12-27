@@ -49,7 +49,7 @@ function form(mode){
   el('title').textContent=title;
   const password=change||register?'new-password':'current-password';
   root.innerHTML=`
-    <p>${change?'首次登录请修改初始密码，保存后重新登录。':register?'请使用管理员分享的一次性邀请码。':'使用你的 TradeView 账号继续。'}</p>
+    <p>${change?'首次登录请修改初始密码，保存后重新登录。':register?'使用一次性邀请码注册。首次进入可先体验示例，再切换到独立的个人空间。':'使用你的 TradeView 账号继续。'}</p>
     <form>
       ${change?'':'<label>用户名<input name="username" required autocomplete="username" maxlength="32" placeholder="用户名"></label>'}
       ${register?'<small>2–32 个汉字、英文字母、数字、下划线或短横线</small>':''}
@@ -113,9 +113,8 @@ async function init(){
   if(['/login','/register'].includes(location.pathname))return form(location.pathname.slice(1));
   const me=await authAPI('/api/me');
   if(me.mustChangePassword)return form('change-password');
-  if(me.workspaceAvailable)return manage();
-  el('title').textContent='欢迎，'+me.username;
-  root.innerHTML='<p>个人工作台尚未开放。</p>'+logout;
+  if(me.admin && me.workspaceAvailable)return manage();
+  location.replace('/');
 }
 init().catch(showError);
 </script></body></html>

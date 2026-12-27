@@ -1,0 +1,53 @@
+function chartMonthTicks(dates) {
+  let previousMonth = "", previousYear = "";
+  return dates.flatMap((date, index) => {
+    const monthKey = date.slice(0, 7);
+    if (monthKey === previousMonth) return [];
+    const [year, month] = monthKey.split("-");
+    const newYear = year !== previousYear;
+    previousMonth = monthKey;
+    previousYear = year;
+    const priority = newYear ? 3 : [1, 4, 7, 10].includes(Number(month)) ? 2 : 1;
+    return [{ index, priority, label: (newYear ? year + "年" : "") + Number(month) + "月" }];
+  });
+}
+
+function chartDateLabels(ticks, x, width, y, scale = 1) {
+  const visible = [];
+  const labelWidth = (label) => Array.from(label).reduce((sum, char) => sum + (/^[0-9-]$/.test(char) ? 7 : 12), 8);
+  // At an edge the first label is clamped inward. Reserve room for January
+  // before placing quarterly and other month labels.
+  const years = ticks.filter(t => t.priority === 3);
+  const separation = 8 / Math.max(.35, scale);
+  const yearWidth = Math.min(74, ...years.slice(1).map((tick, i) => {
+    const left = x(years[i].index), right = x(tick.index);
+    return Math.floor(Math.min(right-left-separation,
+      (right-separation)/1.5, (width-left-separation)/1.5));
+  }));
+  for (const tick of [...ticks].sort((a, b) => b.priority - a.priority || a.index - b.index)) {
+    const natural = labelWidth(tick.label);
+    const compact = tick.priority === 3 && yearWidth >= 40 && yearWidth < natural;
+    const half = (compact ? yearWidth : natural) / 2;
+    const position = Math.min(width - half, Math.max(half, x(tick.index)));
+    if (visible.some((label) => Math.abs(label.position - position) < label.half + half + separation)) continue;
+    visible.push({ ...tick, position, half, compact });
+  }
+  return visible.sort((a, b) => a.index - b.index).map(({ label, position, priority, compact, half }) =>
+    `<text x="${position}" y="${y}" text-anchor="middle" ${compact ? `textLength="${2*half}" lengthAdjust="spacingAndGlyphs"` : ""} class="chart-label chart-date-month${priority >= 2 ? " is-key-month" : ""}">${label}</text>`
+  ).join("");
+}
+
+function accountSeriesPath(points, metric, x, y) {
+  let path = "", connected = false;
+  points.forEach((point, index) => {
+    const value = point[metric.key];
+    if (!Number.isFinite(value)) {
+      connected = false;
+      return;
+    }
+    const X = x(index), Y = y(value);
+    path += !connected ? `M ${X} ${Y} ` : metric.stepped ? `H ${X} V ${Y} ` : `L ${X} ${Y} `;
+    connected = true;
+  });
+  return path;
+}

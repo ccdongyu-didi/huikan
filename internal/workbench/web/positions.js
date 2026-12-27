@@ -144,7 +144,7 @@ function createPositionPanel(api, escape, sync) {
   }
   api("/api/me").then(me => {
     if (!me.id) return;
-    preferenceKey = "huikan.positions."+me.id;
+    preferenceKey = "huikan.positions."+me.id+(me.demo ? ".demo" : "");
     if (manual) localStorage.setItem(preferenceKey,String(preferred));
     else preferred = localStorage.getItem(preferenceKey)==="true";
     if (inTrades && !forceClosed && !manual) select(preferred);
@@ -152,6 +152,7 @@ function createPositionPanel(api, escape, sync) {
   open.onclick = () => remember(true);
   closed.onclick = () => remember(false);
   picker.onchange = () => { account = picker.value; page = 1; collapsed.clear(); load(); };
+  if (document.documentElement.dataset.member === "true") el("pos-sync").textContent = "上传持仓";
   el("pos-sync").onclick = () => {
     sync(account);
     // Older import pages have no position source selector.

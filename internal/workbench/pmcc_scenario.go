@@ -9,10 +9,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
-	"huikan/internal/leaps"
+	"huikan/internal/ingestion"
 	"huikan/internal/optionpricing"
+	"huikan/internal/positions"
 )
 
 const pmccScenarioSteps = 10
@@ -78,15 +78,15 @@ func readPMCCScenarioPosition(ctx context.Context, tx *sql.Tx, id int64, date st
 		return pmccScenarioPosition{}, err
 	}
 	strategy.ID = id
-	legs, err := readPMCCLegs(ctx, tx, flexTradeKey(loadFlexCredentials()))
+	legs, err := readPMCCLegs(ctx, tx, ingestion.TradeArchiveKey())
 	if err != nil {
 		return pmccScenarioPosition{}, err
 	}
-	snapshots, err := readPMCCPositionDays(ctx, tx, date)
+	snapshots, err := positions.LatestByAccount(ctx, tx, date)
 	if err != nil {
 		return pmccScenarioPosition{}, err
 	}
-	status := pmccStatuses([]pmccStrategy{strategy}, legs, snapshots, date)[id]
+	status := pmccWorkbenchStatuses([]pmccStrategy{strategy}, legs, snapshots, date)[id]
 	position := pmccScenarioPosition{pmccStatus: status}
 	if len(status.Holdings) > 0 {
 		for _, leg := range legs {
@@ -133,11 +133,7 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := pmccTargetDate()
-	if args.SnapshotDate != target {
-		writeError(w, http.StatusConflict, "基准日已变化，请重新打开 PMCC 后测算")
-		return
-	}
+	target := latestCompletedSession()
 	shock, validShock := pmccScenarioAssumption(args.Range, .10, .01, .50)
 	if args.Amount != nil && (args.Range != nil || !finite(*args.Amount) || *args.Amount < .01) {
 		writeError(w, http.StatusBadRequest, "请选择一种涨跌范围单位，美元涨跌额至少为 $0.01")
@@ -171,7 +167,12 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "无法读取 PMCC 持仓与日终报价")
 		return
 	}
-	if err := pmccScenarioPositionsAvailable(position, target); err != nil {
+	baseline := position.SnapshotDate
+	if baseline != "" && args.SnapshotDate != baseline {
+		writeError(w, http.StatusConflict, "持仓快照已更新，请重新打开 PMCC 后测算")
+		return
+	}
+	if err := pmccScenarioPositionsAvailable(position, baseline); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
@@ -179,21 +180,16 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 	style := args.Style
 	symbol := strings.ToUpper(position.Asset)
 	if style == "" {
-		switch symbol {
-		case "SPX", "XSP", "RUT", "MRUT", "NDX", "XND", "VIX", "VIXW", "DJX":
-			style = "european"
-		default:
-			style = "american"
-		}
+		style = optionpricing.DefaultStyle(symbol)
 	}
 	var spot float64
 	source := "手工同日报价"
 	if args.Spot != nil {
 		spot = *args.Spot
 	} else {
-		spot, source, err = s.pmccScenarioSpot(r, symbol, target)
+		spot, source, err = s.pmccScenarioSpot(r, symbol, baseline)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err.Error())
+			writeError(w, http.StatusBadGateway, err.Error()+"，请手填同一美东交易日的标的价后重算")
 			return
 		}
 	}
@@ -211,54 +207,13 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, pmccScenarioReport{
-		StrategyID: args.StrategyID, Asset: symbol, Date: target, Source: source, BasePrice: spot,
+		StrategyID: args.StrategyID, Asset: symbol, Date: baseline, Source: source, BasePrice: spot,
 		BaseTotal: *position.Total, Rate: rate, DividendYield: yield, Style: style, Points: points,
 	})
 }
 
 func (s *service) pmccScenarioSpot(r *http.Request, symbol, date string) (float64, string, error) {
-	end, dateErr := time.Parse(time.DateOnly, date)
-	now := time.Now().UTC()
-	if !reviewSymbol.MatchString(symbol) || dateErr != nil || !leaps.IsSession(date) || date > leaps.CompletedSession(now) {
-		return 0, "", errors.New("请核对标的与已收盘的持仓快照日期")
-	}
-	key := candleRequest{symbol, end.AddDate(0, -1, 0).Format(time.DateOnly), date}
-	primary := r
-	cancel := func() {}
-	if symbol == "SPY" {
-		var local sql.NullFloat64
-		if err := s.db.QueryRowContext(r.Context(), "SELECT close FROM leaps_daily WHERE date = ?", date).Scan(&local); err == nil &&
-			local.Valid && finite(local.Float64) && local.Float64 > 0 {
-			return local.Float64, "本地 CSV", nil
-		}
-		if recent := marketSPYCandleRequest(now); recent.to == date {
-			key = recent
-		}
-		var ctx context.Context
-		ctx, cancel = context.WithTimeout(r.Context(), 3*time.Second)
-		primary = r.WithContext(ctx)
-	}
-	candles, _, err := getMarketCandles(primary, key, now)
-	cancel()
-	if price, found := closeOnSession(candles, date); err == nil && found {
-		return price, candleSource(symbol), nil
-	}
-	if symbol == "SPY" {
-		candles, err := getSPYFallbackCandles(r.Context(), key)
-		if price, found := closeOnSession(candles, date); err == nil && found {
-			return price, "Yahoo Finance", nil
-		}
-	}
-	return 0, "", fmt.Errorf("无法取得 %s 的 %s 收盘价，请手填同一美东交易日的标的价后重算", symbol, date)
-}
-
-func closeOnSession(candles []spyCandle, date string) (float64, bool) {
-	for _, candle := range candles {
-		if candle.Date == date && finite(candle.Close) && candle.Close > 0 {
-			return candle.Close, true
-		}
-	}
-	return 0, false
+	return s.marketStore().SessionClose(r.Context(), r.Context(), symbol, date)
 }
 
 func calculatePMCCScenario(spot, span, rate, yield float64, american bool, position pmccScenarioPosition) ([]pmccScenarioPoint, error) {
