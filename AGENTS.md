@@ -15,6 +15,8 @@ Go 同源服务，管理美股期权平仓、IBKR 账户数据、风险情景与
    若规格与实现不符，说明差异和影响，区分修复与产品决策。
 4. 启动、Flex Query 字段、部署及可选组件按需查 [README](README.md)。
    不要为理解代码加载真实账本、账户报表、密钥或整个归档。
+5. 用户要求为 OpenSpec 变更设计技术方案、评审架构或复审时，使用 [tech-review](.agents/skills/tech-review/SKILL.md)。
+   复用 `docs/reviews/` 下对应的评审稿与 LikeC4 模型。分别记录技术建议、用户决定与实施授权。
 
 ## 从改动点找代码
 

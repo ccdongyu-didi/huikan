@@ -1,0 +1,4 @@
+interface:
+  display_name: "技术方案评审"
+  short_description: "结合 OpenSpec 与 LikeC4 设计、审查和复核回看技术方案"
+  default_prompt: "请用 $tech-review 评审当前 OpenSpec 变更，给出架构变化、阻塞项和验证方案，暂不编码。"

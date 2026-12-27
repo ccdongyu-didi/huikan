@@ -1,0 +1,51 @@
+// 示例。评审时替换为本变更的真实边界，保留三个视图 ID。
+specification {
+  element snapshot
+  element screen { style { shape browser color secondary } }
+  element component
+  element added { style { color green } }
+  element database { style { shape storage color muted } }
+}
+
+model {
+  today = snapshot '现状' {
+    page = screen '记录列表'
+    api = component '工作台 API'
+    db = database '当前空间 MySQL'
+    page -> api '读取列表'
+    api -> db '查询摘要'
+  }
+  proposed = snapshot '目标' {
+    page = screen '记录列表与详情'
+    api = component '工作台 API'
+    query = added '详情查询'
+    db = database '当前空间 MySQL'
+    page -> api '读取列表或详情'
+    api -> db '查询摘要'
+    api -> query '传入当前空间和记录编号'
+    query -> db '限定范围读取明细'
+  }
+}
+
+views {
+  view current of today {
+    title '01  现状 · 仅提供列表'
+    include *
+    autoLayout TopBottom
+  }
+  view target of proposed {
+    title '02  目标 · 同一空间增加详情查询'
+    include *
+    autoLayout TopBottom
+  }
+  dynamic view focus {
+    title '03  打开一笔记录'
+    variant sequence
+    proposed.page -> proposed.api '提交记录编号'
+    proposed.api -> proposed.query '校验会话后传入当前空间'
+    proposed.query -> proposed.db '读取该空间的明细'
+    proposed.db -> proposed.query '返回匹配记录'
+    proposed.query -> proposed.api '组装详情'
+    proposed.api -> proposed.page '展示记录'
+  }
+}
