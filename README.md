@@ -105,6 +105,7 @@ go test ./internal/workbench -run TestTradeReview -count=1 -v
 
 ```mermaid
 flowchart TB
+    CI["GitHub Actions · Go 检查、构建与测试"] -->|集成测试| TestDB[("临时 MySQL 8.4")]
     Archive[("旧复盘与研究历史 · 保留数据，无旧功能入口")]
     Public["公网浏览器"] -->|HTTPS · tradeview.work| Caddy["可选 Caddy 反向代理"]
     Caddy -->|容器网络 huikan:8080| Auth
@@ -505,6 +506,8 @@ python3 dev.py
 | [agent.go](internal/workbench/agent.go) / [agent](internal/agent/) | HTTP 入口、会话、记忆、交易查询、模型授权与工具执行 |
 | [model](internal/model/) / [deepseek](internal/deepseek/) | 通用消息与工具调用结构、DeepSeek 请求和流式响应校验 |
 | [spy.go](internal/workbench/spy.go) / [market.go](internal/workbench/market.go) | 日 K 接口与行情客户端装配，调用 [Market](internal/market/) |
+
+[GitHub Actions CI](.github/workflows/ci.yml) 在推送到 `main` 或创建、更新拉取请求时运行，也可从 Actions 页面手动触发。工作流使用与 Dockerfile 一致的 Go 1.27，检查格式、执行 `go vet`、构建并运行默认测试，再使用独立的 MySQL 8.4 服务容器运行集成测试。容器随任务结束销毁，无需配置仓库密钥。
 
 运行 `go test ./...` 验证项目。真实 MySQL 集成测试需显式设置 `HUIKAN_TEST_MYSQL=1`、`MYSQL_ADDR` 和 `MYSQL_PASSWORD`，在临时实例运行 `go test ./internal/app ./internal/workbench -run ^TestMySQL -count=1`。测试创建随机前缀的数据库，完成后销毁临时实例。开发工作流见 [huikan-development 技能](.agents/skills/huikan-development/SKILL.md)。
 

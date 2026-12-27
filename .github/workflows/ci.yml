@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysql -h127.0.0.1 -uroot -pci-only -e 'SELECT 1'"
+          --health-interval=5s
+          --health-timeout=4s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+
+      - name: Check Go formatting
+        run: |
+          files=$(gofmt -l main.go internal)
+          if [[ -n "$files" ]]; then
+            printf 'Run gofmt on the following files\n%s\n' "$files"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go build -mod=readonly -o "$RUNNER_TEMP/huikan" .
+      - run: go test -count=1 ./...
+
+      - name: Run MySQL integration tests
+        env:
+          HUIKAN_TEST_MYSQL: "1"
+          MYSQL_ADDR: 127.0.0.1:${{ job.services.mysql.ports['3306'] }}
+          MYSQL_USER: root
+          MYSQL_PASSWORD: ci-only
+        run: go test ./internal/app ./internal/workbench -run '^TestMySQL' -count=1 -v
