@@ -106,6 +106,7 @@ go test ./internal/workbench -run TestTradeReview -count=1 -v
 ```mermaid
 flowchart TB
     CI["GitHub Actions · Go 检查、构建与测试"] -->|集成测试| TestDB[("临时 MySQL 8.4")]
+    CI -->|main 推送且检查通过| GHCR["GHCR · huikan:prod 和提交 SHA"]
     Archive[("旧复盘与研究历史 · 保留数据，无旧功能入口")]
     Public["公网浏览器"] -->|HTTPS · tradeview.work| Caddy["可选 Caddy 反向代理"]
     Caddy -->|容器网络 huikan:8080| Auth
@@ -543,6 +544,23 @@ date,close,vix
 | `internal/workbench/leaps.go` | 聚合 Market 日线、内嵌数据与近期行情，向中文页面返回研究结果。研究配置和手填报价随请求传入。 |
 
 执行 `go test ./...` 运行验证。用例覆盖文档中的信号、均线边界、跨组去重、次日入场、下行阈值、缺数据和到期成本。完整交易日历用合成价格验证 6,034 个合格信号日及最后日期。参考收益分布需导入与文档同口径的真实价格才能核对。
+
+## 从 GHCR 更新已部署的工作台
+
+推送到 `main` 且检查通过后，CI 使用仓库的 `GITHUB_TOKEN` 发布 Linux AMD64 镜像，更新 `ghcr.io/ccdongyu-didi/huikan:prod` 并保留完整提交 SHA 标签。拉取请求和手动运行只做检查。发布不会重启服务器。
+
+首次发布的镜像默认私有。在服务器用有包读取权限的 GitHub 用户登录，密码提示处输入带 `read:packages` 权限的个人访问令牌（classic）。公开包可跳过登录。
+
+```sh
+sudo docker login ghcr.io -u ccdongyu-didi
+sudo docker pull ghcr.io/ccdongyu-didi/huikan:prod
+```
+
+已有 MySQL 部署可在原项目目录加入 [compose.ghcr.yaml](compose.ghcr.yaml)，保留原有项目名、环境文件和数据卷。使用公网 Caddy 时执行下列命令，未启用公网入口时去掉 `-f compose.public.yaml`。更新应用会短暂中断服务。
+
+```sh
+sudo docker compose -f compose.yaml -f compose.public.yaml -f compose.ghcr.yaml up -d --no-build --no-deps --wait huikan
+```
 
 ## 阿里云 Ubuntu 部署 tradeview.work
 

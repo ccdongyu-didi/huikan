@@ -1,0 +1,3 @@
+services:
+  huikan:
+    image: ghcr.io/ccdongyu-didi/huikan:prod
