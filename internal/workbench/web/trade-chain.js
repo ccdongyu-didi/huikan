@@ -19,6 +19,9 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
   const option = c => [c.asset,c.side === "long" ? "Long" : "Short",c.optionType === "call" ? "Call" : "Put",money(c.strike),"·",c.expiration].join(" ");
   const action = e => e.kind === "settlement" ? "券商结算" :
     (e.action === "buy" ? "买入" : "卖出") + (roles[e.role] || (e.kind === "open" ? "开仓" : "平仓"));
+  const quantity = e => e.qty == null
+    ? (e.kind === "open" ? "已匹配 " : "账本 ") + count(e.matchedQty)
+    : count(e.qty);
   let state, pending, focusReturn;
   function notice(text = "") {
     $("#chain-notice").hidden = !text;
@@ -126,7 +129,7 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
       notice();
       enter();
       render();
-      jump(index);
+      jump(index,"enter");
       $("#chain-title").focus({preventScroll:true});
       $("#chain-top").scrollIntoView({block:"nearest"});
       pending=null;
@@ -167,13 +170,13 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     $("#chain-events").replaceChildren(...data.events.map((e,i)=>{
       const row=document.createElement("li");
       const c=closes.get(e.key);
-      const detail = [e.qty==null?(e.kind==="open"?"已匹配 ":"账本 ")+count(e.matchedQty):count(e.qty),
+      const detail = [quantity(e),
         e.executionQty!=null && "反手共 "+count(e.executionQty),
         e.qty!=null && e.kind==="open" && e.qty!==e.matchedQty && "已匹配 "+count(e.matchedQty),
         "权利金 "+price(e.price),"持仓 "+count(e.qtyAfter),"剩余均价 "+price(e.avgCostAfter)].filter(Boolean);
       const button=document.createElement("button");
       button.dataset.chainRow=i;
-      button.innerHTML = '<b class="chain-num">'+(i+1)+'</b><span><strong>'+esc(e.date+(e.time?" "+e.time:""))+'　'+esc(action(e))+'</strong><small>'+esc(detail.join(" · "))+'</small></span>'+
+      button.innerHTML = '<b class="chain-num">#'+(i+1)+'</b><span><strong>'+esc(e.date+(e.time?" "+e.time:""))+'　'+esc(action(e))+'</strong><small>'+esc(detail.join(" · "))+'</small></span>'+
         (c?'<strong class="'+(c.netRealizedUSD>0?"positive":c.netRealizedUSD<0?"negative":"")+'">'+esc(cash(c.netRealizedUSD))+'</strong>':"");
       button.onclick=()=>jump(i);
       row.append(button);
@@ -197,15 +200,14 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     $("#chain-timeline").hidden=$("#chain-top").hidden=false;
   }
 
-  function jump(i,fromChart=false) {
+  function jump(i,source="timeline") {
     state.index=i;
     const date=state.data.events[i].date;
     const page=state.ranges.findIndex(r=>date>=r.from && date<=r.to);
     if (page!==state.page) showPage(page);
     else selectDay(date);
     updateSelection();
-    if (fromChart) $("#chain-events [aria-pressed=true]")?.scrollIntoView({block:"nearest"});
-    else if (!$("#chain-title").matches(":focus")) $("#spy-chart").scrollIntoView({block:"nearest"});
+    if (source === "timeline") $("#spy-chart").scrollIntoView({block:"nearest"});
   }
   function showPage(page) {
     state.page=page;
@@ -299,5 +301,5 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
       '<line class="chart-zero" x1="'+left+'" x2="'+right+'" y1="'+y(0)+'" y2="'+y(0)+'"/>'+
       '<path class="chain-stair" d="'+path+'"/>';
   }
-  return {choose,reset,jump,checkDates,stair,action,get active(){return state;},get range(){return state?.ranges[state.page];}};
+  return {choose,reset,jump,checkDates,stair,action,quantity,get active(){return state;},get range(){return state?.ranges[state.page];}};
 }

@@ -88,6 +88,13 @@
     .review-feedback { font-size: 12px; }
     tr[data-review-row]:focus { outline: 2px solid var(--green); outline-offset: -2px; }
 
+    .spy-legend { margin-top: 7px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: #58675e; font-size: 12px; }
+    .spy-legend .spy-buy-key { color: var(--green); }
+    .spy-legend .spy-sell-key { color: var(--red); }
+    .spy-lot-key b, .spy-event-key b { display: inline-block; color: white; background: var(--green); font-size: 11px; text-align: center; line-height: 18px; width: 18px; border-radius: 50%; margin-right: 2px; }
+    .spy-event-key b { border-radius: 5px; width: 26px; }
+    .spy-event-key, .chain-on .spy-lot-key { display: none; }
+    .chain-on .spy-event-key { display: inline; }
     .spy-price-readout { margin: 10px 0 0; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
     #spy-custom-dates[hidden] { display: none; }
     .spy-filters { margin-top: 12px; }
@@ -116,11 +123,33 @@
     .spy-marker.spy-sell { --marker-color: var(--red); --marker-fill: var(--red); }
     .spy-marker.spy-short { --marker-fill: var(--green-soft); }
     .spy-marker.spy-short.spy-sell { --marker-fill: var(--red-soft); }
-    .spy-marker line { stroke: var(--marker-color); stroke-width: 1; }
     .spy-marker-shape { fill: var(--marker-fill); stroke: var(--marker-color); }
-    .spy-marker.is-selected .spy-marker-shape { stroke-width: 2; }
+    .spy-marker .spy-marker-ring { fill: transparent; }
+    .spy-marker:is(.is-selected,:focus-visible) .spy-marker-ring { stroke: var(--marker-color); stroke-width: 1.5; fill: var(--paper); }
     .spy-marker text { fill: white; font-weight: 750; font-variant-numeric: tabular-nums; pointer-events: none; }
     .spy-marker.spy-short text { fill: var(--ink); }
+    #spy-view { overflow-anchor: none; }
+    #spy-review { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 12px; padding: 14px 16px; background: var(--canvas); border: 1px solid var(--line); border-radius: 12px; font-variant-numeric: tabular-nums; }
+    #spy-summary { flex: 1 1 480px; min-width: 0; }
+    .spy-nav { display: grid; gap: 6px; text-align: center; }
+    #spy-navigation-hint { color: #58675e; font-size: 11px; }
+    .spy-steps { display: flex; gap: 8px; }
+    .spy-steps button:disabled { opacity: .45; cursor: default; }
+    .spy-steps button:first-child::before { content: "← "; }
+    .spy-steps button:last-child::after { content: " →"; }
+    @media (max-width: 720px) {
+      .spy-nav { width: 100%; }
+      .spy-steps button { flex: 1; min-height: 38px; padding: 6px 4px; }
+    }
+    .spy-selection { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; font-size: 14px; }
+    #spy-observation, #spy-values dt { color: #58675e; font-size: 12px; }
+    #spy-values { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(110px,100%),1fr)); margin: 10px 0 0; gap: 8px; }
+    #spy-values dd { margin: 3px 0 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+    #spy-chart:empty { display: grid; place-items: center; color: #58675e; font-size: 13px; }
+    #spy-chart[aria-busy=true]::before { content: "正在加载行情…"; }
+    #spy-view.chain-on #spy-price-readout { min-height: 1.5em; }
+    #spy-view.chain-on #spy-price-readout[hidden] { display: block !important; visibility: hidden; }
+    #spy-chart:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
     .spy-details { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
     .spy-details ul { padding-left: 20px; font-size: 12px; line-height: 1.7; }
     .spy-details .period-select { margin-left: 6px; }
@@ -811,7 +840,7 @@ html[data-demo="true"] :is([data-edit], [data-delete], #ibkr-import-tabs,
 }
 
     /* One temporary trade chain on the existing daily chart. */
-    #spy-view [hidden], .chain-on #spy-title + p, .chain-on > .panel-subtitle,
+    #spy-view [hidden], .chain-on > .panel-subtitle,
     .chain-on :is(#spy-range,#spy-reset,#spy-custom-dates,#spy-position,#chain-expand,#spy-details) { display: none !important; }
     #chain-dialog { width: min(480px,92vw); max-height: 78dvh; padding: 18px; color: var(--ink); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
     #chain-dialog::backdrop { background: rgb(23 35 28 / 32%); }
@@ -832,26 +861,28 @@ html[data-demo="true"] :is([data-edit], [data-delete], #ibkr-import-tabs,
     .chain-on .spy-marker { opacity: .15; pointer-events: none; }
     .chain-point { color: var(--green); cursor: pointer; }
     .chain-point.spy-sell { color: var(--red); }
-    .chain-point line { stroke: currentColor; pointer-events: none; }
-    .chain-point circle { fill: currentColor; }
+    .chain-leader, .spy-leader { stroke: var(--green); pointer-events: none; }
+    .chain-leader.spy-sell, .spy-leader.spy-sell { stroke: var(--red); }
+    .chain-on .spy-leader { opacity: .15; }
+    .chain-point .chain-badge { fill: currentColor; }
     .chain-point .chain-ring { fill: transparent; }
-    .chain-point[aria-pressed=true] .chain-ring, .chain-point:hover .chain-ring { stroke: currentColor; stroke-width: 2; fill: var(--paper); }
+    .chain-point:is([aria-pressed=true],:hover,:focus-visible) .chain-ring { stroke: currentColor; stroke-width: 2; fill: var(--paper); }
     .chain-point text { fill: white; font-size: 11px; font-weight: 700; pointer-events: none; }
     .chain-stair { stroke: var(--green); stroke-width: 2; fill: none; stroke-linejoin: round; }
     #chain-timeline { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
     #chain-events { list-style: none; margin: 8px 0; padding: 0; }
     #chain-events li + li { border-top: 1px solid var(--line); }
-    #chain-events button { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+    #chain-events button { display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
     #chain-events button[aria-pressed=true] { background: var(--green-soft); }
-    .chain-num { text-align: center; color: var(--green); border: 1px solid currentColor; border-radius: 50%; line-height: 22px; }
+    .chain-num { text-align: center; color: var(--green); border: 1px solid currentColor; border-radius: 6px; line-height: 22px; font-size: 12px; }
     #chain-events [aria-pressed=true] .chain-num { background: var(--green); color: white; }
-    #chain-events details { padding: 4px 12px 10px 46px; }
+    #chain-events details { padding: 4px 12px 10px 58px; }
     #chain-events summary { cursor: pointer; color: var(--green); }
     @media (max-width: 720px) {
       #chain-top { padding: 12px; }
       #chain-top .panel-heading { align-items: flex-start; }
       #chain-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
-      #chain-events button { grid-template-columns: 24px 1fr; row-gap: 2px; padding: 10px 6px; }
+      #chain-events button { grid-template-columns: 36px 1fr; row-gap: 2px; padding: 10px 6px; }
       #chain-events button > strong { grid-column: 2; }
-      #chain-events details { padding-left: 40px; }
+      #chain-events details { padding-left: 52px; }
     }

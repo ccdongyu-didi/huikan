@@ -554,7 +554,11 @@
         <div class="panel-heading">
           <div>
             <h2 class="panel-title" id="spy-title">日 K 与期权买卖点</h2>
-            <p class="panel-subtitle">深色圆点为 Long，浅色圆点为 Short。下方绿色为买入，上方红色为卖出。数字为合约张数。普通视图点圆点查看交易链路，单笔视图点「查看完整交易链路」。</p>
+            <div class="spy-legend">
+              <span><b class="spy-buy-key">下方买入</b>　<b class="spy-sell-key">上方卖出</b></span>
+              <span class="spy-lot-key"><b>2</b> 合约张数 · 深色 Long / 浅色 Short</span>
+              <span class="spy-event-key"><b>#3</b> 操作序号 · 与时间线对应</span>
+            </div>
           </div>
           <div class="chart-controls">
             <button type="button" class="button-secondary" id="chain-expand" hidden>查看完整交易链路</button>
@@ -603,11 +607,24 @@
           <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
         </p>
         <p class="panel-subtitle">净额 = 卖出回笼 − 买入支出（USD，未扣手续费）。开仓仅计已匹配且有开仓明细的张数。</p>
-        <div class="spy-chart" id="spy-chart" tabindex="0" role="region" aria-label="可横向滚动的日 K 图表"></div>
+        <div class="spy-chart" id="spy-chart" tabindex="0" role="region" aria-label="可横向滚动的日 K 图表" aria-keyshortcuts="ArrowLeft ArrowRight" aria-describedby="spy-navigation-hint"></div>
         <p class="review-feedback spy-date-range" id="spy-visible-dates"></p>
         <label class="spy-pan review-feedback" id="spy-pan" hidden>
           滑动查看日期 <input id="spy-scroll" type="range" min="0" max="0" value="0" aria-controls="spy-chart">
         </label>
+        <section id="spy-review" aria-label="当前复盘" hidden>
+          <div id="spy-summary" aria-live="polite" aria-atomic="true">
+            <div class="spy-selection"><strong id="spy-action"></strong><span id="spy-observation"></span></div>
+            <dl id="spy-values"></dl>
+          </div>
+          <div class="spy-nav">
+            <div class="spy-steps" role="group" aria-label="前后复盘">
+              <button type="button" class="button-secondary" id="spy-prev-step" disabled></button>
+              <button type="button" class="button-secondary" id="spy-next-step" disabled></button>
+            </div>
+            <small id="spy-navigation-hint">图表聚焦时可用 ← → 切换</small>
+          </div>
+        </section>
         <section id="chain-timeline" hidden>
           <div class="panel-heading"><h3 class="panel-title">交易过程</h3><span id="chain-count"></span></div>
           <p id="chain-missing" role="status" hidden></p>

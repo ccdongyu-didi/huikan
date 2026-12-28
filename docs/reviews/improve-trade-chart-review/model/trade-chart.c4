@@ -1,0 +1,86 @@
+// 同一 Go 进程与浏览器的两个阶段。箭头表示调用或交付，非部署单元。
+specification {
+  element snapshot
+  element screen { style { shape browser color secondary } }
+  element module
+  element added { style { color green } }
+  element store { style { shape storage color muted } }
+  element feed { style { color amber } }
+}
+
+model {
+  today = snapshot '现状' {
+    entry = module '买卖点入口' '导航、已平仓、Agent 卡片'
+    chart = screen 'app.js · 日 K' '选中日期、逐日明细、行情请求'
+    chain = screen 'trade-chain.js · 操作' '事件下标、分段、滚动定位'
+    gate = module 'Workbench · 同源入口' '校验会话及空间，按角色分流'
+    query = module 'Query · 交易与链路' '链路事实在同一只读事务读取'
+    db = store '当前空间 MySQL' '账本、复盘、归档、日终快照'
+    replay = module 'Ledger · 周期重放' '还原可核实的操作和仓位'
+    market = module 'Market · 日 K' '独立缓存与行情回退'
+    vendor = feed '外部行情源' 'Nasdaq、Yahoo、Cboe'
+    entry -> chart '全部或单笔'
+    chart -> chain '点圆点或显式展开'
+    chart -> gate '交易列表、日 K'
+    chain -> gate '按成交查链路'
+    gate -> query '绑定业务库'
+    query -> db '直接或通过归档读取'
+    query -> replay '事务提交后'
+    gate -> market '标的、日期'
+    market -> vendor '按需取价'
+  }
+  next = snapshot '目标' {
+    input = screen '图表与时间线' '选点、前后按钮、左右键'
+    nav = added '导航规则' '按成交日、开平点或事件步进'
+    chart = module 'app.js · 图表协调' '日期、单笔点、窗口、请求序号'
+    chain = module 'trade-chain.js · 链路' '持有事件、操作下标与目标分段'
+    display = added '就地反馈' '摘要、张数圆点、序号与焦点'
+    api = module '同源 API' '会话及空间校验，复用三条读取路径'
+    facts = module 'Query 与 Ledger' '读取事实后释放事务再重放'
+    db = store '空间业务库' 'MySQL 表与写入方不变'
+    quotes = feed 'Market 与行情源' '按需请求，沿用缓存'
+    input -> chart '提交意图及来源'
+    chart -> nav '当前范围与选择'
+    chart -> chain '展开或定位操作'
+    chart -> display '按最新选择同步图与摘要'
+    chart -> api '交易列表、区间日 K'
+    chain -> api '展开时查证据'
+    api -> facts '选定空间'
+    facts -> db '沿用只读查询'
+    api -> quotes '只传行情条件'
+  }
+}
+
+views {
+  view current of today {
+    title '01  现状 · 日期与操作分别定位'
+    include *
+    autoLayout TopBottom
+  }
+  view target of next {
+    title '02  目标 · 浏览器内步进，复用读取路径'
+    include *
+    autoLayout TopBottom
+  }
+  dynamic view focus {
+    title '03  打开链路，同日步进，再跨段'
+    variant sequence
+    next.chart -> next.chain '当前筛选中选择一笔成交'
+    next.chain -> next.api '带会话和空间头，传批次 ID 与开平侧'
+    next.api -> next.facts '校验权限并绑定会话选定的业务库'
+    next.facts -> next.db '同一只读事务读取批次、归档和快照'
+    next.db -> next.facts '读完提交，随后在事务外重放'
+    next.facts -> next.api '返回事件、仓位与缺口'
+    next.api -> next.chain '核验原引用，定位锚点 #2'
+    next.chain -> next.chart '首段已有可用日 K，显示 #2'
+    next.chart -> next.nav '右方向键步进，按事件顺序求下一项'
+    next.chart -> next.chain '选中同日 #3，不请求行情'
+    next.chart -> next.display '原地更新编号、摘要与选中行'
+    next.chart -> next.chain '再次步进到下一段 #4'
+    next.chart -> next.display '先显示 #4 成交，清除旧行情读数'
+    next.chart -> next.api '按目标区间取日 K，再校验会话与空间'
+    next.api -> next.quotes '按需访问外部行情源'
+    next.api -> next.chart '核对请求序号与当前区间'
+    next.chart -> next.display '按最新操作日期定位，缺日 K 仍保留成交'
+  }
+}

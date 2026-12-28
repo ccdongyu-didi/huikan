@@ -117,8 +117,32 @@ const assert=require("node:assert/strict");
  };
  let asks=0;
  p.on("request",r=>{if(r.url().endsWith("/api/agent")&&r.postDataJSON().op==="ask")asks++});
+ let releaseChain;
  for(let i=0;i<3;i++){
    await cardClick(i,".ag-chart");
+   if(i===1 && releaseChain) {
+     releaseChain();
+     await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+     assert.equal(await p.isVisible("#chain-top"),false);
+   }
+   if(i===0){
+     const before=await p.innerText("#spy-summary");
+     await p.locator("#ag-input").press("ArrowLeft");
+     assert.equal(await p.innerText("#spy-summary"),before);
+     if(mobile) await p.click("#ag-close");
+     let seen;
+     const started=new Promise(resolve=>seen=resolve);
+     const hold=new Promise(resolve=>releaseChain=resolve);
+     await p.route("**/api/trade-chain?*",async route=>{
+       const response=await route.fetch();
+       seen();
+       await hold;
+       await route.fulfill({response});
+     },{times:1});
+     await p.click("#chain-expand");
+     await started;
+     if(mobile) await p.click("#ag-open");
+   }
    assert.ok(await p.locator("#spy-chart .spy-marker text").count() > 0);
    assert.equal(await ranks.nth(i).locator(".ag-chart").getAttribute("aria-pressed"),"true");
    assert.match(await ranks.nth(i).innerText(),/2026-10-30 买入开仓、2026-11-01 卖出平仓/);
@@ -126,6 +150,14 @@ const assert=require("node:assert/strict");
    assert.equal(await p.locator("#spy-chart .spy-marker").count(),2);
    if(i===1){
      if(mobile) await p.click("#ag-close");
+     await p.click("#spy-prev-step");
+     assert.match(await p.innerText("#spy-summary"),/2026-10-30.*已匹配/);
+     assert.ok(await p.isDisabled("#spy-prev-step"));
+     await p.locator("#spy-chart").press("ArrowRight");
+     assert.match(await p.innerText("#spy-summary"),/2026-11-01.*卖出平仓/);
+     assert.ok(await p.isDisabled("#spy-next-step"));
+     assert.equal(await ranks.nth(i).locator(".ag-chart").getAttribute("aria-pressed"),"true");
+     assert.equal(await p.isVisible("#chain-top"),false);
      await p.click("#chain-expand");
      await p.waitForSelector("#chain-top");
      assert.match(await p.innerText("#chain-title"),/QQQ/);
