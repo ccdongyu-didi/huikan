@@ -17,6 +17,7 @@
 | 领域与入口 | 领域责任与数据所有权 | 已迁入的代码 | 留在工作台的调用与存储 |
 | --- | --- | --- | --- |
 | [Identity](../internal/identity/) | 用户、邀请、会话、空间授权 | 管理员初始化、凭据、注册、改密、禁用与会话撤销、空间切换 | auth.go 保留请求来源、限流、Cookie、权限与响应映射 |
+| [GuestAnalytics](../internal/guestanalytics/) | 单次游客访问事件、时序、汇总和到期清理 | 仅操作系统库 guest_events，不依赖登录会话和交易库 | usage.go 负责匿名事件接收、限流和管理员查询参数，auth.go 区分访问权限 |
 | [Workspace](../internal/workspace/) | 成员库绑定、游客库、服务生命周期、demo_seed | 校验成员随机标识，按库缓存服务，在事务内初始化示例。仅游客库随交易日更新，调用 Risk 设置模拟底线 | member.go 分别维护游客和成员白名单，连接工厂由 app 注入 |
 | [交易账本](../internal/ledger/) | 成交、配对批次、平仓事实、已实现盈亏 | 交易校验与写入、FIFO、冲突处理、批次聚合、平仓引用与盈亏 | server.go 处理交易写入 |
 | [交易复盘](../internal/review/) | 评级与标签 | 评级校验、标签去重、按引用保存与清理 | server.go 负责 HTTP 解码和错误映射，tradeapp 协调写入 |

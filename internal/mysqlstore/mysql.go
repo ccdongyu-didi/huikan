@@ -96,6 +96,15 @@ func (s *Store) prepare(suffix, ddl string) (*sql.DB, error) {
 }
 func (s *Store) System() (*sql.DB, error) { return s.prepare("system", systemDDL) }
 
+// Analytics uses a separate, bounded pool after System has installed its schema.
+func (s *Store) Analytics() (*sql.DB, error) {
+	db, err := s.connect(s.prefix + "system")
+	if err == nil {
+		db.SetMaxOpenConns(2)
+	}
+	return db, err
+}
+
 func (s *Store) Workspace(suffix string) (*sql.DB, error) {
 	if suffix == "system" {
 		return nil, errors.New("系统库不能用作业务库")

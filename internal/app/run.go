@@ -38,7 +38,13 @@ func Run() error {
 	}
 	defer db.Close()
 
-	handler, closeMembers, err := workbench.NewHandler(origin, authDB, db, store.Workspace)
+	analytics, err := store.Analytics()
+	if err != nil {
+		log.Print("游客统计暂不可用")
+	} else {
+		defer analytics.Close()
+	}
+	handler, closeMembers, err := workbench.NewHandler(origin, authDB, db, analytics, store.Workspace)
 	if err != nil {
 		return err
 	}

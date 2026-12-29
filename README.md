@@ -8,6 +8,14 @@
 
 游客共享只读模拟数据。每个美股交易日收盘后，首次查询会更新 12 笔平仓、24 日净值和一份持仓快照。点击右上角「登录工作台」可使用自己的账号。游客体验不会创建账号、占用邀请码或改变当前登录空间。
 
+## 管理员查看游客分析
+
+管理员在 `/admin` 的「游客分析」中选择今天、近 7 天或近 30 天，按来源、设备、体验深度及功能筛选。点击一次访问可查看页面进入、关键操作和发生时间。统计仅覆盖上线后收到的游客事件，已登录成员工作台不采集。管理员本人进入游客页也计入一次匿名体验。
+
+一次访问只在当前标签页短期延续。刷新沿用编号，闲置 30 分钟或跨北京时间零点后再次操作会生成新编号。不关联登录账号，不用长期 Cookie 或浏览器指纹。仅统计页面可见且最近 60 秒有交互的时长。事件保留 90 个自然日。断网、突然关闭页面和拦截请求可能导致遗漏。点击登录只表示意愿，次数不能用作人数或成功注册数。
+
+系统库首次启动本版本时自动增建 `guest_events`。统计连接池仅使用系统库，独立于认证连接池。服务按小时分批删除过期记录，明细按序号去重，列表和汇总在查询时计算。前次评审与两种方案的取舍见[架构图](docs/reviews/guest-analytics/README.md)。
+
 ## 普通用户快速上手
 
 1. 从管理员处取得一次性邀请码，在同一站点打开 `/register`。填写用户名、密码和邀请码，注册后自动进入示例空间。已注册的普通用户直接登录。
@@ -186,6 +194,12 @@ flowchart TB
     end
 
     UI <-->|登录 / 注册 / 邀请管理| Auth["身份认证与权限检查"]
+    UI -->|仅游客页 · 不带凭证的事件| Auth
+    Auth -->|POST /telemetry/guest| Collect["匿名统计入口 · 限流与事件白名单"]
+    Auth -->|仅管理员查询| UsageAdmin["游客分析 · 访问列表与时间线"]
+    Collect --> Analytics["guestanalytics · 幂等写入 / 按需汇总 / 到期清理"]
+    UsageAdmin --> Analytics
+    Analytics -->|独立连接池 · guest_events| SystemDB
     Auth -->|/guest| Guest["游客体验 · 仅开放指定 GET 查询"]
     Guest -->|固定模拟库| Spaces
     Spaces -->|游客专用| GuestDB[("MySQL · huikan_guest")]
@@ -300,6 +314,8 @@ Compose 读取 `data/huikan.env`，首次创建容器身份库前单独填写初
 | 功能 | 路由 |
 | --- | --- |
 | 游客体验 | `GET /guest` 和 `/guest/api/` 下的指定 GET 查询，见 [serveGuest](internal/workbench/member.go)。游客交易链路须携带 `X-Workspace: guest` |
+| 游客事件 | `POST /telemetry/guest` 仅同源匿名事件，无读取能力 |
+| 游客分析 | 管理员专属 `GET /api/admin/usage/overview`、`GET /api/admin/usage/visits`、`GET /api/admin/usage/visits/{key}`。列表可用 days、offset、source、device、depth、feature 筛选 |
 | 登录注册 | `POST /api/auth/register`、`/api/auth/login`、`/api/auth/change-password`、`/api/auth/logout`，`GET /api/me` |
 | 系统管理 | `GET /admin`、`GET/POST /api/admin/invites`、`POST /api/admin/invites/revoke`、`GET/POST /api/admin/users` |
 | 服务健康 | `GET /api/health` |

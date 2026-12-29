@@ -2,7 +2,7 @@
 
 2026-12-26 · 第二轮后端改造第 7 批（第 4 批暂缓） · 对应 [实施路线](backend-modularization-v2.md)
 
-本地图覆盖 **38 个 MySQL 表定义**。身份库 4 张，工作空间业务库 34 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
+本地图覆盖 **39 个 MySQL 表定义**。系统库 5 张，工作空间业务库 34 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
 
 **当前写入**记录直接执行 SQL 的代码位置，包含新增、修改、删除和冲突更新。**目标责任方**是自动化写入检查使用的责任登记，负责表结构演进、业务约束、写入 API 和兼容测试。调用方仍可发起用例和协调事务。表中读取仅列关键消费者，离线代码与注册路由分开标注。路径省略 `internal/` 和 `.go`，`wb` 代表 [workbench](../internal/workbench/)。
 
@@ -30,7 +30,7 @@
 
 [mysql.go](../internal/mysqlstore/mysql.go) 在后缀前添加 `MYSQL_PREFIX` 和下划线，默认前缀为 `huikan`。[Identity](../internal/identity/store.go) 从会话解析身份与空间，[Workspace](../internal/workspace/store.go) 验证目录标识后打开业务库。跨空间相同交易 ID 或账户名互不相干。客户端账户与币种只在选定库内筛选，过期的空间请求头用于拒绝旧请求。
 
-## 二、身份库
+## 二、系统库
 
 | 表 | 主键 | 目标责任方 | 当前写入 | 主要读取与不变量 |
 | --- | --- | --- | --- | --- |
@@ -38,6 +38,7 @@
 | `invites` | id | Identity | identity/admin、identity/store | 注册与管理。邀请码摘要唯一，认领与建用户同事务 |
 | `sessions` | digest | Identity | identity/store、identity/admin | 会话认证。引用 users，登出、过期与撤销后失效 |
 | `workspaces` | owner | Identity | identity/store | 认证与选库。owner 引用 users，folder 唯一，demo 决定当前空间 |
+| `guest_events` | visit_key,seq | GuestAnalytics | guestanalytics/store | 单日访问内按序号去重。无用户或交易关联，仅管理端查询，过期分批清理 |
 
 ## 三、业务库
 

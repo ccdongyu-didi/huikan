@@ -37,7 +37,12 @@ func memberFixture(t *testing.T, base string) *authServer {
 			t.Fatal(err)
 		}
 	}
-	return &authServer{db: db, origin: origin, members: members, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return &authServer{usage: newUsage(db), db: db, origin: origin, members: members, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/favicon.ico", "/assets/usage.js", "/assets/usage.css", "/assets/charts.js":
+			serveApp(w, r)
+			return
+		}
 		t.Error("unexpected admin request", r.URL.Path)
 		w.WriteHeader(500)
 	})}

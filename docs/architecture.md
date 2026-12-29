@@ -66,6 +66,7 @@
 浏览器 → `authServer.ServeHTTP` → 会话与当前空间 → 管理员 mux 或 `serveMember` → 业务 handler。认证与管理员管理接口由外层处理。成员的净值、资金上传也有专门分支。仅搜索 `handleAPI` 会遗漏这些入口。
 
 - [auth.go](../internal/workbench/auth.go) 校验 Host，非 GET/HEAD 校验 Origin。公开的 GET `/api/health` 在此前检查身份库连通性，无法证明业务库、同步或行情正常。
+- [游客统计](../internal/workbench/usage.go)只在 Host、Origin 验证后接受精确的匿名 POST `/telemetry/guest`，不读取登录 Cookie。游客业务 GET 白名单不变。`/api/admin/usage/` 由现有管理员身份检查保护。[统计包](../internal/guestanalytics/)使用独立的系统库连接池（上限 2），短事务批量写一张表，按序去重，定时分批清理。单次聚合查询最多处理 50 万条事件，超限明确提示缩短范围。
 - [游客入口](../internal/workbench/member.go) 在来源检查后、解析 Cookie 前处理 `/guest`。游客页面不加载会话脚本，[app.js](../internal/workbench/web/app.js) 只向 `/guest/api/` 发起不带凭证的查询。服务端逐项许可 GET 路径，固定使用 `OpenGuest` 选择的 `guest` 库。复用业务库表结构，按最近完成的交易日事务更新模拟账本、净值、资金覆盖、持仓及风险底线。买卖点使用本地生成的日线，交易信号只读内置历史行情。开库或更新失败时返回 503，保留原子回滚和下次重试。
 - [web/session.js](../internal/workbench/web/session.js) 为相对路径字符串形式的 API 请求附加页面空间。`X-Workspace` 非空且过期时服务返回 409；切换空间必须匹配当前值。普通请求缺头时仍按会话选库。
 - [member.go](../internal/workbench/member.go) 默认拒绝未列入 `memberAllowed` 的业务入口。允许个人上传 XML 与允许使用服务器 Flex 凭据是两项独立权限。页面隐藏不能代替服务端检查。

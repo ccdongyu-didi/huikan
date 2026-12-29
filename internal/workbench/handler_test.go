@@ -20,7 +20,7 @@ func TestHandlerRecovery(t *testing.T) {
 	connect := func(string) (*sql.DB, error) { t.Fatal("unexpected member startup"); return nil, nil }
 	origin, _ := url.Parse("http://localhost")
 	for i := 0; i < 2; i++ {
-		h, closeMembers, err := NewHandler(origin, nil, db, connect)
+		h, closeMembers, err := NewHandler(origin, nil, db, nil, connect)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,7 +36,7 @@ func TestHandlerRecovery(t *testing.T) {
 		closeMembers()
 	}
 	db.Close()
-	if h, _, err := NewHandler(origin, nil, db, connect); err == nil || h != nil {
+	if h, _, err := NewHandler(origin, nil, db, nil, connect); err == nil || h != nil {
 		t.Fatal("served after failed recovery")
 	}
 }

@@ -120,6 +120,7 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
         from=shift(to,1);
       }
       const index = data.events.findIndex(e => e.key === data.anchor.eventKey);
+      window.guestUsage?.action("chain");
       state = {data,original,fill,ranges,index,page:-1,byDay:new Map(),keys:new Set()};
       data.events.forEach((event,i) => {
         if (!state.byDay.has(event.date)) state.byDay.set(event.date,[]);

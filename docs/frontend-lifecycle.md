@@ -11,6 +11,11 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 3. [pmcc.js](../internal/workbench/web/pmcc.js) 持有策略选择与保存状态，调用 [pmcc-scenario.js](../internal/workbench/web/pmcc-scenario.js) 处理情景。离页时 `close()` 取消档案、残值和试算请求，解绑事件、断开观察器并移除页面及弹窗。已提交的保存继续执行，返回时等待写入结束再取数，避免旧响应覆盖新页面。
 4. 新页面应同步核对 Go embed、资源访问权限、脚本顺序、[发布脚本](../package-server.sh) 和 [.dockerignore](../.dockerignore)。模块内使用注入的请求函数，沿用会话空间校验。样式复用全局变量与基础组件。
 
+## 游客使用情况
+
+- 只有游客模板在 app.js 之前引入 [guest-usage.js](../internal/workbench/web/guest-usage.js)。首次可见和实际切页在 app.js 上报。交易链路成功打开、模拟调仓有效变动在各自模块确认。浏览器临时保存访问编号、序号和有限的待发队列。隐藏页面暂停时长累计，跨日不补发旧批次，网络失败不影响工作台。
+- [管理页](../internal/workbench/web/auth.html)完成管理员检查后加载 charts.js、usage.js 和 usage.css。访客详情使用模态抽屉，返回时保留筛选状态。统计和管理资产通过 web.go 嵌入，发布脚本已覆盖。下线时先关闭采集和面板，保留已到期数据清理路径，回归 TestGuestUsageBrowser、TestGuestUsageAccess 和 TestGuestIsolation。
+
 ## 买卖点链路
 
 [trade-chain.js](../internal/workbench/web/trade-chain.js) 由 Go 嵌入并在 app.js 前加载，沿用 session.js 的空间头与请求处理。发布脚本的 `internal/workbench/web/*.js` 覆盖此资源。图表仍由 app.js 渲染。链路仅持有一次选择的证据、事件编号和日期分段，与 Agent 原消息的引用分开。

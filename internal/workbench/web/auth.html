@@ -78,11 +78,18 @@ function form(mode){
 }
 async function manage(){
   document.querySelector('main').className='wide';
+  document.body.classList.add('admin-page');
   el('title').textContent='系统管理';
   root.innerHTML=`<div class="row"><a href="/">← 返回工作台</a>${logout}</div>
-    <section><div class="row"><h2>邀请码</h2><button id="create">生成邀请码</button></div>
+    <nav class="admin-tabs" aria-label="后台栏目">
+      <button type="button" data-panel="usage" aria-pressed="true">游客分析</button>
+      <button type="button" data-panel="invite-panel" aria-pressed="false">邀请码</button>
+      <button type="button" data-panel="accounts" aria-pressed="false">用户管理</button>
+    </nav>
+    <section id="usage" aria-label="游客分析">正在加载使用记录…</section>
+    <section hidden id="invite-panel"><div class="row"><h2>邀请码</h2><button id="create">生成邀请码</button></div>
     <div id="secret" hidden><p>完整邀请码仅显示一次，请私下分享。</p><div class="row"><code id="code"></code><button class="light" id="copy">复制</button><button class="light" id="close">完成</button></div></div>
-    <div id="invites"></div></section><section><h2>用户管理</h2><div id="users"></div></section>`;
+    <div id="invites"></div></section><section hidden id="accounts"><h2>用户管理</h2><div id="users"></div></section>`;
   function action(btn,fn){
     btn.onclick=async()=>{
       btn.disabled=true;el('notice').textContent='';
@@ -115,7 +122,24 @@ async function manage(){
     el('code').textContent=result.invite;el('secret').hidden=false;el('create').hidden=true;el('copy').textContent='复制';
     await list('invites');
   });
-  await Promise.all([list('invites'),list('users')]);
+  const tabs=root.querySelectorAll('[data-panel]');
+  for (const tab of tabs) tab.onclick=()=>{
+    for(const btn of tabs) {
+      btn.setAttribute('aria-pressed',btn===tab);
+      el(btn.dataset.panel).hidden=btn!==tab;
+    }
+    if(tab.dataset.panel==='accounts') list('users').catch(showError);
+    if(tab.dataset.panel==='invite-panel') list('invites').catch(showError);
+  };
+  const style=document.createElement('link');
+  style.rel='stylesheet';style.href='/assets/usage.css';document.head.append(style);
+  for(const name of ['charts','usage']) await new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.onload=resolve;
+    script.onerror=()=>reject(Error('加载游客分析失败，请刷新重试'));
+    script.src='/assets/'+name+'.js';
+    document.head.append(script);
+  });
 }
 async function init(){
   if(['/login','/register'].includes(location.pathname))return form(location.pathname.slice(1));

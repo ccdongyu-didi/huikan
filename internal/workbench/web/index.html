@@ -63,7 +63,7 @@
       {{if .Guest}}
       <section class="member-guide" aria-label="当前空间">
         <div><strong>游客模式 · 模拟数据</strong>
-          <p>在交易记录中查看每笔平仓的买卖点，或到风险工作台模拟调仓。登录后可记账和导入报表。</p>
+          <p>在交易记录中查看每笔平仓的买卖点，或到风险工作台模拟调仓。登录后可记账和导入报表。</p><small>本次体验会匿名记录页面、功能操作和时间，保留 90 天，不关联账号或跨天追踪。</small>
         </div>
       </section>
       {{else if .Member}}
@@ -810,6 +810,7 @@
   <script src="/assets/markdown-it.min.js"></script>
   <script src="/assets/agent.js"></script>
   {{end}}
+  {{if .Guest}}<script src="/guest/assets/guest-usage.js"></script>{{end}}
   <script src="{{$base}}/assets/positions.js"></script>
   <script src="{{$base}}/assets/trade-chain.js"></script>
   <script src="{{$base}}/assets/app.js"></script>

@@ -47,7 +47,7 @@ func foreignReads(owners map[string]string, path string, src []byte) ([]string, 
 
 func TestSQLReadBoundaries(t *testing.T) {
 	owners := tableOwners(t)
-	for _, pattern := range []string{"identity/*.go", "workspace/*.go", "workbench/auth.go", "workbench/member.go", "workbench/handler.go", "workbench/ingestion_http.go", "app/*.go", "mysqlstore/*.go", "agent/*.go", "deepseek/*.go", "model/*.go", "workbench/agent.go", "account/*.go", "positions/*.go", "risk/*.go", "riskapp/*.go", "workbench/risk.go", "workbench/positions.go", "workbench/risk_budget.go", "workbench/stress*.go", "workbench/ibkr_drawdown.go"} {
+	for _, pattern := range []string{"guestanalytics/*.go", "workbench/usage.go", "identity/*.go", "workspace/*.go", "workbench/auth.go", "workbench/member.go", "workbench/handler.go", "workbench/ingestion_http.go", "app/*.go", "mysqlstore/*.go", "agent/*.go", "deepseek/*.go", "model/*.go", "workbench/agent.go", "account/*.go", "positions/*.go", "risk/*.go", "riskapp/*.go", "workbench/risk.go", "workbench/positions.go", "workbench/risk_budget.go", "workbench/stress*.go", "workbench/ibkr_drawdown.go"} {
 		paths, err := filepath.Glob("../" + pattern)
 		if err != nil || len(paths) == 0 {
 			t.Fatal(pattern, err)

@@ -38,6 +38,15 @@ func renderWorkspace(options indexOptions) []byte {
 	return buf.Bytes()
 }
 
+//go:embed web/guest-usage.js
+var guestUsageJS []byte
+
+//go:embed web/usage.js
+var usageJS []byte
+
+//go:embed web/usage.css
+var usageCSS []byte
+
 //go:embed web/app.css
 var appCSS []byte
 
@@ -97,6 +106,22 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 			content = renderWorkspace(indexOptions{PMCC: u.Admin && pmccEnabled(), Member: !u.Admin, Demo: u.Demo, Guest: u.Guest, Scope: u.Scope()})
 		} else if pmccEnabled() {
 			content = pmccHTML
+		}
+	case "/assets/guest-usage.js":
+		if !guestRequest(r) {
+			http.NotFound(w, r)
+			return
+		}
+		name, contentType, content = "guest-usage.js", "text/javascript; charset=utf-8", guestUsageJS
+	case "/assets/usage.js", "/assets/usage.css":
+		u, ok := r.Context().Value(workspaceIdentity{}).(identity)
+		if !ok || !u.Admin {
+			http.NotFound(w, r)
+			return
+		}
+		name, contentType, content = "usage.js", "text/javascript; charset=utf-8", usageJS
+		if r.URL.Path == "/assets/usage.css" {
+			name, contentType, content = "usage.css", "text/css; charset=utf-8", usageCSS
 		}
 	case "/assets/app.css":
 		name, contentType, content = "app.css", "text/css; charset=utf-8", appCSS

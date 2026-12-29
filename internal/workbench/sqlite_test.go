@@ -33,6 +33,8 @@ func (d fixtureDriver) Open(name string) (driver.Conn, error) {
 }
 
 var fixtureDialect = strings.NewReplacer(
+	"DELETE FROM guest_events WHERE occurred_ms < ? LIMIT 1000", "DELETE FROM guest_events WHERE rowid IN (SELECT rowid FROM guest_events WHERE occurred_ms < ? LIMIT 1000)",
+	"ON DUPLICATE KEY UPDATE seq=seq", "ON CONFLICT DO NOTHING",
 	"AS incoming ON DUPLICATE KEY UPDATE", "ON CONFLICT DO UPDATE SET", "incoming.", "excluded.",
 	"ON DUPLICATE KEY UPDATE id=id", "ON CONFLICT DO NOTHING",
 	"ON DUPLICATE KEY UPDATE close_id=close_id", "ON CONFLICT DO NOTHING",
@@ -348,6 +350,12 @@ const ibkrCloseAccountSchema = `CREATE TABLE IF NOT EXISTS ibkr_close_accounts (
 )`
 
 const memberSchema = `
+CREATE TABLE IF NOT EXISTS guest_events (
+ visit_key TEXT NOT NULL, seq INTEGER NOT NULL, occurred_ms INTEGER NOT NULL, received_ms INTEGER NOT NULL,
+ active_ms INTEGER NOT NULL, action_code TEXT NOT NULL, source_code TEXT NOT NULL, device TEXT NOT NULL,
+ PRIMARY KEY (visit_key,seq)
+);
+CREATE INDEX IF NOT EXISTS guest_events_time ON guest_events(occurred_ms);
 CREATE TABLE IF NOT EXISTS workspaces (
  owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  folder TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),

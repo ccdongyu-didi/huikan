@@ -33,3 +33,16 @@ CREATE TABLE IF NOT EXISTS workspaces (
     folder CHAR(32) NOT NULL UNIQUE DEFAULT (lower(hex(random_bytes(16)))),
     demo BIGINT NOT NULL DEFAULT 1 CHECK(demo IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS guest_events (
+    visit_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    seq INT NOT NULL,
+    occurred_ms BIGINT NOT NULL,
+    received_ms BIGINT NOT NULL,
+    active_ms INT NOT NULL,
+    action_code VARCHAR(24) NOT NULL,
+    source_code VARCHAR(12) NOT NULL,
+    device VARCHAR(12) NOT NULL,
+    PRIMARY KEY (visit_key, seq),
+    INDEX guest_events_time (occurred_ms)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

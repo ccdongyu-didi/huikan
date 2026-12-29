@@ -159,12 +159,21 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     input.setAttribute("aria-invalid",String(!valid));
     el("size-error").textContent = editor.querySelector('[aria-invalid=true]') ? "请输入非负安全整数张数，暂保留上次有效结果。" : "";
     if (!valid) return;
+    if (event.type === "click" && n !== count(c)) window.guestUsage?.action(n === Math.abs(c.quantity) ? "reset" : "adjust");
     if (n === Math.abs(c.quantity)) plan.targets.delete(c.id);
     else plan.targets.set(c.id,n);
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(updatePlan);
   }
   editor.oninput = editor.onclick = edit;
+  // Count a typed edit once, after it is committed, without sending quantities.
+  if (window.guestUsage) editor.addEventListener("change", event => {
+    const input = event.target, row = input.closest("[data-leg]");
+    if (row && plan && input.getAttribute("aria-invalid") === "false") {
+      const leg = actual.contracts[row.dataset.leg];
+      window.guestUsage.action(plan.targets.has(leg.id) ? "adjust" : "reset");
+    }
+  });
 
   function table(rows) {
     const cell = (v,fmt) => Number.isFinite(v) ? fmt(v) : "—";
@@ -217,6 +226,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     renderHeat();
   }
   el("size").onclick = () => {
+    window.guestUsage?.action(plan ? "closeSize" : "size");
     if (plan) closePlan();
     else {
       plan = {key:sizingKey(account,actual),targets:new Map(),view:"simulated"};
@@ -235,6 +245,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     el("fold").textContent = editor.hidden ? "展开编辑" : "收起编辑";
   };
   el("restore").onclick = () => {
+    if (plan.targets.size) window.guestUsage?.action("reset");
     plan.targets.clear();
     el("size-error").textContent = "";
     renderEditor();

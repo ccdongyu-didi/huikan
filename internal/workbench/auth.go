@@ -37,6 +37,7 @@ type identity = authpolicy.Session
 func (a *authServer) identities() authpolicy.Store { return authpolicy.Store{DB: a.db} }
 
 type authServer struct {
+	usage    *usageAPI
 	members  *memberStore
 	db       *sql.DB
 	next     http.Handler
@@ -157,6 +158,10 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "请求来源不匹配")
 		return
 	}
+	if p == "/telemetry/guest" {
+		a.usage.ingest(w, r)
+		return
+	}
 	if get && p == "/assets/session.js" {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Write(sessionJS)
@@ -252,6 +257,10 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/admin/usage/") {
+		a.usage.query(w, r)
+		return
+	}
 	p := r.URL.Path
 	if r.Method == "GET" {
 		var list []authpolicy.Entry

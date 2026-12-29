@@ -1,0 +1,24 @@
+{
+  "name": "huikan-guest",
+  "title": "回看 · 游客行为分析架构评审",
+  "styles": {
+    "defaults": {
+      "opacity": 6,
+      "relationship": { "line": "solid", "color": "links" }
+    },
+    "theme": {
+      "sizes": { "md": { "width": 268, "height": 114 } },
+      "colors": {
+        "primary": "#345D87",
+        "secondary": "#244260",
+        "green": "#03765E",
+        "amber": "#9C4E13",
+        "muted": "#54687D",
+        "links": {
+          "elements": "#50647B",
+          "relationships": { "line": "#586F85", "label": "#172E47", "labelBg": "#F6F8FA" }
+        }
+      }
+    }
+  }
+}

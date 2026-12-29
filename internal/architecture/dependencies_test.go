@@ -12,9 +12,10 @@ import (
 var allowed = map[string][]string{
 	"app":        {"identity", "migration", "mysqlstore", "workbench"},
 	"mysqlstore": {}, "migration": {"mysqlstore", "workspace"},
-	"workbench": {"account", "agent", "calendar", "deepseek", "httpx", "identity", "ingestion", "ledger", "market", "optionpricing", "positions", "query", "review", "risk", "riskapp", "strategy/leaps", "tradeapp", "workspace"},
-	"workspace": {"identity", "account", "ledger", "calendar", "positions", "risk"},
-	"identity":  {}, "ledger": {}, "review": {}, "positions": {},
+	"guestanalytics": {},
+	"workbench":      {"guestanalytics", "account", "agent", "calendar", "deepseek", "httpx", "identity", "ingestion", "ledger", "market", "optionpricing", "positions", "query", "review", "risk", "riskapp", "strategy/leaps", "tradeapp", "workspace"},
+	"workspace":      {"identity", "account", "ledger", "calendar", "positions", "risk"},
+	"identity":       {}, "ledger": {}, "review": {}, "positions": {},
 	"agent": {"calendar", "ledger", "market", "model", "positions", "query"},
 	"model": {}, "deepseek": {"model"},
 	"calendar": {}, "market": {"calendar", "httpx"}, "optionpricing": {},
@@ -41,7 +42,7 @@ func permittedImport(from, dep string) bool {
 		return from == "migration"
 	case "net", "net/http", "net/rpc", "net/smtp", "net/http/httputil":
 		switch from {
-		case "account", "calendar", "ledger", "optionpricing", "positions", "query", "review", "risk", "riskapp", "tradeapp", "workspace":
+		case "guestanalytics", "account", "calendar", "ledger", "optionpricing", "positions", "query", "review", "risk", "riskapp", "tradeapp", "workspace":
 			return false
 		}
 	}

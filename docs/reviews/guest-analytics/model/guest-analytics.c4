@@ -1,0 +1,149 @@
+// 回看 · 99d9fb5。site 的两张投影复用同一现状，绿色为拟议增量。
+// 本模型描述调用关系。Go 内部节点不是独立部署的服务。
+specification {
+  element scope { style { color muted } }
+  element browser { style { shape browser color secondary } }
+  element edge { style { color muted } }
+  element handler
+  element feature { style { color green } }
+  element storage { style { shape storage color muted } }
+  element addition { style { shape storage color green } }
+  element outside { style { color muted } }
+  element cost { style { color amber } }
+}
+
+model {
+  site = scope '回看 · 公网路径' {
+    guest = browser '游客工作台' '/guest · 免登录模拟体验'
+    admin = browser '系统管理' '管理员 · /admin'
+    signed = browser '已登录工作台' '管理员与普通成员'
+    caddy = edge 'Caddy 反向代理' 'tradeview.work · HTTPS'
+
+    go = scope '回看  /  单个 Go 进程' {
+      gate = handler 'authServer' '校验来源并按路径分流'
+      demo = handler '游客只读入口' '白名单查询 · OpenGuest'
+      identity = handler '身份与权限检查' 'authServer 调用 Identity'
+      manage = handler '管理员入口' 'manage · 仅管理员可用'
+      app = handler '已登录业务' '按权限选库并提供业务能力'
+      intake = feature '匿名接收' '仅写 · 白名单、限流和批量校验'
+      stats = feature 'guestanalytics' '写事件、查时间线、按需汇总'
+    }
+    mysql = scope 'MySQL  /  同一实例' {
+      guestDb = storage '游客模拟库' 'huikan_guest · 独立模拟样例'
+      systemDb = storage '系统库 · 身份表' '用户、邀请码、会话、空间'
+      business = storage '授权工作空间' '管理员库 · 成员个人库与示例库'
+      events = addition '系统库 · 新增一表' 'guest_events · 按访问和序号去重'
+    }
+    external = outside '现有外部依赖' '行情 · 券商与模型仅限授权场景'
+
+    guest -> caddy '游客页面与请求'
+    admin -> caddy '管理页面与 API'
+    signed -> caddy '工作台与业务 API'
+    caddy -> go.gate '同源转发 · huikan:8080'
+    go.gate -> go.demo '游客 GET · 跳过会话'
+    go.demo -> mysql.guestDb '模拟查询'
+    go.gate -> go.identity '登录态检查'
+    go.identity -> mysql.systemDb '验证身份'
+    go.identity -> go.manage '管理员授权'
+    go.identity -> go.app '已授权空间'
+    go.manage -> mysql.systemDb '管理用户与邀请'
+    go.app -> mysql.business '按空间读写'
+    go.app -> external '按需调用'
+    go.gate -> go.intake '匿名 POST · 跳过会话'
+    go.intake -> go.stats '合法事件批次'
+    go.manage -> go.stats '只读查询'
+    go.stats -> mysql.events '统计专用连接池'
+  }
+
+  // 对照视图展开两个备选实现的工作量。只选其中一条。
+  options = scope '两种互斥的统计方案' {
+    start = handler '相同需求' '匿名体验 · 每次操作可追溯'
+    heavy = cost 'A  /  维护访问摘要' '每批事件都要维护派生状态'
+    sync = cost '同一事务更新两表' '仅新增事件可计入摘要'
+    double = cost '事件明细 + 访问摘要' '需维护索引及关联清理'
+    read1 = cost '列表读摘要' '独立查询明细 · 需防止偏差'
+    lean = feature 'B  /  只保存事件' '前端小批量发送 · 推荐'
+    insert = feature '单表幂等写入' '一次提交 · 重试时按序号去重'
+    single = feature '仅事件明细' '按日索引 · 一次清理'
+    read2 = feature '后台按需汇总' '列表计算成本增加 · 限制范围'
+    start -> heavy '优先优化列表查询'
+    start -> lean '优先简化采集'
+    heavy -> sync '写入'
+    lean -> insert '写入'
+    sync -> double '存储'
+    insert -> single '存储'
+    double -> read1 '查询'
+    single -> read2 '查询'
+  }
+
+  path = scope '统计链路 · 实现细节' {
+    ui = browser '游客工作台' '首屏、切页、主动操作'
+    viewer = browser '管理员后台' '访问列表与逐次时间线'
+    buffer = feature '浏览器内采集器' '临时编号 · 序号 · 小批量缓冲'
+    auth = handler '管理员校验' '会话有效且角色匹配'
+    write = feature '匿名写入入口' '仅允许预定义事件 · 无登录身份'
+    read = feature '受保护的查询入口' '范围、游标与返回字段受限'
+    lib = feature 'guestanalytics' '同一 Go 包 · 仅访问统计表'
+    clean = feature '过期清理' '进程内定时分批删除'
+    db = addition 'guest_events' '沿用系统库 · 单独限制连接数'
+    ui -> buffer '仅游客启用'
+    buffer -> write 'POST /telemetry/guest'
+    viewer -> auth 'GET /api/admin/usage/*'
+    auth -> read '通过后放行'
+    write -> lib '校验并去重'
+    read -> lib '明细或聚合'
+    clean -> lib '定时触发'
+    lib -> db '短事务读写'
+  }
+}
+
+views {
+  view current of site {
+    title '01  现状 · 公网入口、授权与数据边界'
+    description '现有游客只读查询与登录业务相互隔离。系统管理仅支持邀请码与账号。'
+    include *, site.go.*, site.mysql.*
+    exclude site.go.intake, site.go.stats, site.mysql.events
+    autoLayout TopBottom 48 45
+  }
+  view target of site {
+    title '02  推荐 · 保留单体，在原系统库新增一张表'
+    description '绿色为新增模块和表，橙色为需要调整的现有入口。代理、业务空间和外部服务均沿用。'
+    include *, site.go.*, site.mysql.*
+    style site.guest, site.admin, site.go.gate, site.go.manage { color amber }
+    autoLayout TopBottom 48 45
+  }
+  view index of path {
+    title '03  局部放大 · 匿名只写、管理员只读'
+    description '两条 HTTP 路径复用现有同源代理。清理与读写由同一个 Go 进程执行。'
+    include *
+    autoLayout TopBottom 48 45
+  }
+  view complexity of options {
+    title '04  复杂度 · 两表维护还是单表按需汇总'
+    description '两列是互斥方案。首版建议 B。后台查询变慢且索引优化不足时再评估 A。'
+    include *
+    autoLayout TopBottom 48 45
+  }
+  dynamic view focus {
+    title '05  时序 · 一次调仓体验如何出现在后台'
+    description '序号决定访问内的事件顺序。事件写入成功后才确认，查询需先通过管理员授权。'
+    variant sequence
+    path.ui -> path.buffer '打开模拟 07，调整持仓 08'
+    path.buffer -> site.go.gate '异步上报 07、08 · 不带 Cookie'
+    site.go.gate -> site.go.stats '同源、限流及字段校验'
+    site.go.stats -> site.mysql.events '批量插入，提交后释放连接'
+    site.mysql.events -> site.go.stats '新增 2 条'
+    site.go.stats -> site.go.gate '写入成功 · 假设响应丢失'
+    path.buffer -> site.go.gate '重发相同的 07、08'
+    site.go.gate -> site.go.stats '校验后交给同一个模块'
+    site.go.stats -> site.mysql.events '重复键不计数，原记录不变'
+    site.go.stats -> site.go.gate '已有记录 · 提交完成'
+    site.go.gate -> path.buffer '204 · 清除本批'
+    site.admin -> site.go.gate '请求一次体验的时间线'
+    site.go.gate -> site.go.stats '确认管理员权限后查询'
+    site.go.stats -> site.mysql.events '按访问键和序号读取'
+    site.mysql.events -> site.go.stats '仅 07、08 两条记录'
+    site.go.stats -> site.go.gate '返回时间和动作名称'
+    site.go.gate -> site.admin '展示打开模拟与实际调整'
+  }
+}

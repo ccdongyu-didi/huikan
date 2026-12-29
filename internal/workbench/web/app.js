@@ -3322,6 +3322,7 @@
       function showView(view, scroll = true) {
         if (!availableViews.has(view)) view = "overview";
         currentView = view;
+        window.guestUsage?.view(view);
         positions.enter(view);
         if (view !== "spy") clearAgentFocus();
         const calendar = view === "calendar";
@@ -3579,6 +3580,7 @@
         return label + "\n" + (rows.length ? "已平仓 " + rows.length + " 笔 · 净盈亏 " + money(reply.PnL) : "无已平仓样本");
       }
       const agent = guest ? null : window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
+      window.guestUsage?.view(currentView);
       initialize();
       loadNAV();
       loadIBKRSourceStatus();
