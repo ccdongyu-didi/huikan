@@ -1,4 +1,5 @@
 function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateLabels }) {
+  const guest = document.documentElement.dataset.guest === "true";
   const el = (name) => $("#leaps-" + name);
   const number = (value) => value == null ? "—" : Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
   const percent = (value) => value == null ? "—" : number(value * 100) + "%";
@@ -26,7 +27,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
   let filter = "";
   let selectedSignal = "";
   try {
-    selectedSignal = localStorage.getItem(signalStorageKey) || "";
+    if (!guest) selectedSignal = localStorage.getItem(signalStorageKey) || "";
   } catch {
     // The current page still remembers the selection if storage is unavailable.
   }
@@ -40,8 +41,10 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     if (selectedSignal === key) return;
     selectedSignal = key;
     try {
-      if (key) localStorage.setItem(signalStorageKey, key);
-      else localStorage.removeItem(signalStorageKey);
+      if (!guest) {
+        if (key) localStorage.setItem(signalStorageKey, key);
+        else localStorage.removeItem(signalStorageKey);
+      }
     } catch {
       // Keep the in-memory selection.
     }
@@ -336,7 +339,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     renderHistory();
   }
 
-  const research = request => apiRequest("/api/leaps/research", { method: "POST", body: JSON.stringify(request) });
+  const research = request => apiRequest("/api/leaps/research", guest ? {} : { method: "POST", body: JSON.stringify(request) });
   let generation = 0;
   async function load(request = applied, feedback = el("status")) {
     if (busy) return;
@@ -356,7 +359,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       busy = false;
     }
     // Keep the embedded report usable while public quotes refresh.
-    if (initial && !request.localOnly) {
+    if (initial && !guest && !request.localOnly) {
       try {
         const updated = await research(request);
         if (version === generation) displayReport(updated, false);

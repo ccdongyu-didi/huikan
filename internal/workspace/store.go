@@ -1,4 +1,4 @@
-// Package workspace opens isolated member databases and initializes demo data.
+// Package workspace opens isolated member databases and the public guest sample.
 package workspace
 
 import (
@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"huikan/internal/calendar"
 	"huikan/internal/identity"
 )
 
@@ -26,8 +27,9 @@ func DatabaseName(folder string, demo bool) (string, error) {
 }
 
 type entry[T any] struct {
-	db      *sql.DB
-	service *T
+	db        *sql.DB
+	service   *T
+	guestDate string
 }
 
 // Store keeps one service (including its ingestion state) per database.
@@ -56,9 +58,25 @@ func (m *Store[T]) Open(u identity.Session) (*T, error) {
 	if err != nil {
 		return nil, err
 	}
+	return m.open(name, u.Demo, "")
+}
+
+// OpenGuest uses one dedicated database, disjoint from all member folders.
+func (m *Store[T]) OpenGuest() (*T, error) {
+	return m.open("guest", true, calendar.CompletedSession(time.Now()))
+}
+
+func (m *Store[T]) open(name string, demo bool, guestDate string) (*T, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s, ok := m.opened[name]; ok {
+		if guestDate > s.guestDate {
+			if err := seed(s.db, guestDate, true); err != nil {
+				return nil, err
+			}
+			s.guestDate = guestDate
+			m.opened[name] = s
+		}
 		return s.service, nil
 	}
 	db, err := m.connect(name)
@@ -66,13 +84,16 @@ func (m *Store[T]) Open(u identity.Session) (*T, error) {
 		return nil, err
 	}
 	db.SetConnMaxIdleTime(5 * time.Minute)
-	if u.Demo {
-		if err = SeedDemo(db); err != nil {
-			db.Close()
-			return nil, err
-		}
+	if guestDate != "" {
+		err = seed(db, guestDate, true)
+	} else if demo {
+		err = SeedDemo(db)
 	}
-	s := m.bind(db, u.Demo)
-	m.opened[name] = entry[T]{db, s}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	s := m.bind(db, demo)
+	m.opened[name] = entry[T]{db, s, guestDate}
 	return s, nil
 }

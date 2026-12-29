@@ -26,6 +26,7 @@
 | `trades` | 业务库 | 管理员工作台 |
 | `w_<folder>_personal` | 业务库 | 已登录成员的个人空间 |
 | `w_<folder>_demo` | 业务库 | 已登录成员的示例空间 |
+| `guest` | 业务库 | 游客查询固定使用的共享只读模拟库 |
 
 [mysql.go](../internal/mysqlstore/mysql.go) 在后缀前添加 `MYSQL_PREFIX` 和下划线，默认前缀为 `huikan`。[Identity](../internal/identity/store.go) 从会话解析身份与空间，[Workspace](../internal/workspace/store.go) 验证目录标识后打开业务库。跨空间相同交易 ID 或账户名互不相干。客户端账户与币种只在选定库内筛选，过期的空间请求头用于拒绝旧请求。
 
@@ -92,7 +93,7 @@
 | `agent_memories` | id | Agent | agent/store | 偏好和长期记忆，增删改均受 owner 限制 |
 | `agent_scopes` | thread | Agent | agent/store | 追问范围，绑定会话，重新核对当前权限 |
 | `agent_turn_cards` | turn | Agent | agent/store | agent/cards。证据绑定原消息，随原消息级联删除 |
-| `demo_seed` | version | Workspace | workspace/demo | 示例空间初始化标记，与整批样例同事务，重复打开不重复生成 |
+| `demo_seed` | version | Workspace | workspace/demo | 成员示例使用版本 1，游客使用最近完成交易日的 UTC 零点时间戳。标记与整批样例同事务 |
 
 ## 四、跨域事务与例外
 
@@ -104,7 +105,7 @@
 | 成交上传和增量导入 | Ingestion 的对应批次 | Ledger 维护平仓、指纹和归属，Ingestion 维护归档与导入证据 | 预览回滚。上传冲突拒绝，自动同步保留旧配对并记录冲突 |
 | 持仓报表 | Ingestion | Positions 存快照，Ingestion 存结算证据 | 快照和结算一起提交或撤销 |
 | 对话追加 | Agent | Agent 保存会话、消息、可选卡片和范围 | 写入失败不留下孤立卡片或提前更新范围 |
-| 示例初始化 | Workspace | Workspace 写版本，调用 Ledger、Account、Positions 的事务内写入方法 | 任一步失败连同标记回滚，重进可重试 |
+| 示例初始化 | Workspace | Workspace 写版本，调用 Ledger、Account、Positions 的事务内写入方法。仅在游客库清理上期模拟记录并调用 Risk 写入模拟底线 | 任一步失败连同标记回滚，重进可重试 |
 
 - [SeedDemo](../internal/workspace/demo.go) 仅直接写版本标记。平仓账户映射、净值与资金覆盖区间由所属领域执行严格插入，遇到冲突整批回滚。示例初始化权限不授予普通请求。
 - [旧库迁移](../internal/migration/migrate.go) 根据 DDL 顺序动态拼接目标表，属于离线运维写入。它检查目标表为空并核对行数。新增或重排 DDL 需验证外键顺序、旧表字段和既有 MySQL 的升级路径。数据库建表与业务事务分别验证。

@@ -103,6 +103,7 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 	var request leapsRequest
 	switch r.Method {
 	case http.MethodGet:
+		request.Offline = guestRequest(r)
 	case http.MethodPost:
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
 		decoder.DisallowUnknownFields()

@@ -15,6 +15,8 @@
 
 服务端会话选择工作空间与业务库。请求中的账户仅用于库内筛选。来自旧页面的空间标识不能授权切换数据库。示例空间禁止写交易或导入，普通成员使用本地 Agent。参见[身份规格](../openspec/specs/invite-only-auth/spec.md)和 [TestMemberIsolation](../internal/workbench/member_test.go)。
 
+游客通过 `/guest` 访问独立的只读模拟账户 DEMO。模拟平仓、净值和持仓按最近完成的美股交易日更新，预算底线固定为 50,000 美元。买卖点使用模拟日线，最近完成交易日的 SPY 收盘价与压力测试同为 640 美元。交易信号展示内置历史行情。成员自己的示例空间仍保留首次生成的样本和个人设置。参见 [TestGuestIsolation](../internal/workbench/guest_test.go)。
+
 ## 平仓与盈亏
 
 - [ledger.Validate](../internal/ledger/trade.go) 使用调用方传入的服务本地日期检查平仓日。开仓日可缺，有值时不得晚于平仓日。到期日不得早于平仓日。多空方向表示开仓方向，Call/Put 表示合约类型。

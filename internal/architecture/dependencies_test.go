@@ -13,7 +13,7 @@ var allowed = map[string][]string{
 	"app":        {"identity", "migration", "mysqlstore", "workbench"},
 	"mysqlstore": {}, "migration": {"mysqlstore", "workspace"},
 	"workbench": {"account", "agent", "calendar", "deepseek", "httpx", "identity", "ingestion", "ledger", "market", "optionpricing", "positions", "query", "review", "risk", "riskapp", "strategy/leaps", "tradeapp", "workspace"},
-	"workspace": {"identity", "account", "ledger", "calendar", "positions"},
+	"workspace": {"identity", "account", "ledger", "calendar", "positions", "risk"},
 	"identity":  {}, "ledger": {}, "review": {}, "positions": {},
 	"agent": {"calendar", "ledger", "market", "model", "positions", "query"},
 	"model": {}, "deepseek": {"model"},

@@ -2,6 +2,12 @@
 
 回看是一套本地美股期权复盘工作台，支持从 IBKR 批量导入成交、查看已平仓表现，通过全局 Agent 查询交易和查看证据。Go 服务同时提供页面与 HTTP API，交易和偏好存放在MySQL。
 
+## 游客体验
+
+在登录页或注册页点击「游客体验」，也可以直接打开 [本机游客工作台](http://127.0.0.1:8080/guest)。无需账号或邀请码。进入「交易记录」查看模拟持仓，点击一笔平仓的「买卖点」查看模拟日线和交易链路。风险工作台可以试算调仓，示例净值底线为 50,000 美元。交易信号使用内置的 SPY 和 VIX 历史行情。
+
+游客共享只读模拟数据。每个美股交易日收盘后，首次查询会更新 12 笔平仓、24 日净值和一份持仓快照。点击右上角「登录工作台」可使用自己的账号。游客体验不会创建账号、占用邀请码或改变当前登录空间。
+
 ## 普通用户快速上手
 
 1. 从管理员处取得一次性邀请码，在同一站点打开 `/register`。填写用户名、密码和邀请码，注册后自动进入示例空间。已注册的普通用户直接登录。
@@ -9,12 +15,12 @@
 3. 点击「进入个人空间」。从「交易记录 → 记录交易」手工填写平仓，或到「导入报表」上传个人 IBKR Flex XML。成交先预览再确认。净值、资金流水、持仓与结算选文件后直接导入。同一日期的快照会更新。手工记录只参与交易统计，账户表现和风险分析需对应的净值、资金流水或持仓报表。
 4. 新用户的个人空间初始为空。点「查看示例」可随时返回练习，重新登录会沿用上次选择。两套数据分开保存，切换不会复制、合并或清空记录。
 
-| 能力 | 普通用户 | 管理员 |
-| --- | --- | --- |
-| 复盘、持仓、日历、风险、买卖点、交易信号 | 当前空间 | 管理员自己的数据 |
-| 手工记账和 XML 导入 | 个人空间 | 管理员工作台 |
-| Agent 查询和记忆 | 本地快捷操作，按空间保存 | 本地操作及授权后的 DeepSeek |
-| 券商自动同步、后台回填、邀请码和用户管理 | 不开放 | 可用 |
+| 能力 | 游客 | 普通用户 | 管理员 |
+| --- | --- | --- | --- |
+| 复盘、持仓、日历、风险、买卖点、交易信号 | 只读体验 | 当前空间 | 管理员自己的数据 |
+| 手工记账和 XML 导入 | 不开放 | 个人空间 | 管理员工作台 |
+| Agent 查询和记忆 | 不开放 | 本地快捷操作，按空间保存 | 本地操作及授权后的 DeepSeek |
+| 券商自动同步、后台回填、邀请码和用户管理 | 不开放 | 不开放 | 可用 |
 
 示例空间禁止修改示例交易和上传真实报表。风险设置、Agent 会话及记忆也按空间分开。管理员可以管理账号状态，管理页不提供查看其他用户账本的功能。
 
@@ -140,9 +146,10 @@ flowchart TB
         TradeApp --> LedgerDomain
         TradeApp --> ReviewDomain["review · 评级与标签的校验、写入和清理"]
         Workbench --> Policy["identity · 注册、邀请、会话与空间授权"]
-        Workbench --> Spaces["workspace · 成员选库、服务缓存与示例初始化"]
+        Workbench --> Spaces["workspace · 成员选库、游客库、服务缓存与示例初始化"]
         Spaces -->|读取会话绑定| Policy
         Spaces -->|同一事务写入样例| LedgerDomain & AccountDomain & PositionDomain
+        Spaces -->|游客模拟底线| BudgetDomain
         Workbench --> Agent
         Workbench --> Adapter["deepseek · 模型通信与流式校验"]
         Workbench --> BudgetDomain["risk · 压力测试、热力图与预算"]
@@ -179,12 +186,15 @@ flowchart TB
     end
 
     UI <-->|登录 / 注册 / 邀请管理| Auth["身份认证与权限检查"]
+    Auth -->|/guest| Guest["游客体验 · 仅开放指定 GET 查询"]
+    Guest -->|固定模拟库| Spaces
+    Spaces -->|游客专用| GuestDB[("MySQL · huikan_guest")]
     Auth --> Policy
     Policy <-->|用户 / 邀请码 / 会话 / 空间选择| SystemDB[("MySQL · huikan_system")]
     Auth <-->|管理员已完成改密| API
     Auth -->|普通用户| Member["个人工作台 · 服务端权限检查"]
     Member -->|会话身份与空间选择| Spaces
-    Spaces --> Store["每人独立的业务服务"]
+    Spaces -->|登录成员| Store["每人独立的业务服务"]
     Member -->|本地查询与记忆| LocalAgent["个人 Agent · 不调用外部模型"]
     LocalAgent --> Store
     Store --> Personal[("MySQL · 每人独立个人库")]
@@ -263,6 +273,7 @@ go run .
 - 首次启动自动创建唯一管理员 `dongyu`。先在本机登录并设置不同的新密码，再用新密码重新登录。删除配置中的初始密码。重启不会重置账号。
 - 在顶部进入「系统管理」，生成邀请码并立即私下复制给朋友。每个码只能注册一次，未使用时可撤销。朋友打开同一站点的 `/register`，填写用户名、两次密码和邀请码。普通用户可参阅[快速上手](#普通用户快速上手)。
 - 管理页可禁用或恢复普通账号。禁用清除全部会话，恢复后须重新登录。登录有效期 7 天，退出仅结束当前会话。登录注册失败过多时请稍后重试。
+- 游客首次查询时创建独立的 `huikan_guest` 库，沿用 `MYSQL_PREFIX` 和业务库建库权限。该库仅用于自动生成模拟数据，无需从旧库迁移。
 - 使用与浏览器完全一致的 `APP_ORIGIN`，包括协议、主机和端口，不带路径。默认由本机监听地址推导。公网须设置 HTTPS 来源，例如 `https://tradeview.work`，反向代理须保留 Host，禁止缓存私有页面。完成本机首次改密后再发布。
 - 身份库 `huikan_system` 保存账号及随机空间标识，管理员使用 `huikan_trades`，成员使用 `huikan_w_<标识>_personal` 和 `huikan_w_<标识>_demo`。停服后一并备份和恢复所有关联库与私密配置。恢复时先关闭公网入口，在身份库执行 `DELETE FROM sessions`，核对账号和邀请码后再开放访问。
 
@@ -288,6 +299,7 @@ Compose 读取 `data/huikan.env`，首次创建容器身份库前单独填写初
 
 | 功能 | 路由 |
 | --- | --- |
+| 游客体验 | `GET /guest` 和 `/guest/api/` 下的指定 GET 查询，见 [serveGuest](internal/workbench/member.go)。游客交易链路须携带 `X-Workspace: guest` |
 | 登录注册 | `POST /api/auth/register`、`/api/auth/login`、`/api/auth/change-password`、`/api/auth/logout`，`GET /api/me` |
 | 系统管理 | `GET /admin`、`GET/POST /api/admin/invites`、`POST /api/admin/invites/revoke`、`GET/POST /api/admin/users` |
 | 服务健康 | `GET /api/health` |

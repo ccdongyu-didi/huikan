@@ -831,6 +831,15 @@
 }
 .member-guide p { margin: 5px 0 0; font-size: 13px; line-height: 1.55; }
 .member-name { max-width: 10em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
+.guest-login { text-decoration: none; white-space: nowrap; }
+@media (max-width: 450px) {
+  html[data-guest="true"] .nav-periods { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); }
+  html[data-guest="true"] .nav-metrics { grid-template-columns: 1fr; }
+  html[data-guest="true"] .nav-metric { display: flex; align-items: center; justify-content: space-between; }
+  html[data-guest="true"] .nav-metric strong { margin: 0; }
+}
+html[data-guest="true"] :is(#nav-open-import, #risk-budget-edit, #risk-sync-gaps button,
+  #risk-positions, #risk-history, #leaps-open-import, #leaps-refresh),
 html[data-member="true"] :is(.ibkr-status-bar, .import-hero .ibkr-import-actions,
   [data-import-pane="status"], [aria-labelledby="import-range-title"],
   [aria-labelledby="trade-backfill-title"], [aria-labelledby="nav-backfill-title"]),

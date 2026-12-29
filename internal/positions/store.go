@@ -54,6 +54,11 @@ type Report struct {
 	Rows       []Row    `json:"rows"`
 }
 
+func ClearGuestSample(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM pmcc_position_days WHERE account='DEMO'")
+	return err
+}
+
 var ErrAccount = errors.New("无权查看此账户")
 
 // LatestTx reads only the selected account. Validate both keys before using the payload.

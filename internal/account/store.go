@@ -177,3 +177,11 @@ func InsertCashFlowPeriod(ctx context.Context, tx *sql.Tx, account, currency, fr
 	_, err := tx.ExecContext(ctx, "INSERT INTO ibkr_cash_flow_periods (account,currency,first_day,last_day) VALUES(?,?,?,?)", account, currency, from, to)
 	return err
 }
+
+func ClearGuestSample(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM ibkr_daily_nav WHERE account='DEMO' AND synced_at='demo'"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM ibkr_cash_flow_periods WHERE account='DEMO' AND currency='USD'")
+	return err
+}

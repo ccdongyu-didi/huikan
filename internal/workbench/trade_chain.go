@@ -19,7 +19,7 @@ func (s *service) tradeChain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, ok := r.Context().Value(workspaceIdentity{}).(identity)
-	if !ok || u.ID == 0 {
+	if !ok || (u.ID == 0 && !u.Guest) {
 		writeError(w, 401, "请重新登录")
 		return
 	}

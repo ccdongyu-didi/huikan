@@ -162,6 +162,11 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write(sessionJS)
 		return
 	}
+	// This namespace never resolves or replaces a browser's signed-in session.
+	if p == "/guest" || strings.HasPrefix(p, "/guest/") {
+		http.StripPrefix("/guest", http.HandlerFunc(a.serveGuest)).ServeHTTP(w, r)
+		return
+	}
 	if post && (p == "/api/auth/login" || p == "/api/auth/register") {
 		a.enter(w, r)
 		return

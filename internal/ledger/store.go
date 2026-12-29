@@ -71,3 +71,11 @@ func InsertCloseAccount(ctx context.Context, tx *sql.Tx, id, account string) err
 	_, err := tx.ExecContext(ctx, "INSERT INTO ibkr_close_accounts(close_id,account) VALUES(?,?)", id, account)
 	return err
 }
+
+func ClearGuestSample(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM trades WHERE id LIKE 'sample-%' AND ibkr_close_id=id"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM ibkr_close_accounts WHERE account='DEMO' AND close_id LIKE 'sample-%'")
+	return err
+}

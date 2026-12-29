@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"strings"
@@ -12,6 +13,55 @@ type memberStore = workspace.Store[service]
 
 func newMemberStore(connect func(string) (*sql.DB, error)) *memberStore {
 	return workspace.New(connect, func(db *sql.DB, demo bool) *service { return &service{db: db, member: true, demo: demo} })
+}
+
+// Guest requests can only read this explicit subset of the demo workspace.
+// Never route them through member actions such as switching spaces or saving an Agent turn.
+func (a *authServer) serveGuest(w http.ResponseWriter, r *http.Request) {
+	u := identity{Guest: true, Username: "游客", Demo: true, Available: true}
+	r = r.WithContext(context.WithValue(r.Context(), workspaceIdentity{}, u))
+	if r.URL.Path == "" {
+		r.URL.Path = "/"
+	}
+	p := r.URL.Path
+	if p == "/" || strings.HasPrefix(p, "/assets/") {
+		serveApp(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeError(w, 403, "游客模式仅供查看")
+		return
+	}
+	if scope := r.Header.Get("X-Workspace"); scope != "" && scope != u.Scope() {
+		w.Header().Set("X-Workspace-Changed", "1")
+		writeError(w, 409, "工作台已切换，请刷新")
+		return
+	}
+	switch p {
+	case "/api/me":
+		writeJSON(w, 200, u)
+		return
+	case "/api/trades", "/api/trade-chain", "/api/positions", "/api/risk", "/api/risk/budget", "/api/risk/stress",
+		"/api/ibkr/nav", "/api/ibkr/nav/adjusted", "/api/ibkr/drawdown/trades", "/api/market/candles", "/api/leaps/research":
+	default:
+		writeError(w, 403, "游客模式不支持此操作")
+		return
+	}
+	if a.members == nil {
+		writeError(w, 503, "模拟数据暂时不可用")
+		return
+	}
+	s, err := a.members.OpenGuest()
+	if err != nil {
+		writeError(w, 503, "模拟数据暂时不可用")
+		return
+	}
+	s.handleAPI(w, r)
+}
+
+func guestRequest(r *http.Request) bool {
+	u, _ := r.Context().Value(workspaceIdentity{}).(identity)
+	return u.Guest
 }
 
 // New handlers stay private until their use of credentials and storage is reviewed.

@@ -166,6 +166,15 @@ func TestMemberIsolation(t *testing.T) {
 }
 
 func TestMemberBrowser(t *testing.T) {
+	runMemberBrowser(t, "member.browser.cjs")
+}
+
+func TestGuestBrowser(t *testing.T) {
+	runMemberBrowser(t, "guest.browser.cjs")
+}
+
+func runMemberBrowser(t *testing.T, script string) {
+	t.Helper()
 	node := os.Getenv("HUIKAN_AGENT_TEST_NODE")
 	if node == "" {
 		t.Skip("set HUIKAN_AGENT_TEST_NODE and NODE_PATH for Playwright")
@@ -174,7 +183,7 @@ func TestMemberBrowser(t *testing.T) {
 	srv.Config.Handler = memberFixture(t, "http://"+srv.Listener.Addr().String())
 	srv.Start()
 	defer srv.Close()
-	output, err := exec.Command(node, "member.browser.cjs", srv.URL).CombinedOutput()
+	output, err := exec.Command(node, script, srv.URL).CombinedOutput()
 	if err != nil {
 		t.Fatal(err, string(output))
 	}

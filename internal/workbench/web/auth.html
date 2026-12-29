@@ -20,6 +20,10 @@ button:disabled{opacity:.55}
 form button{width:100%;margin:22px 0 10px}
 a,.light{color:#216f56;text-decoration:none;font-weight:600}
 .light{background:#e8f4ef;padding:6px 12px}
+.guest{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#edf6f1;margin-top:14px;padding:12px 15px;border-radius:10px}
+.guest:hover{background:#e1f0e8}
+.guest small{display:block;font-weight:400;color:#526b5e;margin:2px 0 0}
+.guest svg{flex:none}
 footer{text-align:center;margin-top:12px;font-size:14px}
 #notice{color:#a84339;overflow-wrap:anywhere}
 .wide{width:min(760px,100%)}
@@ -58,6 +62,10 @@ function form(mode){
       ${register?'<label>邀请码<input name="invite" required autocomplete="off"></label>':''}
       <button>${change?'保存并重新登录':register?'注册并登录':'登录'}</button>
     </form>
+    ${change?'':`<a class="guest" href="/guest">
+      <span>游客体验<small>无需登录，浏览模拟交易、持仓和盈亏</small></span>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg>
+    </a>`}
     <footer>${change?logout:register?'<a href="/login">已有账号，返回登录</a>':'<a href="/register">使用邀请码注册</a>'}</footer>`;
   root.querySelector('form').onsubmit=async e=>{
     e.preventDefault();

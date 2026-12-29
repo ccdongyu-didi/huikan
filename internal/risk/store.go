@@ -13,7 +13,9 @@ var budgetAmount = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,2})?$`)
 
 var ErrFloor = errors.New("请输入非负美元金额，整数最多 12 位，小数最多两位")
 
-func SetFloor(ctx context.Context, db *sql.DB, id, amount string, clear bool) error {
+func SetFloor(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, id, amount string, clear bool) error {
 	if clear {
 		if amount != "" {
 			return ErrFloor

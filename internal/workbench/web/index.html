@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="zh-CN" data-workspace="{{.Scope}}" data-member="{{.Member}}" data-demo="{{.Demo}}">
+<html lang="zh-CN" data-workspace="{{.Scope}}" data-member="{{.Member}}" data-demo="{{.Demo}}" data-guest="{{.Guest}}">
+{{$base := ""}}{{if .Guest}}{{$base = "/guest"}}{{end}}
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6f8">
-  <script src="/assets/session.js"></script>
-  <title>回看 · 交易复盘工作台</title>
-  <link rel="stylesheet" href="/assets/app.css">
+  {{if not .Guest}}<script src="/assets/session.js"></script>{{end}}
+  <title>回看 · {{if .Guest}}游客模式{{else}}交易复盘工作台{{end}}</title>
+  <link rel="stylesheet" href="{{$base}}/assets/app.css">
 {{if .PMCC}}  <link rel="stylesheet" href="/assets/pmcc.css">{{end}}
 </head>
 <body>
@@ -25,7 +26,7 @@
 {{if .PMCC}}        <button class="nav-item" data-view="pmcc"><span class="nav-icon" aria-hidden="true">⊞</span>PMCC</button>{{end}}
         <button class="nav-item" data-view="leaps"><span class="nav-icon" aria-hidden="true">⌁</span>交易信号</button>
         <button class="nav-item" data-view="spy"><span class="nav-icon" aria-hidden="true">⌇</span>买卖点</button>
-        <button class="nav-item" data-view="import"><span class="nav-icon" aria-hidden="true">⇅</span>{{if .Member}}导入报表{{else}}数据同步{{end}}</button>
+        {{if not .Guest}}<button class="nav-item" data-view="import"><span class="nav-icon" aria-hidden="true">⇅</span>{{if .Member}}导入报表{{else}}数据同步{{end}}</button>{{end}}
       </nav>
       <div class="sidebar-bottom">
         <div class="quote-card">
@@ -33,8 +34,13 @@
           <p>好的交易，不是预测对了市场，而是忠实执行了计划。</p>
         </div>
         <div class="profile">
+          {{if .Guest}}
+          <div class="avatar">客</div>
+          <div><div class="profile-name">游客模式</div><div class="profile-note">只读模拟账户</div></div>
+          {{else}}
           <div class="avatar">我</div>
           <div><div class="profile-name">我的交易空间</div><div class="profile-note">数据由 Go 服务端保存</div></div>
+          {{end}}
         </div>
       </div>
     </aside>
@@ -43,14 +49,24 @@
       <header class="topbar">
         <div><div class="eyebrow">YOUR TRADING JOURNAL · <span id="journal-year"></span></div><h1 id="page-title">复盘总览</h1></div>
         <div class="top-actions" style="flex-wrap:wrap">
+          {{if .Guest}}
+          <a class="button-primary guest-login" href="/login">登录工作台</a>
+          {{else}}
           {{if .Member}}<span class="member-name"></span>{{else}}<a class="button-secondary" style="text-decoration:none" href="/admin">系统管理</a>{{end}}
           <button class="button-secondary" type="button" data-logout>退出</button>
+          {{end}}
           <div class="date-chip" id="today-chip">—</div>
           <button class="button-primary" id="new-trade" hidden><span class="plus">+</span> 记录交易</button>
         </div>
       </header>
 
-      {{if .Member}}
+      {{if .Guest}}
+      <section class="member-guide" aria-label="当前空间">
+        <div><strong>游客模式 · 模拟数据</strong>
+          <p>在交易记录中查看每笔平仓的买卖点，或到风险工作台模拟调仓。登录后可记账和导入报表。</p>
+        </div>
+      </section>
+      {{else if .Member}}
       <section class="member-guide" aria-label="当前空间">
         <div>{{if .Demo}}<strong>示例空间 · 模拟数据</strong>
           <p>先看交易记录、盈亏日历，或问 Agent「亏损前三笔」。示例与个人账本完全分开。</p>
@@ -104,7 +120,7 @@
 
         <article class="panel performance-panel">
           <div class="panel-heading">
-            <h2 class="panel-title">IBKR 账户表现</h2>
+            <h2 class="panel-title">{{if .Guest}}模拟账户表现{{else}}IBKR 账户表现{{end}}</h2>
             <div class="chart-controls" id="nav-controls" hidden>
               <select class="period-select" id="nav-account" aria-label="账户和基础币种"></select>
               <div class="nav-periods" id="nav-periods" role="group" aria-label="账户表现时间范围">
@@ -169,7 +185,7 @@
         <div id="position-panel" hidden></div>
         <div id="closed-panel">
         <div class="trades-header">
-          <div><h2 class="panel-title">已平仓交易</h2><p class="panel-subtitle">按交易计划的执行情况自评，盈亏不影响评级。</p></div>
+          <div><h2 class="panel-title">已平仓交易</h2><p class="panel-subtitle">{{if .Guest}}点击买卖点，在模拟日线上查看开仓和平仓。{{else}}按交易计划的执行情况自评，盈亏不影响评级。{{end}}</p></div>
           <div class="trade-filters">
             <input id="trade-search" class="search-input" type="search" placeholder="搜索标的、标签或笔记…" aria-label="搜索交易">
             <select id="side-filter" class="filter-select" aria-label="按持仓方向筛选"><option value="all">全部持仓</option><option value="long">买入期权</option><option value="short">卖出期权</option></select>
@@ -448,7 +464,7 @@
                 <b id="risk-budget-room"></b>
               </div>
               <div><span>日终净值 <small id="risk-budget-nav-date"></small></span><b id="risk-budget-nav"></b></div>
-              <div><span>手动底线</span><b id="risk-budget-floor"></b></div>
+              <div><span>{{if .Guest}}模拟底线{{else}}手动底线{{end}}</span><b id="risk-budget-floor"></b></div>
             </div>
             <div class="budget-verdict">
               <h3 id="risk-budget-scenario">SPY 下跌 10%</h3>
@@ -644,7 +660,7 @@
         <section class="panel" aria-labelledby="leaps-market-title">
           <div class="panel-heading">
             <div>
-              <h2 class="panel-title" id="leaps-market-title">市场概览 <span class="leaps-scope-label">仅支持 SPY</span></h2>
+              <h2 class="panel-title" id="leaps-market-title">市场概览 <span class="leaps-scope-label">{{if .Guest}}内置历史行情 · 仅支持 SPY{{else}}仅支持 SPY{{end}}</span></h2>
               <p class="panel-subtitle" id="leaps-market-source">以最近完整美股交易日为准。</p>
             </div>
             <button class="button-secondary" id="leaps-refresh" type="button">刷新行情</button>
@@ -729,7 +745,7 @@
 
   <nav class="mobile-nav" aria-label="移动导航">
     <button class="active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>总览</button>
-    <button data-view="import"><span class="nav-icon" aria-hidden="true">⇅</span>{{if .Member}}导入{{else}}同步{{end}}</button>
+    {{if not .Guest}}<button data-view="import"><span class="nav-icon" aria-hidden="true">⇅</span>{{if .Member}}导入{{else}}同步{{end}}</button>{{end}}
     <button data-view="risk"><span class="nav-icon" aria-hidden="true">◉</span>风控</button>
     <button data-view="trades"><span class="nav-icon">↗</span>记录</button>
     <button data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>日历</button>
@@ -768,14 +784,15 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/assets/charts.js"></script>
-  <script src="/assets/leaps.js"></script>
+  <script src="{{$base}}/assets/charts.js"></script>
+  <script src="{{$base}}/assets/leaps.js"></script>
 {{if .PMCC}}  <script src="/assets/page.js"></script>
   <script src="/assets/pmcc-scenario.js"></script>
   <script src="/assets/pmcc.js"></script>{{end}}
-  <script src="/assets/sizing.js"></script>
-  <script src="/assets/budget.js"></script>
-  <script src="/assets/risk.js"></script>
+  <script src="{{$base}}/assets/sizing.js"></script>
+  <script src="{{$base}}/assets/budget.js"></script>
+  <script src="{{$base}}/assets/risk.js"></script>
+  {{if not .Guest}}
   <button id="ag-open" aria-controls="ag-panel" aria-expanded="false">✦ Agent</button>
   <aside id="ag-panel" aria-label="工作台 Agent" hidden>
     <header><strong>✦ Agent</strong><button id="ag-new">新对话</button><button id="ag-memory">记忆</button><button id="ag-close" aria-label="关闭 Agent">×</button></header>
@@ -792,8 +809,9 @@
   </aside>
   <script src="/assets/markdown-it.min.js"></script>
   <script src="/assets/agent.js"></script>
-  <script src="/assets/positions.js"></script>
-  <script src="/assets/trade-chain.js"></script>
-  <script src="/assets/app.js"></script>
+  {{end}}
+  <script src="{{$base}}/assets/positions.js"></script>
+  <script src="{{$base}}/assets/trade-chain.js"></script>
+  <script src="{{$base}}/assets/app.js"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"log"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -44,11 +45,24 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 		from = from.AddDate(0, 0, -10)
 	}
 	req := market.NewRange(symbol, from.Format(time.DateOnly), to.Format(time.DateOnly))
-	candles, source, stale, err := quotes.ChartCandles(r.Context(), req, now)
-	if err != nil {
-		log.Printf("load %s daily candles: %v", symbol, err)
-		writeError(w, http.StatusBadGateway, "暂时无法获取 "+symbol+" 日线，请检查标的或稍后重试")
-		return
+	var candles []spyCandle
+	var source string
+	var stale bool
+	if guestRequest(r) {
+		source = "模拟日线"
+		candles = guestCandles(req, calendar.CompletedSession(now))
+		if candles == nil {
+			writeError(w, 400, "请选择模拟交易中的标的")
+			return
+		}
+	} else {
+		var err error
+		candles, source, stale, err = quotes.ChartCandles(r.Context(), req, now)
+		if err != nil {
+			log.Printf("load %s daily candles: %v", symbol, err)
+			writeError(w, http.StatusBadGateway, "暂时无法获取 "+symbol+" 日线，请检查标的或稍后重试")
+			return
+		}
 	}
 	var missingSession string
 	if last := calendar.CompletedSession(now); req.From <= last && last <= req.To && (len(candles) == 0 || candles[len(candles)-1].Date < last) {
@@ -61,4 +75,27 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 		Stale          bool        `json:"stale"`
 		MissingSession string      `json:"missingSession,omitempty"`
 	}{symbol, source, candles, stale, missingSession})
+}
+
+// Anchor the sample chart to the demo valuation. Overlapping date ranges
+// must show the same OHLC values, without making any public quote requests.
+func guestCandles(req market.Range, latest string) []spyCandle {
+	base := map[string]float64{"SPY": 640, "QQQ": 580, "AAPL": 250, "MSFT": 480}[req.Symbol]
+	if base == 0 {
+		return nil
+	}
+	end, _ := time.Parse(time.DateOnly, latest)
+	dates := calendar.Sessions(req.From, min(req.To, latest))
+	candles := make([]spyCandle, 0, len(dates))
+	price := func(x float64) float64 {
+		return math.Round(base*100*(1+0.034*math.Sin(x/13)+0.012*math.Sin(x/3)+0.006*math.Sin(1.7*x))) / 100
+	}
+	for _, date := range dates {
+		day, _ := time.Parse(time.DateOnly, date)
+		x := day.Sub(end).Hours() / 24
+		open, close := price(x-0.8), price(x)
+		wick := math.Round(base*(0.4+0.2*math.Cos(x))) / 100
+		candles = append(candles, spyCandle{Date: date, Open: open, Close: close, High: max(open, close) + wick, Low: min(open, close) - wick})
+	}
+	return candles
 }

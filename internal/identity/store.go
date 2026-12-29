@@ -26,6 +26,7 @@ type Store struct{ DB *sql.DB }
 
 type Session struct {
 	folder    string
+	Guest     bool   `json:"guest,omitempty"`
 	Demo      bool   `json:"demo"`
 	ID        int64  `json:"id"`
 	Username  string `json:"username"`
@@ -112,11 +113,14 @@ func (a Store) Login(username, password string) (string, error) {
 }
 
 func (u Session) Scope() string {
+	if u.Guest {
+		return "guest"
+	}
 	return strconv.FormatInt(u.ID, 10) + "-" + strconv.FormatBool(u.Demo)
 }
 
 func (u Session) MemberFolder() string {
-	if !u.Available || u.Admin || u.Change || u.ID <= 0 {
+	if !u.Available || u.Admin || u.Guest || u.Change || u.ID <= 0 {
 		return ""
 	}
 	return u.folder

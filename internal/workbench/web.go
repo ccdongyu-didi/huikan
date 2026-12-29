@@ -23,8 +23,8 @@ var indexHTML = renderIndex(false)
 var pmccHTML = renderIndex(true)
 
 type indexOptions struct {
-	PMCC, Member, Demo bool
-	Scope              string
+	PMCC, Member, Demo, Guest bool
+	Scope                     string
 }
 
 func renderIndex(enabled bool) []byte {
@@ -94,7 +94,7 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 	case "/", "/index.html":
 		name, contentType, content = "index.html", "text/html; charset=utf-8", indexHTML
 		if u, ok := r.Context().Value(workspaceIdentity{}).(identity); ok {
-			content = renderWorkspace(indexOptions{PMCC: u.Admin && pmccEnabled(), Member: !u.Admin, Demo: u.Demo, Scope: u.Scope()})
+			content = renderWorkspace(indexOptions{PMCC: u.Admin && pmccEnabled(), Member: !u.Admin, Demo: u.Demo, Guest: u.Guest, Scope: u.Scope()})
 		} else if pmccEnabled() {
 			content = pmccHTML
 		}

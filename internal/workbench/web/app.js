@@ -1,6 +1,7 @@
     (() => {
       const member = document.documentElement.dataset.member === "true";
       const demo = document.documentElement.dataset.demo === "true";
+      const guest = document.documentElement.dataset.guest === "true";
       const STORAGE_KEY = "huikan.trade-journal.v1";
       const $ = (selector) => document.querySelector(selector);
       const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (char) => ({
@@ -34,6 +35,11 @@
       let toastTimer;
 
       async function apiRequest(path, options = {}) {
+        // Guest tabs stay independent of sign-in, even if another tab has a session.
+        if (guest) {
+          path = "/guest" + path;
+          options = { ...options, credentials: "omit", headers: { ...options.headers, "X-Workspace": "guest" } };
+        }
         let response;
         try {
           response = await fetch(path, {
@@ -84,15 +90,19 @@
       }
 
       async function initialize() {
-        loadIBKRSyncStatus();
+        if (!guest) loadIBKRSyncStatus();
         try {
           if (!member) await migrateLegacyRecords();
           trades = await apiRequest("/api/trades");
+          if (guest && trades.length) {
+            const latest = trades.reduce((date, t) => t.date > date ? t.date : date, "");
+            calendarMonth = new Date(latest + "T00:00:00");
+          }
           serverError = "";
           render();
         } catch (error) {
           console.error("加载交易记录失败：", error);
-          serverError = "无法连接 Go 服务端。请先在项目目录运行 go run .，然后刷新页面。";
+          serverError = guest ? "模拟数据暂时不可用，请稍后刷新重试。" : "无法连接 Go 服务端。请先在项目目录运行 go run .，然后刷新页面。";
           render();
           showToast(serverError);
         }
@@ -691,7 +701,7 @@
         if (chart) {
           const message = await showClosingChart(chart.dataset.chartKey);
           if (currentView === "spy" && agentFocus?.key === chart.dataset.chartKey) {
-            agent.refresh();
+            agent?.refresh();
             if (!agentFocus.shown) showToast(message);
           } else if (chart.isConnected && currentView === "trades") showToast(message);
           return;
@@ -2499,6 +2509,7 @@
       }
 
       let agentFocus, agentChartReady;
+      const agentReset = $("#ag-reset");
       let beforeChain;
       const chain = createTradeChain({
         $, request: apiRequest, esc: escapeHTML, money, signed: signedCash, keyOf: reviewTradeKey, openKeyOf: spyOpenKey,
@@ -2507,8 +2518,8 @@
           beforeChain = { history:spyHistory, key:spyHistoryKey, fetched:spyHistoryFetched,
             date:selectedSPYDay, side:selectedSPYSide, x:$("#spy-chart").scrollLeft, y:window.scrollY };
           $("#spy-view").classList.add("chain-on");
-          $("#ag-reset").hidden = true;
-          agent.refresh();
+          if (agentReset) agentReset.hidden = true;
+          agent?.refresh();
         },
         segment(date) {
           ++spyRequestNumber;
@@ -2523,7 +2534,7 @@
           ++spyRequestNumber;
           spyRequestKey = "";
           $("#spy-view").classList.remove("chain-on");
-          $("#ag-reset").hidden = !agentFocus;
+          if (agentReset) agentReset.hidden = !agentFocus;
           clearSPYChart();
           const old = beforeChain;
           beforeChain = null;
@@ -2539,7 +2550,7 @@
               syncSPYScroll();
             } else loadSPY();
             window.scrollTo({top:old.y,behavior:"instant"});
-            agent.refresh();
+            agent?.refresh();
           }
         },
         expire() {
@@ -2547,7 +2558,7 @@
           clearSPYChart();
           $("#spy-retry").hidden = true;
           $("#spy-status").textContent = "交易已变化或不可用，请刷新后重新查询。";
-          agent.refresh();
+          agent?.refresh();
         }
       });
       function clearAgentFocus() {
@@ -2557,14 +2568,16 @@
         $("#chain-expand").hidden = true;
         agentFocus = undefined;
         selectedSPYSide = "";
-        $("#spy-reset").hidden = $("#ag-reset").hidden = true;
+        $("#spy-reset").hidden = true;
+        if (agentReset) agentReset.hidden = true;
       }
-      $("#spy-reset").onclick = $("#ag-reset").onclick = () => {
+      $("#spy-reset").onclick = () => {
         clearAgentFocus();
         $("#spy-position").value = "all";
         if (spyHistory) renderSPY();
-        agent.refresh();
+        agent?.refresh();
       };
+      if (agentReset) agentReset.onclick = $("#spy-reset").onclick;
       function switchSPYSymbol(symbol) {
         spySymbol = symbol;
         clearAgentFocus();
@@ -3265,7 +3278,7 @@
         }
       });
 
-      if (member) {
+      if (member && !guest) {
         $("#switch-space").onclick = async event => {
           event.currentTarget.disabled = true;
           try {
@@ -3412,7 +3425,7 @@
         showView(viewFromLocation());
       }
       let agentSelection = "";
-      $("#trade-rows").addEventListener("click", event => {
+      if (!guest) $("#trade-rows").addEventListener("click", event => {
         const row = event.target.closest("[data-review-row]");
         if (!row) return;
         agentSelection = row.dataset.reviewRow;
@@ -3482,7 +3495,8 @@
         spySymbols.add(spySymbol);
         setSPYCustomRange(start, end);
         $("#spy-position").value = points[0].side;
-        $("#spy-reset").hidden = $("#ag-reset").hidden = false;
+        $("#spy-reset").hidden = false;
+        if (agentReset) agentReset.hidden = false;
         navigateView("spy");
         await agentChartReady;
         if (currentView !== "spy" || focus !== agentFocus) return "页面已变化，未确认展示。";
@@ -3564,7 +3578,7 @@
         if (currentView !== "trades" || !matches(rows) || (reply.ResultKind && rows.some((t,i) => reviewTradeKey(t)!==reply.Keys[i]))) throw Error("页面筛选与查询不一致，请刷新后重试");
         return label + "\n" + (rows.length ? "已平仓 " + rows.length + " 笔 · 净盈亏 " + money(reply.PnL) : "无已平仓样本");
       }
-      const agent = window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
+      const agent = guest ? null : window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
       initialize();
       loadNAV();
       loadIBKRSourceStatus();
