@@ -19,6 +19,11 @@ func PatchReview(ctx context.Context, db *sql.DB, id string, change review.Chang
 	if err != nil {
 		return err
 	}
+	if note := change.Note(); note != nil && closeID == "" {
+		if err := ledger.SetNote(ctx, tx, id, *note); err != nil {
+			return err
+		}
+	}
 	if err := change.Apply(ctx, tx, review.ReferenceFor(id, closeID)); err != nil {
 		return err
 	}

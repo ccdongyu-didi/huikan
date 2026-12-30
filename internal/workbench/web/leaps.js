@@ -1,4 +1,4 @@
-function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateLabels }) {
+function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateRows, openRisk }) {
   const guest = document.documentElement.dataset.guest === "true";
   const el = (name) => $("#leaps-" + name);
   const number = (value) => value == null ? "—" : Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
@@ -17,6 +17,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     ["biasDecline", "负乖离（%）", true], ["adverse", "期间再跌（%）", true], ["deepAdverse", "期间深跌（%）", true],
     ["coverage0", "一年涨幅门槛 1（%）", true], ["coverage1", "一年涨幅门槛 2（%）", true], ["coverage2", "一年涨幅门槛 3（%）", true]
   ];
+  const study = setupSignalPaths({el, escapeHTML, groupLabel, conditionValue, percent, dollars, renderPrice, openRisk});
   const pageSize = 15;
   const signalStorageKey = "huikan.leaps.selectedSignal" + (document.documentElement.dataset.member === "true" ? "." + document.documentElement.dataset.workspace : "");
   let report;
@@ -147,28 +148,65 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       el("price-detail").textContent = "";
       return;
     }
-    const width = Math.max(300, Math.floor(plot.clientWidth)), height = width < 520 ? 192 : 240;
+    const width = Math.max(240, Math.floor(plot.clientWidth)), height = width < 520 ? 192 : 240;
     const low = Math.min(...prices), high = Math.max(...prices);
     const margin = Math.max((high - low) * .08, high * .002);
     const x = (i) => 48 + i / Math.max(1, days.length - 1) * (width - 64);
-    const y = (value) => 12 + (high + margin - value) / (high - low + 2 * margin) * (height - 43);
+    const ticks = chartMonthTicks(days.map((day) => day.date));
+    const {labels, extra} = chartDateRows(ticks, x, width, height - 10);
+    const y = (value) => 12 + (high + margin - value) / (high - low + 2 * margin) * (height - 43 - extra);
     const path = (key) => days.map((day, i) => day[key] == null ? "" :
       `${days[i - 1]?.[key] == null ? "M" : "L"}${x(i).toFixed(1)} ${y(day[key]).toFixed(1)}`).join(" ");
-    const ticks = chartMonthTicks(days.map((day) => day.date));
     const vertical = ticks.filter((tick) => tick.priority >= 2).map((tick) =>
-      `<line class="chart-date-tick" x1="${x(tick.index)}" x2="${x(tick.index)}" y1="12" y2="${height - 29}"/>`).join("");
+      `<line class="chart-date-tick" x1="${x(tick.index)}" x2="${x(tick.index)}" y1="12" y2="${height - 29 - extra}"/>`).join("");
     const horizontal = [low, (low + high) / 2, high].filter((v, i) => low !== high || i === 1).map((value) =>
       `<line class="chart-date-tick" x1="48" x2="${width - 16}" y1="${y(value)}" y2="${y(value)}"/>
        <text class="chart-label" x="43" y="${y(value) + 3}" text-anchor="end">${number(value)}</text>`).join("");
-    const key = el("chart-group").value;
+    const key = el("history-group").value;
+    el("met-legend").hidden = key === "all";
     const points = days.map((day, i) => day.close == null || !day.signals?.includes(key) ? "" :
-      `<circle class="leaps-chart-point" data-date="${day.date}" role="button" tabindex="0" aria-label="${day.date}，收盘 ${number(day.close)}"
-        cx="${x(i)}" cy="${y(day.close)}" r="4"><title>${day.date} · ${dollars(day.close)}</title></circle>`).join("");
+      `<circle class="leaps-chart-point" data-date="${day.date}"
+        cx="${x(i)}" cy="${y(day.close)}" r="${Math.max(2, Math.min(3.7, width / days.length * .58))}"><title>${day.date} · ${dollars(day.close)}</title></circle>`).join("");
     const only = days.length === 1 && days[0].close != null ? `<circle cx="${x(0)}" cy="${y(days[0].close)}" r="3" fill="var(--green)"/>` : "";
-    plot.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-label="SPY 收盘价、长期均线和已选信号">
+    plot.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="slider" tabindex="0" aria-valuemin="1" aria-valuemax="${days.length}" aria-label="SPY 收盘价与均线，使用方向键切换日期">
       ${vertical}${horizontal}<path class="leaps-price-line" d="${path("close")}"/><path class="leaps-ma-line" d="${path("trend")}"/>
-      ${only}${points}${chartDateLabels(ticks, x, width, height - 10)}</svg>`;
-    el("price-detail").textContent = `${days[0].date} 至 ${days.at(-1).date}（美东） · 点击信号圆点查看收盘价与均线 · 圆点保留每日实际信号`;
+      ${only}${points}${labels}
+      <line class="seekLine" y1="12" y2="${height - 29 - extra}"/>
+      <circle class="dotmove" r="4.2"/>
+    </svg>`;
+    const svg = plot.querySelector("svg");
+    const marker = svg.querySelector(".dotmove"), line = svg.querySelector(".seekLine");
+    let cursor = days.length - 1;
+    function inspect(index) {
+      cursor = Math.min(days.length - 1, Math.max(0, index));
+      const day = days[cursor];
+      const px = x(cursor);
+      marker.style.display = Number.isFinite(day.close) ? "" : "none";
+      marker.setAttribute("cx", px);
+      marker.setAttribute("cy", Number.isFinite(day.close) ? y(day.close) : 0);
+      line.setAttribute("x1", px);
+      line.setAttribute("x2", px);
+      const met = key !== "all" && day.signals?.includes(key);
+      const text = day.date + "（美东） · 收盘 " + dollars(day.close) + " · MA" +
+        report.settings.trendWindow + " " + dollars(day.trend) + (met ? " · 条件满足" : "");
+      svg.setAttribute("aria-valuenow", cursor + 1);
+      svg.setAttribute("aria-valuetext", text);
+      el("price-detail").textContent = text;
+    }
+    function move(event) {
+      const rect = svg.getBoundingClientRect();
+      const pointerX = (event.clientX - rect.left) * width / rect.width;
+      inspect(Math.round((pointerX - 48) / (width - 64) * (days.length - 1)));
+    }
+    svg.onpointerdown = svg.onpointermove = move;
+    svg.onkeydown = event => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const i = {ArrowLeft:cursor-1, ArrowRight:cursor+1, Home:0, End:days.length-1}[event.key];
+      if (!Number.isInteger(i)) return;
+      event.preventDefault();
+      inspect(i);
+    };
+    inspect(cursor);
   }
 
   function renderPicker(name, groups, fallback) {
@@ -216,6 +254,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
         ${(stats.coverage || []).map((value, index) => `<td>${rateButton(key, "coverage" + index, value.count, stats.count)}</td>`).join("")}</tr>`;
     });
     el("compare").innerHTML = dataTable(head, rows, "历史比较");
+    study.update(report, selected, h);
     renderSamples();
   }
 
@@ -297,17 +336,11 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     if (signal) selectSignal(signal);
     else clearSignalForGroup(key);
     el("history-group").value = key;
-    if (key !== "all") {
-      el("chart-group").value = key;
-      renderPrice();
-    }
     filter = targetFilter;
     page = 0;
     renderHistory();
-    if (!signal) {
-      el("history-group").focus({ preventScroll: true });
-      el("history-group").closest(".leaps-distribution").scrollIntoView({ block: "start" });
-    }
+    if (signal) study.show("paths", true);
+    else el("sample-summary").closest(".leaps-distribution").scrollIntoView({ block: "start" });
   }
 
   function clearSignalForGroup(key) {
@@ -321,13 +354,12 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       configureInputs(report.settings);
       el("to").value = report.latestSession;
     }
-    renderPicker("history-group", report.groups, "drawdownAbove");
-    renderPicker("chart-group", report.groups.filter((group) => group.key !== "all"), "drawdownAbove");
+    renderPicker("history-group", report.groups, "drawdown");
     const signal = report.conditions.find((condition) => condition.key === selectedSignal);
     if (signal) {
       const key = signalGroup(signal);
       if (initial || el("history-group").value !== key) {
-        el("history-group").value = el("chart-group").value = key;
+        el("history-group").value = key;
         page = 0;
         filter = "";
       }
@@ -359,7 +391,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       busy = false;
     }
     // Keep the embedded report usable while public quotes refresh.
-    if (initial && !guest && !request.localOnly) {
+    if (initial && !guest && document.documentElement.dataset.demo !== "true" && !request.localOnly) {
       try {
         const updated = await research(request);
         if (version === generation) displayReport(updated, false);
@@ -411,19 +443,6 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
   });
   el("chart-end").addEventListener("change", () => { chartEnd = el("chart-end").value; renderPrice(); });
   el("chart-range").addEventListener("change", renderPrice);
-  el("chart-group").addEventListener("change", renderPrice);
-  const showPoint = (target) => {
-    const date = target.dataset.date;
-    const point = date && report.series.find((day) => day.date === date);
-    if (point) el("price-detail").textContent =
-      `${date}（美东） · 收盘 ${dollars(point.close)} · MA${report.settings.trendWindow} ${dollars(point.trend)} · 条件满足`;
-  };
-  el("price-plot").addEventListener("click", (event) => showPoint(event.target));
-  el("price-plot").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    showPoint(event.target);
-  });
   for (const name of ["signals", "compare"]) {
     el(name).addEventListener("click", (event) => {
       const target = event.target.closest("[data-group]");
@@ -431,7 +450,8 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     });
   }
   el("history-group").addEventListener("change", () => {
-    clearSignalForGroup(el("history-group").value);
+    const key = el("history-group").value;
+    clearSignalForGroup(key);
     page = 0;
     filter = "";
     renderHistory();
@@ -441,9 +461,8 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     const date = event.target.closest("[data-date]")?.dataset.date;
     if (!date) return;
     chartEnd = date;
-    renderPrice();
+    study.show("recent", true);
     el("chart-end").focus({ preventScroll: true });
-    el("market-title").scrollIntoView({ block: "start" });
   });
   el("sample-prev").addEventListener("click", () => { page--; renderSamples(); });
   el("sample-next").addEventListener("click", () => { page++; renderSamples(); });
@@ -459,5 +478,5 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       }
     }).observe(el("price-plot").parentElement);
   }
-  return () => { if (!report) load(); else renderPrice(); };
+  return () => { if (!report) load(); else study.redraw(); };
 }

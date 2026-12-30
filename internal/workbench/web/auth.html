@@ -1,152 +1,187 @@
 <!doctype html>
-<html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>回看 · TradeView</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100svh;display:grid;place-items:center;color:#202822;background:radial-gradient(ellipse at 12% 8%,#e1eee5,transparent 55%),#f5f6f4;font:15px/1.6 system-ui,sans-serif;padding:24px 14px}
-main{width:min(414px,100%);min-width:0;background:white;padding:clamp(22px,5vw,38px);border:1px solid #e2e8e4;border-radius:22px;box-shadow:0 18px 60px #21382a0d}
-header,.row,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header{font-weight:700;letter-spacing:1px;color:#216f56}
-header b{background:#216f56;color:white;padding:5px 10px;border-radius:11px;font-size:18px}
-h1{font-size:26px;margin:26px 0 4px} h2{font-size:17px}
-p,small{color:#68786e;margin:4px 0 14px}
-label{display:block;font-size:14px;font-weight:550;margin-top:14px}
-input,button{font:inherit;border-radius:10px;padding:11px 14px}
-input{display:block;border:1px solid #d8e1db;width:100%;margin-top:5px;font-size:16px;font-weight:400}
-:focus-visible{outline:3px solid #82c6a9}
-button{border:none;background:#216f56;color:white;cursor:pointer}
-button:disabled{opacity:.55}
-form button{width:100%;margin:22px 0 10px}
-a,.light{color:#216f56;text-decoration:none;font-weight:600}
-.light{background:#e8f4ef;padding:6px 12px}
-.guest{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#edf6f1;margin-top:14px;padding:12px 15px;border-radius:10px}
-.guest:hover{background:#e1f0e8}
-.guest small{display:block;font-weight:400;color:#526b5e;margin:2px 0 0}
-.guest svg{flex:none}
-footer{text-align:center;margin-top:12px;font-size:14px}
-#notice{color:#a84339;overflow-wrap:anywhere}
-.wide{width:min(760px,100%)}
-.row{justify-content:space-between}
-.line{padding:12px 0;border-top:1px solid #e6ebe7;overflow-wrap:anywhere}
-.line span{flex:1;min-width:70px}
-section{margin-top:24px}
-#secret{background:#eff7f3;padding:16px;border-radius:12px;overflow-wrap:anywhere}
-code{user-select:all;font-size:16px}
-</style>
-<script src="/assets/session.js"></script>
-</head><body>
-<main>
-<header><b>回</b> 回看 · TradeView</header>
-<h1 id="title"></h1>
-<div id="notice" role="alert"></div>
-<div id="content"></div>
-</main>
+<html lang="zh-CN">
+<head>
+  {{template "page-head"}}
+  <title>回看</title>
+  <style>{{template "auth.css"}}</style>
+  <script src="/assets/session.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-nav">
+      <a class="brand" href="/" aria-label="回看首页">{{template "brand"}}</a>
+      <a class="guest" id="visit" href="/guest" hidden>
+        游客体验
+        {{template "auth-arrow"}}
+      </a>
+    </div>
+  </header>
+
+  <div class="auth-layout">
+    <main>
+      <h1 id="title"></h1>
+      <div id="notice" role="alert"></div>
+      <div id="content"></div>
+    </main>
+
+    <!-- A self-contained illustration. Never query a workspace on the public page. -->
+    <aside id="example" aria-label="示例日志" hidden>
+      <div class="sample-head">
+        <b>SPY</b> <span>605 Put</span>
+        <small>卖出 2 张</small>
+        <small class="sample-label">示例日志</small>
+      </div>
+      <p class="sample-note">原本只想平一半。<br>价格到了，我把两张都买回来了。</p>
+      <div class="sample-review">
+        <b>B</b> 有偏差 <span># 提前离场</span>
+        <span id="sample-outcome" role="status"></span>
+      </div>
+      <div class="sample-chart">
+        <span class="open">开仓</span><span class="close">平仓</span>
+        <svg viewBox="0 0 600 128" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="wash" x2="0" y2="1">
+              <stop stop-color="currentColor" stop-opacity=".08"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="hold" x2="0" y2="1">
+              <stop stop-color="currentColor" stop-opacity=".17"/><stop offset="1" stop-color="currentColor" stop-opacity=".015"/>
+            </linearGradient>
+            <pattern id="stripes" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(26)">
+              <path d="M0 0v5" stroke="currentColor" opacity=".23"/>
+            </pattern>
+            <path id="before" d="M2 17 24 26 46 43 69 43 90 35 111 42 136 24 156 32"/>
+            <path id="holding" d="M156 32 180 41 202 29 226 60 249 69 276 91 299 103 320 100 346 89 368 105 396 94"/>
+            <clipPath id="holding-fill"><path d="M156 32 180 41 202 29 226 60 249 69 276 91 299 103 320 100 346 89 368 105 396 94V128H156Z"/></clipPath>
+          </defs>
+          <path d="M2 17 24 26 46 43 69 43 90 35 111 42 136 24 156 32V128H2Z" fill="url(#wash)"/>
+          <g clip-path="url(#holding-fill)">
+            <rect width="400" height="128" fill="url(#hold)"/>
+            <rect width="400" height="128" fill="url(#stripes)"/>
+          </g>
+          <g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
+            <use href="#before" stroke="#adb3bb" stroke-width="2"/>
+            <use href="#holding" stroke-width="2.65"/>
+            <path d="M156 0V128M396 0V128" stroke-dasharray="2 4" opacity=".62"/>
+            <path class="after" d="M396 94 420 74 444 79 472 46 495 56 522 28 546 39 573 23 598 32" stroke="var(--body-text)" stroke-width="2"/>
+          </g>
+        </svg>
+        <i class="open"></i><i class="close"></i>
+        <button type="button" id="reveal" aria-controls="sample-outcome" aria-expanded="false">
+          {{template "auth-eye"}}
+          <span>看结果</span>
+        </button>
+      </div>
+    </aside>
+  </div>
 <script>
-const el=id=>document.getElementById(id);
-const root=el('content');
-const showError=e=>el('notice').textContent=e.message;
-const logout='<button class="light" data-logout>退出登录</button>';
-function form(mode){
-  const register=mode==='register',change=mode==='change-password';
-  const title=change?'设置新密码':register?'受邀注册':'登录工作台';
-  el('title').textContent=title;
-  const password=change||register?'new-password':'current-password';
-  root.innerHTML=`
-    <p>${change?'首次登录请修改初始密码，保存后重新登录。':register?'使用一次性邀请码注册。首次进入可先体验示例，再切换到独立的个人空间。':'使用你的 TradeView 账号继续。'}</p>
-    <form>
-      ${change?'':'<label>用户名<input name="username" required autocomplete="username" maxlength="32" placeholder="用户名"></label>'}
-      ${register?'<small>2–32 个汉字、英文字母、数字、下划线或短横线</small>':''}
-      <label>${change?'新密码':'密码'}<input name="password" required type="password" autocomplete="${password}" minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>
-      ${change||register?'<label>确认密码<input name="confirm" required type="password" autocomplete="new-password" minlength="8" maxlength="128"></label>':''}
-      ${register?'<label>邀请码<input name="invite" required autocomplete="off"></label>':''}
-      <button>${change?'保存并重新登录':register?'注册并登录':'登录'}</button>
-    </form>
-    ${change?'':`<a class="guest" href="/guest">
-      <span>游客体验<small>无需登录，用 Agent 复盘模拟交易</small></span>
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg>
-    </a>`}
-    <footer>${change?logout:register?'<a href="/login">已有账号，返回登录</a>':'<a href="/register">使用邀请码注册</a>'}</footer>`;
-  root.querySelector('form').onsubmit=async e=>{
-    e.preventDefault();
-    const data=Object.fromEntries(new FormData(e.target)),btn=e.target.querySelector('button');
-    if(data.confirm!==undefined && data.confirm!==data.password)return showError(Error('两次密码不一致'));
-    btn.disabled=true;
-    try{await authAPI('/api/auth/'+mode,data);authChanged()}
-    catch(err){showError(err);btn.disabled=false}
-  };
+const el = id => document.getElementById(id);
+const root = el('content');
+const showError = e => el('notice').textContent = e.message;
+const logout = '<button class="light" data-logout>退出登录</button>';
+
+function passwordField(name, label, autocomplete, placeholder) {
+  return `<div class="field">
+    <label for="${name}">${label}</label>
+    <div class="password">
+      <input id="${name}" name="${name}" required type="password" autocomplete="${autocomplete}"
+        autocapitalize="none" spellcheck="false" minlength="8" maxlength="128" placeholder="${placeholder}">
+      <button class="visibility" type="button" aria-label="显示${label}" aria-controls="${name}" aria-pressed="false">
+        {{template "auth-eye"}}
+      </button>
+    </div>
+  </div>`;
 }
-async function manage(){
-  document.querySelector('main').className='wide';
-  document.body.classList.add('admin-page');
-  el('title').textContent='系统管理';
-  root.innerHTML=`<div class="row"><a href="/">← 返回工作台</a>${logout}</div>
-    <nav class="admin-tabs" aria-label="后台栏目">
-      <button type="button" data-panel="usage" aria-pressed="true">游客分析</button>
-      <button type="button" data-panel="invite-panel" aria-pressed="false">邀请码</button>
-      <button type="button" data-panel="accounts" aria-pressed="false">用户管理</button>
-    </nav>
-    <section id="usage" aria-label="游客分析">正在加载使用记录…</section>
-    <section hidden id="invite-panel"><div class="row"><h2>邀请码</h2><button id="create">生成邀请码</button></div>
-    <div id="secret" hidden><p>完整邀请码仅显示一次，请私下分享。</p><div class="row"><code id="code"></code><button class="light" id="copy">复制</button><button class="light" id="close">完成</button></div></div>
-    <div id="invites"></div></section><section hidden id="accounts"><h2>用户管理</h2><div id="users"></div></section>`;
-  function action(btn,fn){
-    btn.onclick=async()=>{
-      btn.disabled=true;el('notice').textContent='';
-      try{await fn()}catch(e){showError(e)}finally{btn.disabled=false}
+
+function form(mode) {
+  const register = mode === 'register', change = mode === 'change-password';
+  const title = change ? '设置新密码' : register ? '受邀注册' : '登录工作台';
+  const submit = change ? '保存并重新登录' : register ? '注册并登录' : '登录';
+  const intro = change ? '首次登录请修改初始密码，保存后重新登录。' :
+    register ? '使用一次性邀请码注册，首次登录进入示例空间。' : '';
+  document.title = title + ' · 回看';
+  el('title').textContent = title;
+  document.body.classList.add('auth-page');
+  if (!change) {
+    el('visit').hidden = el('example').hidden = false;
+    el('reveal').onclick = () => {
+      const shown = el('example').classList.toggle('revealed');
+      el('reveal').setAttribute('aria-expanded', shown);
+      el('sample-outcome').textContent = shown ? '平仓后 SPY 回升' : '';
+      el('reveal').querySelector('span').textContent = shown ? '收起结果' : '看结果';
     };
   }
-  async function list(kind){
-    const path='/api/admin/'+kind, rows=await authAPI(path), box=el(kind), invites=kind==='invites';
-    box.textContent=rows.length?'':invites?'尚未生成邀请码':'暂无普通用户';
-    for(const item of rows){
-      const row=document.createElement('div'),name=document.createElement('span'),status=document.createElement('span');
-      row.className='line';
-      name.textContent=invites?'INV-'+item.id:item.username;
-      status.textContent=invites?(item.username?'已使用 · '+item.username:item.enabled?'未使用':'已撤销'):item.enabled?'正常':'已禁用';
-      row.append(name,status);box.append(row);
-      if(invites&&!item.enabled)continue;
-      const btn=document.createElement('button');
-      btn.className='light';btn.textContent=invites?'撤销':item.enabled?'禁用':'恢复';row.append(btn);
-      action(btn,async()=>{
-        await authAPI(path+(invites?'/revoke':''),{id:item.id,enabled:!item.enabled});
-        if(invites)el('close').click();
-        await list(kind);
-      });
-    }
+  root.innerHTML = `
+    ${intro ? '<p class="intro">' + intro + '</p>' : ''}
+    <form method="post">
+      ${change ? '' : `<div class="field">
+        <label for="username">用户名</label>
+        <input id="username" name="username" required autocomplete="username" autocapitalize="none"
+          spellcheck="false" maxlength="32" placeholder="输入用户名" ${register ? 'aria-describedby="username-help"' : ''}>
+        ${register ? '<small id="username-help">2–32 个汉字、英文字母、数字、下划线或短横线</small>' : ''}
+      </div>`}
+      ${passwordField('password', change ? '新密码' : '密码', change || register ? 'new-password' : 'current-password', change || register ? '至少 8 个字符' : '输入密码')}
+      ${change || register ? passwordField('confirm', '确认密码', 'new-password', '再次输入密码') : ''}
+      ${register ? `<div class="field">
+        <label for="invite">邀请码</label>
+        <input id="invite" name="invite" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="输入邀请码">
+      </div>` : ''}
+      <button class="button-primary" type="submit">
+        ${submit}
+        {{template "auth-arrow"}}
+      </button>
+    </form>
+    <footer>${change ? logout : register ? '已有账号？<a href="/login">返回登录</a>' :
+      '还没有账号？<a href="/register">使用邀请码注册</a>'}</footer>`;
+
+  const fields = root.querySelector('form');
+  const btn = fields.querySelector('[type=submit]');
+  btn.before(el('notice'));
+  for (const toggle of fields.querySelectorAll('.visibility')) {
+    const input = el(toggle.getAttribute('aria-controls'));
+    toggle.onclick = () => {
+      const reveal = input.type === 'password';
+      input.type = reveal ? 'text' : 'password';
+      toggle.setAttribute('aria-pressed', reveal);
+    };
   }
-  el('close').onclick=()=>{el('secret').hidden=true;el('code').textContent='';el('create').hidden=false};
-  action(el('copy'),async()=>{await navigator.clipboard.writeText(el('code').textContent);el('copy').textContent='已复制'});
-  action(el('create'),async()=>{
-    const result=await authAPI('/api/admin/invites',{});
-    el('code').textContent=result.invite;el('secret').hidden=false;el('create').hidden=true;el('copy').textContent='复制';
-    await list('invites');
-  });
-  const tabs=root.querySelectorAll('[data-panel]');
-  for (const tab of tabs) tab.onclick=()=>{
-    for(const btn of tabs) {
-      btn.setAttribute('aria-pressed',btn===tab);
-      el(btn.dataset.panel).hidden=btn!==tab;
+  fields.oninput = () => { el('notice').textContent = ''; };
+  fields.onsubmit = async e => {
+    e.preventDefault();
+    if (btn.disabled) return;
+    const data = Object.fromEntries(new FormData(fields));
+    if (data.confirm !== undefined && data.confirm !== data.password) {
+      el('confirm').focus();
+      return showError(Error('两次密码不一致'));
     }
-    if(tab.dataset.panel==='accounts') list('users').catch(showError);
-    if(tab.dataset.panel==='invite-panel') list('invites').catch(showError);
+    el('notice').textContent = '';
+    btn.disabled = true;
+    try {
+      await authAPI('/api/auth/' + mode, data);
+      authChanged();
+    } catch (err) {
+      showError(err);
+      btn.disabled = false;
+    }
   };
-  const style=document.createElement('link');
-  style.rel='stylesheet';style.href='/assets/usage.css';document.head.append(style);
-  for(const name of ['charts','usage']) await new Promise((resolve,reject)=>{
-    const script=document.createElement('script');
-    script.onload=resolve;
-    script.onerror=()=>reject(Error('加载游客分析失败，请刷新重试'));
-    script.src='/assets/'+name+'.js';
-    document.head.append(script);
-  });
 }
+
 async function init(){
   if(['/login','/register'].includes(location.pathname))return form(location.pathname.slice(1));
   const me=await authAPI('/api/me');
   if(me.mustChangePassword)return form('change-password');
-  if(me.admin && me.workspaceAvailable)return manage();
   location.replace('/');
 }
 init().catch(showError);
-</script></body></html>
+</script>
+</body>
+</html>
+
+{{define "auth-eye"}}
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+  <path d="M2 12Q12-3 22 12 12 27 2 12ZM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0"/>
+  <path class="slash" d="M3 3l18 18"/>
+</svg>
+{{end}}
+{{define "auth-arrow"}}
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+{{end}}

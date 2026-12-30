@@ -197,3 +197,5 @@ func TestInviteOnlyAuth(t *testing.T) {
 	}
 	check(reg, `{"username":"limit"}`, "", 429)
 }
+
+func TestAuthBrowser(t *testing.T) { runMemberBrowser(t, "auth.browser.cjs") }

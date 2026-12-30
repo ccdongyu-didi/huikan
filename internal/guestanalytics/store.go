@@ -34,7 +34,7 @@ type Batch struct {
 
 // No free text, URLs, symbols, amounts, accounts or login identifiers.
 var features = map[string]string{
-	"overview": "overview", "period": "overview",
+	"journal": "journal", "overview": "overview", "period": "overview",
 	"calendar": "calendar", "month": "calendar", "day": "calendar",
 	"trades": "trades", "closed": "trades", "filter": "trades",
 	"positions": "positions",

@@ -2,23 +2,21 @@ package workbench
 
 import (
 	"bytes"
-	_ "embed"
+	"embed"
 	"net/http"
 	"text/template"
 	"time"
 )
 
-//go:embed web/index.html
-var indexSource string
+// Sign-in, workspace and administration share the shell without making
+// protected assets available on the public page.
+//
+//go:embed web/index.html web/pmcc.html web/auth.html web/admin.html web/shell.html web/shell.css web/auth.css
+var pageSources embed.FS
 
-//go:embed web/pmcc.html
-var pmccSource string
-
-var indexTemplate = func() *template.Template {
-	t := template.Must(template.New("index").Parse(indexSource))
-	template.Must(t.New("pmcc").Parse(pmccSource))
-	return t
-}()
+var pages = template.Must(template.ParseFS(pageSources, "web/*"))
+var authHTML = renderPage("auth.html", nil)
+var adminHTML = renderPage("admin.html", nil)
 var indexHTML = renderIndex(false)
 var pmccHTML = renderIndex(true)
 
@@ -31,8 +29,12 @@ func renderIndex(enabled bool) []byte {
 	return renderWorkspace(indexOptions{PMCC: enabled})
 }
 func renderWorkspace(options indexOptions) []byte {
+	return renderPage("index.html", options)
+}
+
+func renderPage(name string, options any) []byte {
 	var buf bytes.Buffer
-	if err := indexTemplate.Execute(&buf, options); err != nil {
+	if err := pages.ExecuteTemplate(&buf, name, options); err != nil {
 		panic(err)
 	}
 	return buf.Bytes()
@@ -40,6 +42,9 @@ func renderWorkspace(options indexOptions) []byte {
 
 //go:embed web/guest-usage.js
 var guestUsageJS []byte
+
+//go:embed web/admin.js
+var adminJS []byte
 
 //go:embed web/usage.js
 var usageJS []byte
@@ -62,8 +67,20 @@ var positionsJS []byte
 //go:embed web/trade-chain.js
 var tradeChainJS []byte
 
+//go:embed web/rewind.css
+var rewindCSS []byte
+
+//go:embed web/replay.js
+var replayJS []byte
+
+//go:embed web/journal.js
+var journalJS []byte
+
 //go:embed web/app.js
 var appJS []byte
+
+//go:embed web/signal-paths.js
+var signalPathsJS []byte
 
 //go:embed web/leaps.js
 var leapsJS []byte
@@ -113,14 +130,18 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		name, contentType, content = "guest-usage.js", "text/javascript; charset=utf-8", guestUsageJS
-	case "/assets/usage.js", "/assets/usage.css":
+	case "/assets/admin.js", "/assets/usage.js", "/assets/usage.css":
 		u, ok := r.Context().Value(workspaceIdentity{}).(identity)
 		if !ok || !u.Admin {
 			http.NotFound(w, r)
 			return
 		}
-		name, contentType, content = "usage.js", "text/javascript; charset=utf-8", usageJS
-		if r.URL.Path == "/assets/usage.css" {
+		switch r.URL.Path {
+		case "/assets/admin.js":
+			name, contentType, content = "admin.js", "text/javascript; charset=utf-8", adminJS
+		case "/assets/usage.js":
+			name, contentType, content = "usage.js", "text/javascript; charset=utf-8", usageJS
+		case "/assets/usage.css":
 			name, contentType, content = "usage.css", "text/css; charset=utf-8", usageCSS
 		}
 	case "/assets/app.css":
@@ -133,8 +154,16 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 		name, contentType, content = "positions.js", "text/javascript; charset=utf-8", positionsJS
 	case "/assets/trade-chain.js":
 		name, contentType, content = "trade-chain.js", "text/javascript; charset=utf-8", tradeChainJS
+	case "/assets/rewind.css":
+		name, contentType, content = "rewind.css", "text/css; charset=utf-8", rewindCSS
+	case "/assets/replay.js":
+		name, contentType, content = "replay.js", "text/javascript; charset=utf-8", replayJS
+	case "/assets/journal.js":
+		name, contentType, content = "journal.js", "text/javascript; charset=utf-8", journalJS
 	case "/assets/app.js":
 		name, contentType, content = "app.js", "text/javascript; charset=utf-8", appJS
+	case "/assets/signal-paths.js":
+		name, contentType, content = "signal-paths.js", "text/javascript; charset=utf-8", signalPathsJS
 	case "/assets/leaps.js":
 		name, contentType, content = "leaps.js", "text/javascript; charset=utf-8", leapsJS
 	case "/assets/sizing.js":

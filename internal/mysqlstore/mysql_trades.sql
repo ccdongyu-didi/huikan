@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS trade_tags (
     PRIMARY KEY (is_closing, ref_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+CREATE TABLE IF NOT EXISTS closing_notes (
+    ref_id VARCHAR(191) PRIMARY KEY NOT NULL,
+    review_note LONGTEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
 CREATE TABLE IF NOT EXISTS trade_ratings (
     is_closing INTEGER NOT NULL,
     ref_id VARCHAR(191) NOT NULL,

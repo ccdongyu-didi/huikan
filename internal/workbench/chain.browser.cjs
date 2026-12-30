@@ -1,3 +1,4 @@
+const openView = require("./navigation.cjs");
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
 (async()=>{
@@ -37,7 +38,7 @@ const assert=require("node:assert/strict");
    });
    const base=process.argv[2];
    assert.equal((await (await p.request.get(base+"/api/health")).json()).status,"ok");
-   await p.goto(base); await p.click('[data-view="spy"]:visible');
+   await p.goto(base); await openView(p, "spy");
    const marker=(date,side)=>p.locator('.spy-marker[data-spy-day="'+date+'"][data-side="'+side+'"]');
    const summary=()=>p.innerText("#spy-summary");
    const values=()=>p.locator("#spy-values dd").allTextContents();
@@ -253,7 +254,7 @@ const assert=require("node:assert/strict");
      assert.equal(await row(i).getAttribute("aria-pressed"),"true");
    }
    await leave();
-   await p.click('[data-view="trades"]:visible');
+   await openView(p, "trades");
    await p.click('[data-chart-key="trade:same"]');
    await wait(".spy-marker");
    await step(prev);
@@ -267,7 +268,7 @@ const assert=require("node:assert/strict");
    await wait("#chain-top");
    await leave();
    assert.match(await summary(),/卖出平仓/);
-   await p.click('[data-view="trades"]:visible');
+   await openView(p, "trades");
    await p.click('[data-chart-key="close:legacy"]');
    await p.click("#chain-expand");
    await wait("#chain-top");
@@ -277,7 +278,7 @@ const assert=require("node:assert/strict");
    assert.match(await p.innerText("#chain-metrics"),/800.00/);
    await leave();
    await wait("#chain-expand");
-   await p.click('[data-view="trades"]:visible');
+   await openView(p, "trades");
    await p.click('[data-chart-key="close:no-entry"]');
    await p.click("#chain-expand");
    await wait("#chain-top");
@@ -286,7 +287,7 @@ const assert=require("node:assert/strict");
    assert.match(await p.innerText("#chain-metrics"),/0.00/);
    await leave();
    await wait("#chain-expand");
-   await p.click('[data-view="trades"]:visible');
+   await openView(p, "trades");
    const chart=p.locator(".trade-chart").first();
    await chart.click();
    await wait("#chain-expand");
@@ -332,7 +333,7 @@ const assert=require("node:assert/strict");
    assert.equal(await p.locator(".spy-marker").count(),0);
    // A genuine mismatch must still invalidate the selection even with no
    // account mapping. Do not accept a subset of the original closing.
-   await p.click('[data-view="trades"]:visible');
+   await openView(p, "trades");
    await p.click('[data-chart-key="close:legacy"]');
    await p.route("**/api/trade-chain?*",async route=>{
      const response=await route.fetch();

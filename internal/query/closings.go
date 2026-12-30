@@ -30,8 +30,9 @@ func ForPage(t ledger.Trade) PageTrade {
 
 type RatedTrade struct {
 	PageTrade
-	Rating string          `json:"rating"`
-	Tags   json.RawMessage `json:"tags"`
+	ReviewNote *string         `json:"reviewNote,omitempty"`
+	Rating     string          `json:"rating"`
+	Tags       json.RawMessage `json:"tags"`
 }
 
 type LotSummary struct {
@@ -70,9 +71,10 @@ func (s Service) readClosings(ctx context.Context, f ClosingQuery, page bool, vi
 	source := " FROM trades"
 	order := " ORDER BY trade_date, id"
 	if page {
-		columns += `, market, note, opened_at, ibkr_open_id, COALESCE(rating,''), COALESCE(tags_json,'[]')`
+		columns += `, market, note, opened_at, ibkr_open_id, COALESCE(rating,''), COALESCE(tags_json,'[]'), n.review_note`
 		source += ` LEFT JOIN trade_ratings r ON r.is_closing = (ibkr_close_id <> '')
     AND r.ref_id =    CASE WHEN ibkr_close_id = '' THEN id ELSE ibkr_close_id END
+    LEFT JOIN closing_notes n ON n.ref_id=trades.ibkr_close_id AND trades.ibkr_close_id<>''
     LEFT JOIN trade_tags t ON t.is_closing = (ibkr_close_id <> '')
     AND t.ref_id =    CASE WHEN ibkr_close_id = '' THEN id ELSE ibkr_close_id END`
 		order = " ORDER BY trade_date DESC, created_at DESC, id DESC"
@@ -106,7 +108,7 @@ func (s Service) readClosings(ctx context.Context, f ClosingQuery, page bool, vi
 			&t.Multiplier, &t.Fees, &t.IBKRRealized}
 		var tags string
 		if page {
-			dest = append(dest, &t.Market, &t.Note, &t.OpenedAt, &t.IBKROpenID, &t.Rating, &tags)
+			dest = append(dest, &t.Market, &t.Note, &t.OpenedAt, &t.IBKROpenID, &t.Rating, &tags, &t.ReviewNote)
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return err

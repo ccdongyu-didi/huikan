@@ -4,146 +4,270 @@
   const sources = {login:"登录页",register:"注册页",direct:"直接 / 其他"};
   const devices = {mobile:"移动端",desktop:"电脑",other:"其他"};
   const depths = {deep:"深度体验",browse:"一般浏览",quick:"快速离开"};
-  const features = {overview:"复盘总览",trades:"交易记录",positions:"当前持仓",spy:"买卖点",chain:"交易链路",
-    risk:"风险工作台",size:"模拟调仓",calendar:"盈亏日历",leaps:"交易信号"};
-  const pages = ["overview","trades","spy","risk","calendar","leaps"];
+  const features = {journal:"交易日志",overview:"复盘总览",trades:"交易记录",positions:"当前持仓",spy:"买卖点",chain:"交易链路",
+    risk:"风险工作台",size:"模拟调仓",calendar:"复盘日历",leaps:"交易信号"};
+  const pages = ["journal","overview","trades","spy","risk","calendar","leaps"];
   const labels = {...features,period:"切换收益周期",positions:"查看当前持仓",closed:"查看已平仓",filter:"筛选交易",month:"切换日历月份",day:"选择交易日",
     symbol:"切换买卖点标的",range:"调整买卖点范围",params:"调整风险参数",chain:"展开交易链路",size:"打开模拟调仓",
     adjust:"调整模拟持仓",closeSize:"退出模拟",reset:"恢复模拟持仓",scenario:"选择压力情景",signal:"调整信号条件",login:"点击登录工作台"};
   const cn = ms=>new Date(ms+28800000).toISOString().slice(0,19).replace("T"," ");
   const duration = ms=>`${Math.floor(ms/60000)} 分 ${String(Math.floor(ms/1000)%60).padStart(2,"0")} 秒`;
-  const percent = (n,d)=>d ? (n*100/d).toFixed(1)+"%" : "—";
-  const select = (id,title,options)=>`<select aria-label="${title}" id="u-${id}"><option value="">全部${title}</option>${
-    Object.entries(options).map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select>`;
-  let days=7,offset=0,version=0,request=0,report;
-  box.innerHTML=`
-    <div class="row u-tools">
-      <div><h2>游客体验</h2><span id="u-time"></span></div>
-      <div class="u-controls"><div class="u-range">${[[1,"今天"],[7,"近 7 天"],[30,"近 30 天"]].map(([n,label])=>
-        `<button data-days="${n}" aria-pressed="${n===days}">${label}</button>`).join("")}</div><button id="u-refresh" class="light">刷新</button></div>
-    </div>
-    <div class="u-filters">${select("source","来源",sources)}${select("device","设备",devices)}${select("depth","深度",depths)}${select("feature","功能",{...features,login:"点击登录"})}</div>
-    <div id="u-status" role="status"></div>
-    <div id="u-results" hidden>
-      <div class="u-metrics" id="u-metrics"></div>
-      <div class="u-block">
-        <div class="row"><h3>最近访问</h3><span id="u-count"></span></div>
-        <div id="u-table"></div>
-        <div id="u-page" class="row"><button class="light" id="u-prev">上一页</button><span id="u-page-num"></span><button class="light" id="u-next">下一页</button></div>
-      </div>
-      <div class="u-panels">
-        <div class="u-block"><h3>每日访问次数</h3><div id="u-trend"></div><small>按北京时间统计，空白表示未收到记录。今天的数据仍在更新。</small></div>
-        <div class="u-block"><h3>功能覆盖</h3><div id="u-features"></div></div>
-      </div>
-      <div class="u-block"><h3>核心体验路径</h3><div class="u-panels" id="u-paths"></div>
-        <small>按同次体验依次到达的步骤统计，占比以筛选后的全部访问为分母。</small></div>
-      <details><summary>查看统计口径</summary>
-        <p>每次体验单独计数，不代表独立人数。只统计上线后收到的匿名记录，保留 90 天。管理员打开游客模式也会计入。活跃时长仅估算页面可见且最近 60 秒有交互的时间。</p>
-        <p>访问至少 3 个不同页面，或展开交易链路、选择压力情景、实际调整模拟持仓，即计为深度体验。只看一页、无主动操作且活跃不足 15 秒的访问暂列为快速离开。登录按钮点击仅表示意愿。</p>
-        <p>闲置 30 分钟或跨北京时间零点会重新编号。设备根据屏幕和输入方式估计。拦截上报、断网或关闭页面可能造成缺失，最后操作时间不代表退出时间。</p>
-      </details>
-    </div>
-    <dialog id="u-detail" aria-labelledby="u-visit-title">
-      <div class="row"><h2 id="u-visit-title">访问时间线</h2><button class="light" id="u-close">关闭</button></div>
-      <div id="u-events"></div>
-    </dialog>`;
-  const dialog=$("u-detail");
-  $("u-close").onclick=()=>dialog.close();
-  dialog.onclose=()=>request++;
+  const numbers = new Intl.NumberFormat("zh-CN");
+  const count = n => numbers.format(n);
+  const percent = (n, d) => d ? (n * 100 / d).toFixed(1) + "%" : "—";
+  const options = { source: sources, device: devices, depth: depths, feature: { ...features, login: "点击登录" } };
+  const narrow = matchMedia("(max-width: 820px)");
+  const reset = $("u-reset");
+  const fields = Object.keys(options);
+  const dialog = $("u-detail");
+  const plot = $("u-trend");
+  let days = 7, offset = 0, version = 0, request = 0, report;
+  let side = "features", mobile = "daily", point = 0;
+
+  fields.forEach((id, i) => {
+    const title = ["来源", "设备", "深度", "功能"][i];
+    const label = document.createElement("label");
+    label.className = "select";
+    label.innerHTML = `<select id="u-${id}" aria-label="${title}"><option value="">全部${title}</option>${
+      Object.entries(options[id]).map(([key, value]) => `<option value="${key}">${value}</option>`).join("")
+    }</select><span></span>`;
+    reset.before(label);
+    $("u-" + id).onchange = () => load();
+  });
+
+  function filters() {
+    const q = new URLSearchParams();
+    for (const id of fields) {
+      const select = $("u-" + id);
+      select.nextElementSibling.textContent = select.selectedOptions[0].textContent;
+      select.parentElement.classList.toggle("selected", !!select.value);
+      if (select.value) q.set(id, select.value);
+    }
+    reset.hidden = !q.toString();
+    return q;
+  }
+
+  function depth(v) {
+    return `<span class="state ${v.depth}">${depths[v.depth]}</span>`;
+  }
+
+  $("u-close").onclick = () => dialog.close();
+  dialog.onclose = () => { request++; };
   async function detail(key) {
-    const token=++request;
-    $("u-visit-title").textContent="访问 #"+key.slice(0,8).toUpperCase();
-    const body=$("u-events");
-    body.textContent="正在读取时间线…";
+    const token = ++request;
+    $("u-visit-title").textContent = "访问 #" + key.slice(0, 8).toUpperCase();
+    const body = $("u-events");
+    body.textContent = "正在读取时间线…";
     dialog.showModal();
+    dialog.scrollTop = 0;
     try {
-      const v=await authAPI("/api/admin/usage/visits/"+encodeURIComponent(key));
-      if(token!==request)return;
-      body.innerHTML=`<p>${cn(v.start).slice(0,10)} · 北京时间 · ${devices[v.device]} · ${sources[v.source]}</p>
-        <div class="u-summary"><strong>${depths[v.depth]}</strong> · 活跃 ${duration(v.active)} · ${v.pages} 页 · ${v.actions} 次操作</div>
-        ${v.gap?'<p class="u-warn">事件序号有缺口，部分记录可能未送达。</p>':""}
+      const v = await authAPI("/api/admin/usage/visits/" + encodeURIComponent(key));
+      if (token !== request) return;
+      body.innerHTML = `<p class="visit-info">${cn(v.start).slice(0, 10)} · 北京时间 · ${sources[v.source]} · ${devices[v.device]}</p>
+        <div class="summary">${depth(v)}<span>活跃 ${duration(v.active)}</span><span>${v.pages} 页 / ${v.actions} 次操作</span></div>
+        ${v.gap ? '<p class="warning">事件序号有缺口，部分记录可能未送达。</p>' : ""}
         <h3>操作时间线</h3>
-        <ol>${v.events.map(e=>`<li><time>${cn(e.at).slice(11)}</time><span class="${pages.includes(e.code)?"is-page":""}">${pages.includes(e.code)?"进入":""}${labels[e.code]||"其他操作"}</span></li>`).join("")}</ol>
-        <small>按操作顺序排列，最后一条为最近收到的操作。</small>`;
-    } catch(e) {if(token===request)body.textContent=e.message;}
+        <ol>${v.events.map(e => {
+          const page = pages.includes(e.code);
+          return `<li class="${page ? "is-page" : ""}"><time>${cn(e.at).slice(11)}</time>
+            <span>${page ? "进入" : ""}${labels[e.code] || "其他操作"}</span></li>`;
+        }).join("")}</ol>
+        <p class="muted">按操作顺序排列，最后一条为最近收到的操作。</p>`;
+    } catch (e) {
+      if (token === request) body.textContent = e.message;
+    }
   }
-  function trend() {
-    const plot=$("u-trend"),w=plot.clientWidth;
-    if(!report || !w || $("u-results").hidden)return;
-    const points=report.daily,step=w/points.length,bar=Math.min(35,step*.62);
-    const max=Math.max(1,...points.map(d=>d.count));
-    const x=i=>step*(i+.5);
-    const ticks=chartMonthTicks(points.map(d=>d.date));
-    plot.innerHTML=`<svg viewBox="0 0 ${w} 178" role="img" aria-label="每日访问次数">
-      ${points.map((d,i)=>{
-        const h=110*d.count/max;
-        return `<g><title>${d.date} · ${d.count||"暂无"} 次</title>
-          <rect x="${x(i)-bar/2}" y="${134-h}" width="${bar}" height="${h}" rx="3" fill="#268161"/>
-          ${d.count && (step>29 || d.count===max && i===points.findIndex(p=>p.count===max)) ? `<text x="${x(i)}" y="${127-h}" text-anchor="middle">${d.count}</text>`:""}
-          ${i%Math.ceil(24/step)===0?`<text x="${x(i)}" y="150" text-anchor="middle">${d.date.slice(-2)}</text>`:""}</g>`;
-      }).join("")}
-      <line x1="0" x2="${w}" y1="135" y2="135" stroke="#d3dfd8"/>
-      ${chartDateLabels(ticks,x,w,172)}</svg>`;
-  }
-  function bars(rows,total) {
-    return rows.map(([title,n])=>`<div class="u-bar"><span>${title}</span><div><i style="width:${total ? 100*n/total : 0}%"></i></div><b>${n}</b><span>${percent(n,total)}</span></div>`).join("");
-  }
-  function render(r) {
-    report=r;
-    $("u-results").hidden=false;
-    $("u-time").textContent="北京时间 · "+cn(Date.now()).slice(11)+" 更新";
-    $("u-metrics").innerHTML=[["访问次数",r.total],["深度体验率",percent(r.deep,r.total)],["平均活跃时长",r.total?duration(r.active/r.total):"—"],["登录点击率",percent(r.login,r.total)]]
-      .map(([name,value])=>`<div><span>${name}</span><strong>${value}</strong></div>`).join("");
-    $("u-count").textContent=`共 ${r.total} 次 · 点击记录查看时间线`;
-    $("u-table").innerHTML= !r.total ? '<p class="u-empty">这个范围内还没有收到游客访问记录。</p>' :
-      `<div class="u-visit u-head"><span>访问编号 / 来源</span><span>进入 / 最近操作</span><span>活跃时长</span><span>浏览 / 操作</span><span>体验深度</span><span>最近使用</span></div>`+
-      (r.visits||[]).map(v=>`<button class="u-visit" data-key="${v.key}">
-        <span><b>#${v.key.slice(0,8).toUpperCase()}</b><small>${sources[v.source]} · ${devices[v.device]}</small></span>
-        <span>${cn(v.start).slice(5)}<small>最近 ${cn(v.last).slice(11)}</small></span>
-        <span>${duration(v.active)}</span><span>${v.pages} 页 / ${v.actions} 次</span>
-        <span><em class="${v.depth}">${depths[v.depth]}</em>${v.gap?" · 缺失":""}</span>
-        <span>${labels[v.latest]||"其他操作"} ›</span></button>`).join("");
-    $("u-page").hidden=r.total<=20;
-    $("u-prev").disabled=offset===0;
-    $("u-next").disabled=offset+20>=r.total;
-    $("u-page-num").textContent=`第 ${1+offset/20} / ${Math.ceil(r.total/20)} 页`;
-    $("u-features").innerHTML=bars(Object.entries(features).map(([k,name])=>[name,r.features[k]||0]).sort((a,b)=>b[1]-a[1]),r.total);
-    $("u-paths").innerHTML=[["交易复盘",r.review,["交易记录","买卖点","展开链路"]],["风险管理",r.risk,["风险工作台","打开模拟","调整持仓"]]].map(([name,counts,steps])=>
-      `<div><h4>${name}</h4>${bars(steps.map((title,i)=>[title,counts[i]]),r.total)}</div>`).join("");
+
+  // The compact view shares the same three panels and keeps the list in reach.
+  function insights() {
+    const active = narrow.matches ? mobile : side;
+    for (const button of box.querySelectorAll("[data-insight]")) {
+      const daily = button.dataset.insight === "daily";
+      button.hidden = daily && !narrow.matches;
+      button.setAttribute("aria-pressed", active === button.dataset.insight);
+      $(button.getAttribute("aria-controls")).hidden = !(daily && !narrow.matches) && active !== button.dataset.insight;
+    }
     trend();
   }
-  async function load(start=0) {
-    const token=++version;
-    const q=new URLSearchParams({days,offset:start});
-    for(const f of ["source","device","feature","depth"]) if($("u-"+f).value)q.set(f,$("u-"+f).value);
-    $("u-status").textContent="读取中…";
+  narrow.addEventListener("change", insights);
+  box.querySelector(".insight-tabs").onclick = e => {
+    const choice = e.target.closest("[data-insight]")?.dataset.insight;
+    if (!choice) return;
+    if (narrow.matches) mobile = choice;
+    else side = choice;
+    insights();
+  };
+
+  function highlight(index) {
+    if (!report?.daily.length) return;
+    const n = report.daily.length;
+    point = Math.max(0, Math.min(n - 1, index));
+    const d = report.daily[point];
+    const label = `${d.date.slice(5).replace("-", "/")} · ${d.count ? count(d.count) + " 次" : "暂无记录"}`;
+    $("u-point").textContent = label;
+    plot.querySelector(".current")?.classList.remove("current");
+    plot.querySelectorAll("g")[point]?.classList.add("current");
+    plot.setAttribute("aria-valuenow", point + 1);
+    plot.setAttribute("aria-valuetext", d.date + "，" + (d.count ? count(d.count) + " 次" : "暂无记录"));
+  }
+
+  function trend() {
+    const w = plot.clientWidth, h = plot.clientHeight;
+    if (!report || !w || !h || $("u-results").hidden || !report.daily.length) return;
+    const points = report.daily;
+    const step = w / points.length, bar = Math.min(44, step * .56);
+    const max = Math.max(1, ...points.map(d => d.count));
+    const x = i => (i + .5) * step;
+    const ticks = chartMonthTicks(points.map(d => d.date));
+    const months = chartDateRows(ticks, x, w, h - 4);
+    const baseline = h - 43 - months.extra;
+    const height = baseline - 25;
+    const peak = points.findIndex(d => d.count === max);
+    const guides = [0, .5, 1].map(f => baseline - f * height);
+    plot.setAttribute("aria-valuemax", points.length);
+    plot.innerHTML = `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">
+      ${guides.map(y => `<path class="grid-line" d="M0 ${y}H${w}"/>`).join("")}
+      ${points.map((d, i) => {
+        const size = height * d.count / max;
+        const label = count(d.count);
+        const half = label.length * 4 + 1;
+        const tx = Math.max(half, Math.min(w - half, x(i)));
+        const tick = i % Math.ceil(24 / step) === 0 && x(i) >= 7 && x(i) <= w - 7;
+        return `<g>
+          <rect x="${x(i) - bar / 2}" y="${baseline - size}" width="${bar}" height="${size}" rx="${Math.min(4, bar / 3)}"/>
+          ${d.count && (step > 2 * half + 6 || i === peak) ? `<text class="bar-label" x="${tx}" y="${baseline - size - 8}">${label}</text>` : ""}
+          ${tick ? `<text x="${x(i)}" y="${baseline + 18}">${d.date.slice(-2)}</text>` : ""}
+        </g>`;
+      }).join("")}
+      ${months.labels}</svg>`;
+    highlight(point);
+  }
+
+  plot.setAttribute("role", "slider");
+  plot.setAttribute("aria-label", "每日访问次数，按左右方向键查看");
+  plot.setAttribute("aria-valuemin", 1);
+  plot.tabIndex = 0;
+  function inspect(e) {
+    if (!report) return;
+    const bounds = plot.getBoundingClientRect();
+    highlight(Math.floor((e.clientX - bounds.left) / bounds.width * report.daily.length));
+  }
+  plot.onpointerdown = inspect;
+  plot.onpointermove = inspect;
+  plot.onpointerleave = e => {
+    if (e.pointerType === "mouse" && document.activeElement !== plot && report) highlight(report.daily.length - 1);
+  };
+  plot.onkeydown = e => {
+    if (!report) return;
+    const positions = {
+      Home: 0, End: report.daily.length - 1, ArrowLeft: point - 1, ArrowDown: point - 1,
+      ArrowRight: point + 1, ArrowUp: point + 1,
+    };
+    if (!(e.key in positions)) return;
+    e.preventDefault();
+    highlight(positions[e.key]);
+  };
+  new ResizeObserver(trend).observe(plot);
+
+  function bars(rows, total) {
+    return rows.map(([name, n]) => `<div class="u-bar">
+      <span>${name}</span><div><i style="width:${total ? 100 * n / total : 0}%"></i></div>
+      <b>${count(n)}</b><span>${percent(n, total)}</span>
+    </div>`).join("");
+  }
+
+  function visits(r) {
+    $("u-count").textContent = `共 ${count(r.total)} 次`;
+    $("visits-header").hidden = !r.total;
+    $("u-table").innerHTML = !r.total ? `<p class="empty u-empty">${reset.hidden
+      ? "这个时段还没有游客访问记录。" : "没有符合筛选条件的访问记录。"}</p>` :
+      `<div class="u-visit u-head"><span>访问编号 / 来源</span><span>进入 / 最近操作</span><span>活跃时长</span>
+        <span>浏览 / 操作</span><span>体验深度</span><span>最近使用</span></div>` +
+      r.visits.map(v => `<button class="u-visit" data-key="${v.key}" aria-haspopup="dialog">
+        <span class="visit-id"><b>#${v.key.slice(0, 8).toUpperCase()}</b><small>${sources[v.source]} · ${devices[v.device]}</small></span>
+        <span class="timestamps">${cn(v.start).slice(5)}<small>最近 ${cn(v.last).slice(11)}</small></span>
+        <span class="active-time">${duration(v.active)}</span>
+        <span class="steps">${v.pages} 页 / ${v.actions} 次</span>
+        <span class="visit-depth">${depth(v)}${v.gap ? '<small class="warning">记录不全</small>' : ""}</span>
+        <span class="latest">${labels[v.latest] || "其他操作"}</span>
+      </button>`).join("");
+    $("u-footer").hidden = $("u-page").hidden = r.total <= 20;
+    $("u-back").disabled = $("u-prev").disabled = offset === 0;
+    $("u-forward").disabled = $("u-next").disabled = offset + 20 >= r.total;
+    $("u-footer").querySelector("span").textContent = $("u-page-num").textContent =
+      `${1 + offset / 20} / ${Math.ceil(r.total / 20)}`;
+  }
+
+  function render(r) {
+    report = r;
+    point = r.daily.length - 1;
+    $("u-results").hidden = false;
+    $("u-foot-time").textContent = $("u-time").textContent = "北京时间 " + cn(Date.now()).slice(11, 16) + " 更新";
+    const active = r.total ? duration(r.active / r.total).replace(/分|秒/g, unit => `<small>${unit}</small>`) : "—";
+    const metrics = [["访问次数", count(r.total)], ["深度体验率", percent(r.deep, r.total)],
+      ["平均活跃时长", active], ["登录点击率", percent(r.login, r.total)]];
+    $("u-metrics").innerHTML = metrics.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("");
+    visits(r);
+    box.querySelector(".insights").hidden = !r.total;
+    if (!r.total) return;
+    $("u-features").innerHTML = bars(Object.entries(features).map(([k, name]) => [name, r.features[k] || 0])
+      .sort((a, b) => b[1] - a[1]), r.total);
+    $("u-paths").innerHTML = [
+      ["交易复盘", r.review, ["交易记录", "买卖点", "展开链路"]],
+      ["风险管理", r.risk, ["风险工作台", "打开模拟", "调整持仓"]],
+    ].map(([name, counts, steps]) =>
+      `<div><h3>${name}</h3>${bars(steps.map((title, i) => [title, counts[i]]), r.total)}</div>`).join("");
+    insights();
+  }
+
+  async function load(start = 0, fromFooter = false) {
+    const token = ++version;
+    const q = new URLSearchParams({ days, offset: start });
+    for (const [k, v] of filters()) q.set(k, v);
+    $("u-results").setAttribute("aria-busy", "true");
+    $("u-status").textContent = "正在读取访问记录…";
     try {
-      const data=await authAPI("/api/admin/usage/visits?"+q);
-      if(token!==version)return;
-      if(start && start>=data.total)return load();
-      offset=start;
-      $("u-status").textContent="";
+      const data = await authAPI("/api/admin/usage/visits?" + q);
+      if (token !== version) return;
+      if (start && start >= data.total) return load();
+      offset = start;
+      $("u-status").textContent = "";
       render(data);
-    } catch(e) {
-      if(token!==version)return;
-      $("u-results").hidden=true;
-      $("u-status").textContent=e.message;
+      if (fromFooter && !box.hidden) {
+        const title = $("visits-title");
+        title.tabIndex = -1;
+        title.focus({preventScroll: true});
+        title.scrollIntoView({block: "start"});
+      }
+    } catch (e) {
+      if (token !== version) return;
+      $("u-results").hidden = true;
+      $("u-status").textContent = e.message;
+      $("u-foot-time").textContent = $("u-time").textContent = "";
+    } finally {
+      if (token === version) $("u-results").setAttribute("aria-busy", "false");
     }
   }
-  box.addEventListener("click",e=>{
-    const button=e.target.closest("button");
-    if(!button)return;
-    if(button.dataset.key)detail(button.dataset.key);
-    if(button.dataset.days){
-      days=Number(button.dataset.days);
-      box.querySelectorAll("[data-days]").forEach(b=>b.setAttribute("aria-pressed",b===button));
+  $("u-table").onclick = e => {
+    const visit = e.target.closest("[data-key]");
+    if (visit) detail(visit.dataset.key);
+  };
+  const ranges = box.querySelectorAll("[data-days]");
+  for (const button of ranges) {
+    button.onclick = () => {
+      days = Number(button.dataset.days);
+      for (const b of ranges) b.setAttribute("aria-pressed", b === button);
       load();
-    }
-  });
-  $("u-prev").onclick=()=>load(offset-20);
-  $("u-next").onclick=()=>load(offset+20);
-  $("u-refresh").onclick=()=>load();
-  box.onchange=()=>load();
-  new ResizeObserver(trend).observe($("u-trend"));
+    };
+  }
+  reset.onclick = () => {
+    for (const id of fields) $("u-" + id).value = "";
+    load();
+  };
+  $("u-prev").onclick = () => load(offset - 20);
+  $("u-next").onclick = () => load(offset + 20);
+  $("u-back").onclick = () => load(offset - 20, true);
+  $("u-forward").onclick = () => load(offset + 20, true);
+  $("u-refresh").onclick = () => load();
   load();
 })();

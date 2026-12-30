@@ -45,6 +45,13 @@ func Upsert(ctx context.Context, tx *sql.Tx, item *Trade) error {
 	return err
 }
 
+// SetNote changes only the manual trade's note. Broker lots retain their own
+// original notes independently of the review for the whole closing.
+func SetNote(ctx context.Context, tx *sql.Tx, id, note string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE trades SET note=? WHERE id=? AND ibkr_close_id=''", note, id)
+	return err
+}
+
 func ClosingID(ctx context.Context, tx *sql.Tx, id string) (string, error) {
 	var closeID string
 	err := tx.QueryRowContext(ctx, "SELECT ibkr_close_id FROM trades WHERE id=?", id).Scan(&closeID)

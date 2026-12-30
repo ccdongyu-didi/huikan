@@ -1,3 +1,4 @@
+const openView = require("./navigation.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 (async () => {
@@ -11,10 +12,12 @@ const assert = require("node:assert/strict");
       const base = process.argv[2];
       assert.equal((await (await page.request.get(base+"/api/health")).json()).status,"ok");
       await page.goto(base);
+      await page.waitForSelector("#log-view");
+      await openView(page, "overview");
       await page.waitForSelector("#stats-section");
       assert.equal(await page.isVisible("#trades-section"),false);
       assert.equal(await page.isVisible("#new-trade"),false);
-      await page.click('[data-view="trades"]:visible');
+      await openView(page, "trades");
       await page.waitForSelector("#trade-search");
       assert.equal(await page.isVisible("#journal-view"),false);
       assert.equal(await page.isVisible("#new-trade"),true);

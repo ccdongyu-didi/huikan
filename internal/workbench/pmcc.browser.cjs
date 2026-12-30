@@ -1,3 +1,4 @@
+const openView = require("./navigation.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 
@@ -12,7 +13,7 @@ const assert = require("node:assert/strict");
       const base = process.argv[2];
       assert.equal((await (await page.request.get(base+"/api/health")).json()).status,"ok");
       await page.goto(base+"/#pmcc");
-      const go = view => page.click('[data-view="'+view+'"]:visible');
+      const go = view => openView(page, view);
       await page.waitForSelector("#pmcc-pane-holdings");
       assert.match(await page.innerText("#pmcc-total-pnl"),/999/);
       await page.click('[data-pmcc-pane="scenario"]');

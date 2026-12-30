@@ -12,7 +12,7 @@ function chartMonthTicks(dates) {
   });
 }
 
-function chartDateLabels(ticks, x, width, y, scale = 1) {
+function chartDateLabels(ticks, x, width, y, scale = 1, deferredTicks) {
   const visible = [];
   const labelWidth = (label) => Array.from(label).reduce((sum, char) => sum + (/^[0-9-]$/.test(char) ? 7 : 12), 8);
   // At an edge the first label is clamped inward. Reserve room for January
@@ -29,12 +29,27 @@ function chartDateLabels(ticks, x, width, y, scale = 1) {
     const compact = tick.priority === 3 && yearWidth >= 40 && yearWidth < natural;
     const half = (compact ? yearWidth : natural) / 2;
     const position = Math.min(width - half, Math.max(half, x(tick.index)));
-    if (visible.some((label) => Math.abs(label.position - position) < label.half + half + separation)) continue;
+    if (visible.some((label) => Math.abs(label.position - position) < label.half + half + separation)) {
+      if (tick.priority >= 2) deferredTicks?.push(tick);
+      continue;
+    }
     visible.push({ ...tick, position, half, compact });
   }
   return visible.sort((a, b) => a.index - b.index).map(({ label, position, priority, compact, half }) =>
     `<text x="${position}" y="${y}" text-anchor="middle" ${compact ? `textLength="${2*half}" lengthAdjust="spacingAndGlyphs"` : ""} class="chart-label chart-date-month${priority >= 2 ? " is-key-month" : ""}">${label}</text>`
   ).join("");
+}
+
+// An interval can start just before a quarter or a new year. Give coincident
+// priority labels a second line, leaving their underlying data points aligned.
+function chartDateRows(ticks, x, width, baseline) {
+  const deferred = [];
+  const labels = chartDateLabels(ticks, x, width, baseline, 1, deferred);
+  if (!deferred.length) return { labels, extra: 0 };
+  return {
+    labels: chartDateLabels(ticks, x, width, baseline - 18) + chartDateLabels(deferred, x, width, baseline),
+    extra: 18
+  };
 }
 
 function accountSeriesPath(points, metric, x, y) {

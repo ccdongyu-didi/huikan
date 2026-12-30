@@ -1,3 +1,4 @@
+const openView = require("./navigation.cjs");
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
 
@@ -35,11 +36,13 @@ const assert=require("node:assert/strict");
     await call("login",admin);
     // A real session cookie must never accompany the guest event POST.
     await page.goto(base+"/guest#risk");
+    await page.click("#risk-stress-panel > summary");
     await page.waitForSelector("#risk-grid [data-cell]");
     const stored=()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem("huikan.guest.visit")));
     const first=await stored();
     assert.equal(first.seq,1);
     await page.reload();
+    await page.click("#risk-stress-panel > summary");
     await page.waitForSelector("#risk-grid [data-cell]");
     assert.equal((await stored()).id,first.id);
     const [second]=await Promise.all([ctx.waitForEvent("page"),page.evaluate(()=>{window.open("/guest","_blank");})]);
@@ -53,7 +56,7 @@ const assert=require("node:assert/strict");
     await page.click('#risk-plan [data-act="plus"]');
     await page.click('[data-view="calendar"]:visible');
     await page.click("#calendar-prev");
-    await page.click('[data-view="trades"]:visible');
+    await openView(page, "trades");
     await page.click("#position-open");
     await page.click("#position-closed");
     const loginHit=page.waitForRequest(r=>r.url().endsWith("/telemetry/guest") && r.postDataJSON().events.some(e=>e.code==="login"));
@@ -71,12 +74,18 @@ const assert=require("node:assert/strict");
     await page.click("#u-table button");
     await page.waitForSelector("#u-events li");
     const detail=await page.innerText("#u-events");
-    for(const label of ["进入风险工作台","打开模拟调仓","调整模拟持仓","进入盈亏日历","点击登录工作台"]) assert(detail.includes(label),detail);
+    for(const label of ["进入风险工作台","打开模拟调仓","调整模拟持仓","进入复盘日历","点击登录工作台"]) assert(detail.includes(label),detail);
     assert(!detail.includes("进入复盘总览"),detail);
     assert(!detail.includes("序号有缺口"),detail);
     assert.equal(await page.locator("#u-events li").filter({hasText:"调整模拟持仓"}).count(),1);
     await page.click("#u-close");
-    await page.selectOption("#u-feature","");
+    assert.equal(await page.inputValue("#u-feature"), "size");
+    assert(await page.evaluate(()=>document.activeElement.matches("#u-table button")));
+    await page.selectOption("#u-device","other");
+    await page.waitForSelector("#u-table .u-empty");
+    await page.click("#u-reset");
+    await page.waitForSelector("#u-table button");
+    for (const f of ["device","feature"]) assert.equal(await page.inputValue("#u-"+f),"");
     for(const width of [1360,390]){
       await page.setViewportSize({width,height:900});
       for(const d of [1,30,7]){
@@ -86,6 +95,17 @@ const assert=require("node:assert/strict");
         await page.waitForFunction(n=>document.querySelectorAll("#u-trend rect").length===n,d);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"overflow at "+width);
       }
+      await page.locator("#u-trend").press("Home");
+      assert.equal(await page.getAttribute("#u-trend","aria-valuenow"),"1");
+      await page.locator("#u-trend").press("ArrowRight");
+      assert.equal(await page.getAttribute("#u-trend","aria-valuenow"),"2");
+      await page.click('[data-insight="paths"]');
+      assert.equal(await page.locator("#u-paths .u-bar").count(),6);
+      assert.equal(await page.isVisible("#u-trend"),width>820);
+      await page.click('[data-insight="features"]');
+      assert(await page.isVisible("#u-features"));
+      if(width<=820)await page.click('[data-insight="daily"]');
+      await page.waitForSelector("#u-trend svg");
       if(process.env.QA_DIR)await page.screenshot({path:process.env.QA_DIR+"/admin"+width+".png",fullPage:true});
       await page.click("#u-table button");
       await page.waitForSelector("#u-events li");
@@ -100,9 +120,9 @@ const assert=require("node:assert/strict");
     await page.click('[data-panel="usage"]');
     await page.waitForSelector("#u-trend svg");
     // The admin chart must preserve both year labels on narrow screens.
+    let now = Date.UTC(2027,0,3);
     await page.route("**/api/admin/usage/visits?*",async route=>{
       const response=await route.fetch(),data=await response.json();
-      const now = Date.UTC(2027,0,3);
       data.daily.forEach((d,i)=>d.date=new Date(now-(data.daily.length-i-1)*86400000).toISOString().slice(0,10));
       await route.fulfill({response,json:data});
     });
@@ -112,18 +132,24 @@ const assert=require("node:assert/strict");
         document.querySelector("#u-trend").textContent.includes("2027年"),n);
       assert((await page.locator("#u-trend").textContent()).includes("2026年"));
     }
+    now=Date.UTC(2027,3,2);
+    await page.setViewportSize({width:320,height:680});
+    await page.click('[data-days="30"]');
+    await page.waitForFunction(()=>document.querySelector("#u-trend").textContent.includes("4月"));
+    assert((await page.locator("#u-trend").textContent()).includes("2027年3月"));
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     // Exercise rollover without sending a forged clock to the server.
     await page.route("**/telemetry/guest",route=>route.fulfill({status:204}));
     await page.clock.setFixedTime(new Date("2026-12-31T23:59:55+08:00"));
     await page.goto(base+"/guest");
-    await page.waitForSelector("#trade-count");
+    await page.waitForSelector("#log-view #words[readonly]");
     const old=(await stored()).id;
     await page.clock.setFixedTime(new Date("2027-01-01T00:00:01+08:00"));
     await page.click('[data-view="calendar"]:visible');
     const today=(await stored()).id;
     assert.notEqual(today,old);
     await page.clock.setFixedTime(new Date("2027-01-01T00:30:01+08:00"));
-    await page.click('[data-view="trades"]:visible');
+    await openView(page, "trades");
     assert.notEqual((await stored()).id,today);
     // Keep the simulated outage separate from late 204 responses on the rollover page.
     const degraded=await ctx.newPage();

@@ -39,7 +39,7 @@ func memberFixture(t *testing.T, base string) *authServer {
 	}
 	return &authServer{usage: newUsage(db), db: db, origin: origin, members: members, next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/favicon.ico", "/assets/usage.js", "/assets/usage.css", "/assets/charts.js":
+		case "/favicon.ico", "/assets/admin.js", "/assets/usage.js", "/assets/usage.css", "/assets/charts.js":
 			serveApp(w, r)
 			return
 		}
@@ -77,6 +77,18 @@ func TestMemberIsolation(t *testing.T) {
 	const sw = "/api/workspace/switch"
 	const trades = "/api/trades"
 	const agent = "/api/agent"
+	patchNote := func(user, scope string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("PATCH", base+trades+"/identical", strings.NewReader(`{"note":"个人笔记"}`))
+		r.Header.Set("Origin", base)
+		r.Header.Set("X-Workspace", scope)
+		r.AddCookie(&http.Cookie{Name: a.cookieName(), Value: user})
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("note PATCH: %d, want %d: %s", w.Code, want, w.Body)
+		}
+	}
 	page := call(one, "", "/", "", 200).Body.String()
 	if strings.Contains(page, `href="/admin"`) || !strings.Contains(page, `data-workspace="2-true"`) {
 		t.Fatal("wrong workspace")
@@ -113,6 +125,8 @@ func TestMemberIsolation(t *testing.T) {
 		}
 	}
 	checkDemo()
+	patchNote("", "", 401)
+	patchNote(one, "2-true", 403)
 	call(one, "", trades, "{}", 403)
 	call(one, "", "/api/import/ibkr", "{}", 403)
 	call(one, "2-true", sw, "{}", 204)
@@ -150,8 +164,13 @@ func TestMemberIsolation(t *testing.T) {
 		call(user, "", "/api/import/ibkr/sync", "{}", 403)
 		call(user, "", "/api/admin/invites", "{}", 403)
 	}
+	patchNote(one, "2-true", 409)
+	patchNote(one, "2-false", 204)
 	for user, asset := range map[string]string{one: "ONE", two: "TWO"} {
 		scope := map[string]string{one: "2-false", two: "3-false"}[user]
+		if got := call(user, scope, trades, "", 200).Body.String(); strings.Contains(got, "个人笔记") != (user == one) {
+			t.Fatal("review note outside its workspace")
+		}
 		if got := call(user, scope, chain+"identical", "", 200).Body.String(); !strings.Contains(got, `"asset":"`+asset+`"`) || !strings.Contains(got, "missing_open") {
 			t.Fatal(got)
 		}

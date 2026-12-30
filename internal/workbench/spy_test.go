@@ -71,6 +71,23 @@ func TestSPYChartUsesCompleteBackupCandlesWhenPrimaryIsEmpty(t *testing.T) {
 	}
 }
 
+func TestJournalCandleSessions(t *testing.T) {
+	// The chart may include prior prices, but the replay calendar is limited
+	// to the requested range. Jan 1 and the weekend are not missing quotes.
+	r := httptest.NewRequest(http.MethodGet, "/api/market/candles?symbol=SPY&from=2025-12-31&to=2026-01-05&sessions=1", nil)
+	r = r.WithContext(context.WithValue(r.Context(), workspaceIdentity{}, identity{Demo: true}))
+	w := httptest.NewRecorder()
+	serveMarketCandles(w, r, "")
+	var result struct {
+		Source   string
+		Sessions []string
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != http.StatusOK ||
+		result.Source != "模拟日线" || strings.Join(result.Sessions, ",") != "2025-12-31,2026-01-02,2026-01-05" {
+		t.Fatalf("journal sessions: HTTP %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestDecodeMarketCandlesChecksSymbolAndSortsDates(t *testing.T) {
 	const payload = `{"data":{"symbol":"AAPL","tradesTable":{"rows":[
 		{"date":"11/04/2026","open":"$100","high":"$110","low":"$99","close":"$108"},

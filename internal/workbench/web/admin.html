@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  {{template "page-head"}}
+  <title>系统管理 · 回看</title>
+  <link rel="stylesheet" href="/assets/usage.css">
+  <script src="/assets/session.js"></script>
+  <script defer src="/assets/admin.js"></script>
+  <script defer src="/assets/charts.js"></script>
+  <script defer src="/assets/usage.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-nav">
+      <a class="brand" href="/" aria-label="回看首页">{{template "brand"}}</a>
+      <nav class="workspace-nav" aria-label="系统管理">
+        <button data-panel="usage" aria-controls="usage" aria-current="page">游客分析</button>
+        <button data-panel="invite-panel" aria-controls="invite-panel">邀请码</button>
+        <button data-panel="accounts" aria-controls="accounts">用户管理</button>
+      </nav>
+      <div class="admin-tools">
+        <a href="/" aria-label="返回工作台" title="返回工作台">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m6-6-6 6 6 6"/></svg>
+          <span>返回工作台</span>
+        </a>
+        <button data-logout aria-label="退出登录" title="退出登录">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div id="notice" role="alert"></div>
+    <section id="usage" aria-label="游客分析">
+      <div class="page-head">
+        <div class="inline">
+          <h1>游客分析</h1>
+          <span id="u-time"></span>
+          <button class="icon-button" id="u-refresh" aria-label="刷新" title="刷新">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M4 19v-5h5m-5 0a8.2 8.2 0 0 0 16-1M20 10a8.2 8.2 0 0 0-16 1"/></svg>
+          </button>
+        </div>
+        <div class="u-range" role="group" aria-label="按北京时间选择范围">
+          <button data-days="1" aria-pressed="false">今天</button>
+          <button data-days="7" aria-pressed="true">近 7 天</button>
+          <button data-days="30" aria-pressed="false">近 30 天</button>
+        </div>
+      </div>
+      <div class="u-filters" role="group" aria-label="筛选访问">
+        <button id="u-reset" hidden>清除筛选</button>
+      </div>
+      <p id="u-status" role="status">正在加载访问记录…</p>
+      <div id="u-results" hidden>
+        <dl class="u-metrics" id="u-metrics"></dl>
+        <div class="insights">
+          <div class="trend-head">
+            <h2>每日访问</h2>
+            <span id="u-point"></span>
+          </div>
+          <div class="text-tabs insight-tabs" role="group" aria-label="分析视图">
+            <button data-insight="daily" aria-controls="u-trend">每日访问</button>
+            <button data-insight="features" aria-controls="u-features">功能覆盖</button>
+            <button data-insight="paths" aria-controls="u-paths">体验路径</button>
+          </div>
+          <div id="u-trend"></div>
+          <div id="u-features"></div>
+          <div id="u-paths" hidden></div>
+        </div>
+        <section class="visits" aria-labelledby="visits-title">
+          <div class="row" id="visits-header">
+            <div class="inline">
+              <h2 id="visits-title">最近访问</h2>
+              <span id="u-count"></span>
+            </div>
+            <div id="u-page" class="inline">
+              <button class="icon-button" id="u-prev" aria-label="上一页" title="上一页">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+              </button>
+              <span id="u-page-num"></span>
+              <button class="icon-button" id="u-next" aria-label="下一页" title="下一页">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="u-table"></div>
+          <div id="u-footer" class="row" hidden>
+            <button id="u-back">上一页</button>
+            <span class="muted"></span>
+            <button id="u-forward">下一页</button>
+          </div>
+        </section>
+      </div>
+      <details class="definitions">
+        <summary>统计口径 <span class="muted" id="u-foot-time"></span></summary>
+        <p>每次访问单独计数，同一人可以有多次访问。按北京时间统计，今天的数据仍在更新。仅保留最近 90 天收到的匿名记录，管理员体验游客模式也会计入。</p>
+        <p>活跃时长只计算页面可见且最近 60 秒内有交互的时间。闲置 30 分钟或跨过北京时间零点会开始一次新访问。设备根据屏幕和输入方式估计。</p>
+        <p>访问至少 3 个不同页面，或展开交易链路、选择压力情景、调整模拟持仓，即计为深度体验。只看一页、没有主动操作且活跃不足 15 秒，暂列为快速离开。</p>
+        <p>功能覆盖按使用过该功能的访问计数。体验路径统计同次访问中按顺序完成的步骤。占比以筛选后的全部访问为分母。登录点击率只记录按钮点击，不代表成功登录。</p>
+        <p>空白日期表示未收到记录。拦截上报、断网或关闭页面可能造成缺失，最后操作时间不代表退出时间。</p>
+      </details>
+      <dialog id="u-detail" aria-labelledby="u-visit-title">
+        <div class="row drawer-head">
+          <h2 id="u-visit-title">访问时间线</h2>
+          <button id="u-close" class="icon-button" aria-label="关闭" autofocus>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div id="u-events"></div>
+      </dialog>
+    </section>
+    <section hidden id="invite-panel" aria-labelledby="invite-title">
+      <div class="page-head">
+        <h1 id="invite-title">邀请码</h1>
+        <button id="create" class="button-primary">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>生成邀请码
+        </button>
+      </div>
+      <div class="text-tabs" id="invite-filter" role="group" aria-label="按邀请码状态筛选"></div>
+      <div id="invites" class="records"></div>
+      <dialog id="secret" aria-labelledby="secret-title" aria-describedby="secret-info">
+        <h2 id="secret-title">邀请码已生成</h2>
+        <p id="secret-info">完整邀请码只显示这一次，请复制后私下分享。</p>
+        <code id="code"></code>
+        <div class="inline">
+          <button id="close" class="secondary">完成</button>
+          <button id="copy" class="button-primary" autofocus>复制邀请码</button>
+        </div>
+        <p id="copy-status" role="status"></p>
+      </dialog>
+    </section>
+    <section hidden id="accounts" aria-labelledby="accounts-title">
+      <div class="page-head">
+        <h1 id="accounts-title">用户管理</h1>
+        <label class="search">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.3"/><path d="m16 16 5 5"/></svg>
+          <input id="user-search" type="search" autocomplete="off" aria-label="搜索用户名" placeholder="搜索用户名">
+        </label>
+      </div>
+      <div class="text-tabs" id="user-filter" role="group" aria-label="按用户状态筛选"></div>
+      <div id="users" class="records"></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -76,7 +76,7 @@ func (v *session) add(e Event, details bool) {
 	f := features[e.Code]
 	v.seen[f] = true
 	switch e.Code {
-	case "overview", "trades", "risk", "spy", "calendar", "leaps":
+	case "journal", "overview", "trades", "risk", "spy", "calendar", "leaps":
 		v.Pages++
 		v.pageSet[f] = true
 	default:

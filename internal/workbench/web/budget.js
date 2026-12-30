@@ -23,13 +23,13 @@ function budgetResults(report, targets) {
     for (const [i, col] of (stress.columns || []).entries()) {
       const point = stress.points[i];
       let change = point?.change;
-      if (targets && complete && !point?.invalid) {
+      if (targets && complete && point && !point.invalid) {
         change = stress.contracts.reduce((sum, c) => {
           const size = targets.get(c.id);
           return sum + (size == null ? c.changes[i] : c.changes[i] * (size / Math.abs(c.quantity)));
         }, 0);
       }
-      const valid = !point?.invalid && Number.isSafeInteger(cents(change));
+      const valid = !point?.invalid && Number.isFinite(change) && Number.isSafeInteger(cents(change));
       if (!valid) issues.push(col.days + " 天无法估值");
       const pnl = valid && stress.covered ? cents(change) : null;
       const value = complete && pnl != null ? cents(nav) + pnl : null;
@@ -43,7 +43,127 @@ function budgetResults(report, targets) {
   return { room, rows, issues, worst, periods };
 }
 
+// A common zero point keeps actual and simulated headroom comparable at every horizon.
+function setupBudgetRuler(el, escapeHTML) {
+  const amounts = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+  const money = (cents) => (cents == null ? "—" : amounts.format(cents / 100));
+  const diff = (cents) => (cents > 0 ? "+" : "") + money(cents);
+  const plot = el("ruler");
+  let selected;
+  function lead(room, floor, fallback, worst, periods, simulated) {
+    const value = (n) => `<strong class="num ${n < 0 ? "loss" : ""}">${money(Math.abs(n))}</strong>`;
+    if (floor == null) return "设置最低净值，查看压力情景下的余量。";
+    if (room === 0) return "实际净值已触及底线。";
+    if (room < 0) return `实际净值已低于底线 ${value(room)}。`;
+    const basis = fallback ? "历史情景 · " : simulated ? "按实际仓位，" : "";
+    if (worst == null) return "数据不足，暂时无法判断整体风险。";
+    const label = periods.split("、").length === 3 ? "三种情景均" : periods + "情景";
+    if (worst === 0) return `${basis}${label}触及底线。`;
+    if (worst < 0) return `${basis}${label}低于底线 ${value(worst)}。`;
+    return `${basis}三种情景均通过，最小余量 ${value(worst)}。`;
+  }
+  function render({ basis, latestNav, room, fallback, rows, worst, periods, simulated, half, partial }) {
+    const { nav, date, floor } = basis;
+    el("lead").innerHTML = lead(room, floor, fallback, worst, periods, simulated);
+    el("budget-room").textContent = diff(room);
+    el("budget-room").className = "num" + (room != null && room <= 0 ? " loss" : "");
+    el("budget-nav").textContent = money(latestNav == null ? null : budgetCents(latestNav));
+    el("budget-floor").textContent = floor == null ? "未设置" : money(floor);
+    if (floor == null) return;
+    const base = Number.isFinite(nav) ? budgetCents(nav) : null;
+    const current = {
+      name: fallback ? "历史基准" : "当前",
+      date,
+      value: base,
+      left: base == null ? null : base - floor,
+    };
+    const readings = [current, ...rows];
+    const positions = readings
+      .concat(simulated?.rows || [])
+      .map((r) => r.left)
+      .filter(Number.isFinite);
+    const min = Math.min(0, ...positions),
+      max = Math.max(0, ...positions);
+    const padding = (max - min) * 0.15 || 1;
+    const at = (n) => (100 * (n - min + padding)) / (max - min + 2 * padding);
+    const zero = at(0);
+    if (!rows.some((r) => r.days === selected)) {
+      selected = (
+        rows.find((r) => worst != null && r.left === worst) ||
+        rows.find((r) => r.days === 30) ||
+        rows[0]
+      )?.days;
+    }
+    const bar = (left, next, isBase) => {
+      if (left == null) return `<span class="skip small">${partial ? "仅部分覆盖" : "数据不足"}</span>`;
+      const width = Math.abs(at(left) - zero);
+      const kind = left < 0 ? " gapbar" : isBase ? " solid" : "";
+      return `<span class="ruler" aria-hidden="true">
+       ${width ? `<i class="barpos${kind}" style="--at:${Math.min(zero, at(left))}%;--space:${width}%"></i>` : ""}
+       ${next == null ? "" : `<i class="halfmark" style="left:${at(next)}%"></i>`}
+       <i class="zeroat" style="left:${zero}%"></i></span>`;
+    };
+    const rowHTML = (row, i) => {
+      const isBase = i === 0;
+      const next = simulated?.rows[i - 1]?.left;
+      const cells = `<span class="enddate"><b>${escapeHTML(row.name)}</b><small>${escapeHTML(row.date || "—")}</small></span>
+        <span class="totalnum num">${money(row.value)}</span>
+        ${bar(row.left, next, isBase)}
+        <span class="leftnum num${row.left < 0 ? " loss" : ""}">${diff(row.left)}</span>
+        ${simulated ? `<span class="newnum num">${isBase ? "不变" : diff(next)}</span>` : ""}`;
+      return isBase
+        ? `<div class="bLine actualrow">${cells}</div>`
+        : `<button type="button" class="bLine" data-term="${i - 1}" aria-pressed="${row.days === selected}">${cells}</button>`;
+    };
+    const header = `<div class="bLine headcols"><span>时点</span><span>净值</span>
+        <span class="baseaxis" style="--alignment:${zero}%">${positions.length ? "<i>底线</i>" : ""}</span>
+        <span>实际仓位余量</span>${simulated ? `<span class="trialhead">${half ? "减半" : "模拟"}后余量</span>` : ""}</div>`;
+    plot.classList.toggle("isTrying", !!simulated);
+    plot.innerHTML = header + readings.map(rowHTML).join("");
+    function read() {
+      const i = rows.findIndex((r) => r.days === selected);
+      const row = rows[i],
+        next = simulated?.rows[i];
+      const detail = el("reading");
+      detail.hidden = !row;
+      if (!row) return;
+      const field = (label, text, hot = false) =>
+        `<span${hot ? ' class="hot"' : ""}>${label} <b class="num">${text}</b></span>`;
+      detail.innerHTML =
+        field(escapeHTML(row.name) + " · " + (partial ? "已覆盖持仓损益" : "情景损益"), diff(row.pnl)) +
+        (row.value == null ? "" : field("情景净值", money(row.value))) +
+        (next?.value == null
+          ? ""
+          : field("模拟净值", money(next.value), true) + field("余量变化", diff(next.left - row.left), true));
+    }
+    plot.onclick = (event) => {
+      const button = event.target.closest("[data-term]");
+      if (!button) return;
+      selected = rows[Number(button.dataset.term)].days;
+      for (const b of plot.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === button));
+      read();
+    };
+    read();
+    el("half-note").textContent = !simulated
+      ? ""
+      : (half ? "各合约张数减半，奇数向下取整（1 张变为 0 张）。" : "使用下方压力测试中的模拟张数。") +
+        "当前净值不变，仅作模拟。";
+  }
+  return {
+    render,
+    reset() {
+      selected = undefined;
+    },
+  };
+}
+
 function setupRiskBudget({ el, apiRequest, escapeHTML, onChange }) {
+  const ruler = setupBudgetRuler(el, escapeHTML);
   const panel = el("budget"), form = el("budget-form"), input = el("floor");
   const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
   const usd = n => n == null ? "—" : dollars.format(n / 100);
@@ -63,13 +183,13 @@ function setupRiskBudget({ el, apiRequest, escapeHTML, onChange }) {
     const { rows, worst, periods, issues } = budgetResults(basis);
     const room = Number.isFinite(nav) && floor != null ? budgetCents(nav) - floor : null;
     const asOf = el("budget-asof");
-    panel.classList.toggle("no-floor", floor == null);
+    el("budget-detail").hidden = floor == null;
     el("budget-scenario").hidden = floor == null;
-    asOf.hidden = floor == null;
+    asOf.hidden = !fallback;
     el("budget-method").hidden = false;
     asOf.classList.toggle("negative", !!fallback);
     asOf.textContent = fallback
-      ? "数据滞后 · 历史情景 " + fallback.date + "（美东） · 目标 " + target
+      ? "数据滞后 · 历史情景 " + fallback.date + "（美东） · 目标 " + target + " · "
       : "目标交易日 " + target + "（美东）";
     const matched = !fallback && simulation && stress && stress.date === target && simulation.key === sizingKey(scope, stress);
     const simulated = matched ? budgetResults(report, simulation.targets) : null;
@@ -85,18 +205,14 @@ function setupRiskBudget({ el, apiRequest, escapeHTML, onChange }) {
     status.className = tone(room != null && room <= 0 ? room : worst);
     status.textContent = floor == null ? "设置最低净值后，查看 SPY 下跌 10% 后的余量" :
       room === 0 ? "已触及底线" : room < 0 ? "已跌破底线 · 缺口 " + usd(-room) : (fallback ? "历史情景 · " : "") + summary({worst,periods});
-    el("budget-nav").textContent = nav == null ? "—" : dollars.format(nav);
-    el("budget-floor").textContent = floor == null ? "未设置" : usd(floor);
-    el("budget-room").className = tone(room);
-    el("budget-room").textContent = usd(room);
     const notes = [], problems = [];
     if (fallback) {
       notes.push("情景基准净值 " + dollars.format(fallback.nav));
       problems.push("目标日待核对 · " + budgetResults(report).issues.join("，"));
     }
     el("budget-nav-date").textContent = date || "日期缺失";
-    if (stress) notes.push(stress.date !== basis.target ? "持仓 " + (stress.date || "日期缺失") : "", "合约覆盖 " + stress.covered + "/" + stress.contracts.length,
-      stress.spot ? dollars.format(stress.spot) + " → " + dollars.format(stress.spot * .9) : "");
+    if (stress) notes.push(stress.date !== basis.target ? "持仓 " + (stress.date || "日期缺失") : "", "SPY 合约覆盖 " + stress.covered + "/" + stress.contracts.length,
+      stress.spot ? dollars.format(stress.spot) + " → " + dollars.format(stress.spot * .9) : "", "假设其他资产不变");
     if (room != null && room <= 0 && worst != null) notes.push((fallback ? "历史情景 · " : "压力情景 · ") + summary({worst, periods}));
     if (floor != null && issues.length) problems.push(issues.join("，"));
     if (simulation && !matched && floor != null) problems.push(fallback ? "历史情景不与当前模拟对比" : "模拟基准不一致，请刷新风险");
@@ -106,6 +222,7 @@ function setupRiskBudget({ el, apiRequest, escapeHTML, onChange }) {
     el("budget-compare").textContent = simulated ? "模拟持仓 · " + summary(simulated) : "";
     const cell = (label, text, cls = "") => '<span class="' + cls + '" data-label="' + label + '">' + escapeHTML(text) + '</span>';
     const partial = stress && (stress.unknown.length || stress.covered !== stress.contracts.length);
+    ruler.render({basis, latestNav:nav, room, fallback, rows, worst, periods, simulated, half:simulation?.half, partial});
     const labels = ["期限 / 终点日", partial ? "已覆盖盈亏" : "期权盈亏", "情景净值", "实际余量"];
     if (simulated) labels.push("模拟余量", "余量变化");
     el("budget-table").classList.toggle("comparing", !!simulated);
@@ -125,10 +242,12 @@ function setupRiskBudget({ el, apiRequest, escapeHTML, onChange }) {
   async function load(account) {
     const request = ++version;
     scope = account;
+    ruler.reset();
     report = undefined;
     if (account) onChange();
-    panel.hidden = !account;
+    panel.hidden = el("info").hidden = !account;
     form.hidden = true;
+    el("budget-detail").open = false;
     el("budget-warning").textContent = "";
     el("budget-interval").textContent = "";
     el("budget-method").hidden = true;

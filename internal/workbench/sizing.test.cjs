@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const {sizePositions,sizingBands,sizingKey} = require("./web/sizing.js");
+const {sizePositions,sizingBands,sizingKey,halfPositionTargets} = require("./web/sizing.js");
 function leg(id,quantity,mark,right="C",multiplier=100) {
   return {id,quantity,mark,right,multiplier,expiry:"2027-01-08",unit:{delta:.4,theta:-.05,up:2,down:-1},
     prices:[mark,0,50],changes:[0,-mark*quantity*multiplier,(50-mark)*quantity*multiplier]};
@@ -10,6 +10,17 @@ function book(...contracts) {
   }))};
 }
 const short=leg("S",-2,3), long=leg("L",2,10);
+{
+  const sample = book(short, leg("odd",-5,2), leg("one",1,1), long);
+  const targets = halfPositionTargets(sample);
+  assert.deepEqual([...targets.values()], [1,2,0,1]);
+  const projection = sizePositions(sample,targets);
+  assert.deepEqual(projection.simulated.contracts.map(c=>c.quantity), [-1,-2,0,1]);
+  assert.deepEqual(sample.contracts.map(c=>c.quantity), [-2,-5,1,2]);
+  assert.equal(halfPositionTargets({contracts:[]}),null);
+  assert.equal(halfPositionTargets(book(leg("fractional",1.5,1))),null);
+  assert.equal(halfPositionTargets({contracts:[short,{id:"no-quote",quantity:3}]}),null);
+}
 const actual=book(short,long,leg("P",1,5,"P",10),leg("Q",-1,5,"P",10));
 const baseline=JSON.stringify(actual);
 const edited=sizePositions(actual,new Map([["S",1],["L",4]]));

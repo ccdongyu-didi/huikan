@@ -24,7 +24,8 @@
 - [Lot.CalculatePnL](../internal/ledger/closing.go) 对多头使用平仓价减开仓价，空头相反。价差乘张数与乘数后扣净费用。返佣减少费用。券商已实现值有值时直接采用，明确的零也有效。页面优先使用服务端的 `netPnL` 和 `closingKey`，旧格式数据仍由 [calcPnl](../internal/workbench/web/app.js) 计算。
 - [GroupClosings](../internal/ledger/closing.go) 按券商平仓标识分组，手工记录单独按交易 ID 分组。汇总数量和盈亏，按数量加权计算价格、持有天数和开仓 DTE。缺失开仓依据时相应指标留空。评级、标签与引用跟随整笔平仓。
 - [复盘写入](../internal/review/store.go) 按 `(is_closing, ref_id)` 区分同名手工交易与券商平仓。省略字段保留原值，空字符串清除评级，空数组清除标签。删除部分批次保留标记，删除最后一批时同事务清理，失败则整笔回滚。
-- 验收看 TestReviewWrites、TestMySQLReviewWrites、TestClosingAggregation、TestTradeRating、TestAgentTurnCards。平仓统计与账户净值、未平仓浮盈分开。
+- 手工交易的复盘笔记写入 `trades.note`。券商平仓以 `ibkr_close_id` 关联 `closing_notes.ref_id`。新笔记最多 300 个 Unicode 字符，空串表示主动清空，未填写时日志从原始批次备注中排除导入提示。最后一个批次删除后才清除整笔笔记。批次金额、配对与原始备注不随整笔笔记变化。
+- 验收看 TestJournalBrowser、TestReviewWrites、TestMySQLReviewWrites、TestClosingAggregation、TestTradeRating、TestAgentTurnCards。平仓统计与账户净值、未平仓浮盈分开。
 
 ## IBKR 导入与修正
 
@@ -53,6 +54,8 @@
 [account.AdjustNAV](../internal/account/nav.go) 合并相邻或重叠资金覆盖段，从新到旧选择至少含两个净值点的一段。基准日之后的累计净入金加基准净值得到本金。累计盈亏为当前净值减本金。
 
 [risk.BudgetDrawdown](../internal/risk/budget.go) 要求同基准、连续、正值并截至目标日。单位净值逐期乘以（当日净值减当日净入金）除以前日净值。相对峰值回撤达到 20% 触发独立预警。预算底线按美分保存，零美元与清除设置含义不同。
+
+「对比仓位减半」使用同账户、目标日和匹配的完整 SPY 估值快照。各合约绝对张数除以二再向下取整，保留原方向和乘数，按原有模拟方式计算现金与重估损益。不可将组合损益直接除以二。历史回退与覆盖不全时不提供这个快捷操作。
 
 ### 压力估值与回退
 

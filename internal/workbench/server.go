@@ -204,7 +204,7 @@ func (s *service) patchTradeReview(w http.ResponseWriter, r *http.Request, id st
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
-		writeError(w, http.StatusBadRequest, "请提供交易评级或标签")
+		writeError(w, http.StatusBadRequest, "请提供复盘笔记、评级或标签")
 		return
 	}
 	change, err := input.Normalize()

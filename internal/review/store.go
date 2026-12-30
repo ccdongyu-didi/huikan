@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
+	"unicode/utf8"
 )
 
 // Reference distinguishes a manual trade from a broker closing with the same ID.
@@ -23,19 +25,28 @@ func ReferenceFor(tradeID, closeID string) Reference {
 
 // Patch preserves omitted fields. Empty strings and empty arrays explicitly clear them.
 type Patch struct {
+	Note   *string `json:"note"`
 	Rating *string `json:"rating"`
 	Tags   []Tag   `json:"tags"`
 }
 
 type Change struct {
+	note   *string
 	rating *string
 	tags   []Tag
 }
 
 func (p Patch) Normalize() (Change, error) {
 	var change Change
-	if p.Rating == nil && p.Tags == nil {
-		return change, errors.New("请提供交易评级或标签")
+	if p.Rating == nil && p.Tags == nil && p.Note == nil {
+		return change, errors.New("请提供复盘笔记、评级或标签")
+	}
+	if p.Note != nil {
+		note := strings.TrimSpace(*p.Note)
+		if utf8.RuneCountInString(note) > 300 {
+			return change, errors.New("复盘笔记最多 300 个字")
+		}
+		change.note = &note
 	}
 	if p.Rating != nil {
 		rating := *p.Rating
@@ -56,9 +67,19 @@ func (p Patch) Normalize() (Change, error) {
 	return change, nil
 }
 
+func (c Change) Note() *string { return c.note }
+
 func (c Change) Tags() []Tag { return slices.Clone(c.tags) }
 
 func (c Change) Apply(ctx context.Context, tx *sql.Tx, ref Reference) error {
+	// An explicitly cleared note must suppress legacy lot notes on the next read.
+	if c.note != nil && ref.closing {
+		_, err := tx.ExecContext(ctx, `INSERT INTO closing_notes(ref_id,review_note) VALUES(?,?)
+			AS incoming ON DUPLICATE KEY UPDATE review_note=incoming.review_note`, ref.id, *c.note)
+		if err != nil {
+			return err
+		}
+	}
 	if c.tags != nil {
 		var err error
 		if len(c.tags) == 0 {
@@ -88,6 +109,11 @@ func (c Change) Apply(ctx context.Context, tx *sql.Tx, ref Reference) error {
 }
 
 func Clear(ctx context.Context, tx *sql.Tx, ref Reference) error {
+	if ref.closing {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM closing_notes WHERE ref_id=?", ref.id); err != nil {
+			return err
+		}
+	}
 	empty := ""
 	return (Change{tags: []Tag{}, rating: &empty}).Apply(ctx, tx, ref)
 }

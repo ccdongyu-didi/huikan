@@ -97,6 +97,11 @@ CREATE TABLE IF NOT EXISTS trade_tags (
     PRIMARY KEY (is_closing, ref_id)
 );
 
+CREATE TABLE IF NOT EXISTS closing_notes (
+    ref_id VARCHAR(191) PRIMARY KEY NOT NULL,
+    review_note TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS trade_ratings (
     is_closing INTEGER NOT NULL,
     ref_id VARCHAR(191) NOT NULL,

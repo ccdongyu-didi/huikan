@@ -20,7 +20,7 @@
 | [GuestAnalytics](../internal/guestanalytics/) | 单次游客访问事件、时序、汇总和到期清理 | 仅操作系统库 guest_events，不依赖登录会话和交易库 | usage.go 负责匿名事件接收、限流和管理员查询参数，auth.go 区分访问权限 |
 | [Workspace](../internal/workspace/) | 成员库绑定、游客库、服务生命周期、demo_seed | 校验成员随机标识，按库缓存服务，在事务内初始化示例。仅游客库随交易日更新，调用 Risk 设置模拟底线 | member.go 分别维护游客和成员白名单，连接工厂由 app 注入 |
 | [交易账本](../internal/ledger/) | 成交、配对批次、平仓事实、已实现盈亏 | 交易校验与写入、FIFO、冲突处理、批次聚合、平仓引用与盈亏 | server.go 处理交易写入 |
-| [交易复盘](../internal/review/) | 评级与标签 | 评级校验、标签去重、按引用保存与清理 | server.go 负责 HTTP 解码和错误映射，tradeapp 协调写入 |
+| [交易复盘](../internal/review/) | 券商整笔笔记、评级与标签 | 笔记和评级校验、标签去重、按引用保存与清理 | server.go 负责 HTTP 解码和错误映射，tradeapp 协调写入 |
 | [持仓](../internal/positions/) | 日终快照与合约事实，包括 pmcc_position_days | 按账户及报表日存取快照、合约事实合并、冲突与日终估值 | positions.go 处理 HTTP |
 | [账户表现](../internal/account/) | 分账户和币种的净值、资金流、调整后权益 | 账户币种列表、事务内单日净值、资金流存取、币种校验、资金调整序列 | ibkr_drawdown.go 关联回撤与交易 |
 | [风险](../internal/risk/) | 预算配置、回撤预警、压力情景、模拟调仓 | 预算底线写入、回撤预警、持仓组合、压力曲线、热力图、固定情景与日期回退 | risk.go、stress.go、risk_budget.go 处理 HTTP 与依赖装配，web/sizing.js 模拟调仓 |
@@ -35,13 +35,13 @@
 
 ## 页面与 Agent 共用的查询
 
-[query](../internal/query/) 是只读应用层。工作台将会话已经选定的数据库传给 `query.New`，查询只依赖 ledger、positions、account、risk 和 calendar，不读取请求头、切换数据库、调用模型或触发同步。交易写入、评级、标签和风险预算设置仍由各自写入路径负责。
+[query](../internal/query/) 是只读应用层。工作台将会话已经选定的数据库传给 `query.New`，查询只依赖 ledger、positions、account、risk 和 calendar，不读取请求头、切换数据库、调用模型或触发同步。交易写入、笔记、评级、标签和风险预算设置仍由各自写入路径负责。
 
 ## 依赖与写入规则
 
 - app 负责进程装配，workbench 负责 HTTP 装配。只有 app 可以直接导入 workbench。优先在拥有规则的包内实现计算，调用方传入明确的数据。避免把服务、HTTP 请求或数据库连接传入纯计算。
 - 登录会话决定空间和业务库，券商账户仅在该库内筛选。管理员、个人和示例权限分别校验。页面和 Agent 使用同一授权范围，工具结果与页面动作分开。游客 Agent 只查固定模拟库，使用独立的页面临时记忆。所有角色使用外部模型前都需要授权。
-- 每类数据由所属领域维护。交易、持仓和预算的写入分别归 ledger、positions 和 risk。ingestion 维护导入历史并协调各领域写入，[tradeapp](../internal/tradeapp/) 协调交易删除与复盘更新，Review 独占评级和标签写入。导入用例以同一个事务写执行、配对、账户关联和覆盖，保留预览回滚与两种冲突处理。
+- 每类数据由所属领域维护。交易、持仓和预算的写入分别归 ledger、positions 和 risk。ingestion 维护导入历史并协调各领域写入，[tradeapp](../internal/tradeapp/) 协调交易删除与复盘更新，Review 独占券商整笔笔记、评级和标签写入。手工笔记由 Ledger 写入。导入用例以同一个事务写执行、配对、账户关联和覆盖，保留预览回滚与两种冲突处理。
 - 允许专用只读查询跨表。例如预算通过账户和报表日关联净值与持仓，再检查行情完整性。结果分别保留目标日、实际日及缺口。禁止把缺数填成空仓或零金额。
 - Market 只依赖 calendar 和 httpx。公开行情缓存按客户端共享，工作空间的收盘价、CSV 和 VIX 只从当前库读取。Agent 核对入场日时仅用本地 VIX，研究导出沿用调用方的只读事务。
 - 策略读取通用事实。关闭 PMCC 时仍须能导入和查询持仓、计算风险。保留旧表名与持仓 API。

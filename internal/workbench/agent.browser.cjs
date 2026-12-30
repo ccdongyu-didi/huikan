@@ -1,3 +1,4 @@
+const openView = require("./navigation.cjs");
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
 (async()=>{
@@ -37,7 +38,7 @@ const assert=require("node:assert/strict");
   await send("打开复盘总览");
   await p.click("#ag-new");
   await p.waitForSelector("#ag-log article button");
-  await p.click('[data-view="trades"]:visible');
+  await openView(p, "trades");
   await p.selectOption("#ag-history","1");
   await p.waitForSelector("#ag-log .ag-user");
   assert.equal(await p.innerText("#page-title"),"交易记录");

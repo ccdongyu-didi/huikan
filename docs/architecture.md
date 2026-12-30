@@ -16,10 +16,18 @@
 | --- | --- |
 | [main.go](../main.go) | 默认调用 [app.Run](../internal/app/run.go) 读取配置、检查身份库、打开管理员库并管理 HTTP 监听与连接回收，唯一子命令 `migrate-sqlite` 进入离线迁移。 |
 | [server.go](../internal/workbench/server.go) | [NewHandler](../internal/workbench/handler.go) 接收两个已打开的库和成员开库函数，组装认证、任务恢复与路由。`service` 持有一个空间的 `*sql.DB`，通过 `sync.Once` 为该空间创建一个 [ingestion.Service](../internal/ingestion/service.go)。 |
-| [web.go](../internal/workbench/web.go)、[web/](../internal/workbench/web/) | `go:embed` 固化 HTML、CSS、原生 JS 和本地 markdown-it。`text/template` 按身份输出首页，认证页面与会话脚本在 `auth.go`。改静态资源需重编译。 |
+| [web.go](../internal/workbench/web.go)、[web/](../internal/workbench/web/) | `go:embed` 固化 HTML、CSS、原生 JS 和本地 markdown-it。`text/template` 为认证页、系统管理页与工作台嵌入同一份页头和基础样式，工作台按身份输出。`auth.go` 分发认证页、受保护的 `/admin` 和会话脚本。改静态资源需重编译。 |
 | [internal/strategy/leaps/](../internal/strategy/leaps/) | SPY/VIX 指标、信号、回测和单张期权测算。与持仓、同步和预算共用 [calendar](../internal/calendar/)。 |
 | [internal/optionpricing/](../internal/optionpricing/) | `Option` 支持 Call/Put 价格和隐含波动率。压力测试与 PMCC 情景直接引用。两个计算包均无对工作台的反向依赖。 |
 | [research_agent/](../research_agent/) | 独立 Python/DuckDB 研究原型。网页版研究工作台已移除，命令行原型和历史文件保留。 |
+
+### 日志与工作台导航
+
+浏览器由 [app.js](../internal/workbench/web/app.js) 管理可用页面与历史链接。空路径进入日志，`#overview` 保留总览。四个常用页面共用 [rewind.css](../internal/workbench/web/rewind.css) 和主样式变量。详细依赖与回归见[前端清单](frontend-lifecycle.md)。
+
+- [日志与日历](../internal/workbench/web/journal.js) 按平仓引用合并批次。对 `/api/trades/{id}` 的 PATCH 可只发 `note`。手工笔记由 ledger 更新，券商整笔笔记由 review 写入工作空间的 `closing_notes`。读取页面时以可空的 `reviewNote` 区分从未填写和主动清空，原始 `note` 仍随批次返回。建表由工作空间 MySQL DDL 完成。旧 SQLite 没有该表时，迁移后沿用批次备注。
+- [日线回放](../internal/workbench/web/replay.js) 通过现有行情读取入口的 `sessions=1` 核实交易日，离开日志后中止请求。游客与会员示例回放使用模拟行情。平仓盈亏仍由交易记录计算。
+- 交易信号使用报告中的合格窗口与逐日行情。预算与压力测试共享目标张数，二者使用各自的估值点。
 
 ### 页面与 Agent 的只读入口
 
@@ -79,14 +87,14 @@
 
 | 业务 | 数据经过的边界 | 可定位的测试 |
 | --- | --- | --- |
-| 手工交易与复盘 | `/api/trades` → [ledger](../internal/ledger/) 校验并写入 trades，[tradeapp](../internal/tradeapp/commands.go) 协调 PATCH 和删除事务，[review](../internal/review/store.go) 保存或清理评级与标签 → `listTrades` → 页面合并展示 | `main_test.go` 的 `TestTradeRating` |
+| 手工交易与复盘 | `/api/trades` → [ledger](../internal/ledger/) 校验并写入 trades，[tradeapp](../internal/tradeapp/commands.go) 协调 PATCH 和删除事务，[review](../internal/review/store.go) 保存或清理平仓笔记、评级与标签 → `listTrades` → 页面合并展示 | TestTradeRating、TestReviewWrites、TestJournalBrowser |
 | IBKR 成交 | [Flex 下载](../internal/ingestion/flex.go) 或 XML 上传 → [解析去重](../internal/ingestion/trades.go) → [ledger.MatchFIFO](../internal/ledger/matching.go) → `writeIBKRImport` 调用 [ledger.WriteMatches](../internal/ledger/import.go) → 平仓、账户关联与导入历史；增量路径在 `applyIncrementalTrades` 一并保存执行明细及覆盖 | `ibkr_test.go`、`ibkr_refresh_test.go` |
 | 同步控制 | [refresh.go](../internal/ingestion/refresh.go) 分阶段执行，[runs.go](../internal/ingestion/runs.go) 读写运行记录，[evidence.go](../internal/ingestion/evidence.go) 对照请求、回执和已保存证据，供缺口与重试展示 | `TestIBKRCoverageSeparatesScopeAndEvidence` |
 | 账户与持仓 | 净值和资金报表 → [account](../internal/account/store.go) 按账户币种存取并调整 → 风险与回撤；持仓报表 → [报表适配](../internal/ingestion/positions.go) → [positions](../internal/positions/) 存取 pmcc_position_days 并补合约事实 → 只读列表 | `positions_test.go`、`risk_budget_test.go` |
 | 估值 | [riskapp](../internal/riskapp/valuation.go) 通过 [query.Snapshot](../internal/query/snapshot.go) 获取持仓、合约资料与净值 → [market.Store.SessionClose](../internal/market/store.go) 读取同日行情及来源 → [risk](../internal/risk/) 调用定价包生成网格和固定情景 → 浏览器模拟调仓 | `stress_test.go`、`sizing.test.cjs`、`budget.test.cjs` |
 | 买卖点链路 | [只读入口](../internal/workbench/trade_chain.go) 校验会话空间、批次与开平侧。[Query](../internal/query/chain.go) 在同一只读事务取账本、评级、标签、日终快照和注入的[归档读取](../internal/ingestion/chain.go)。提交后 [Ledger](../internal/ledger/chain_replay.go) 重放。返回目标日、实际截止日、证据与缺口，区分 closed、open、partial、missing_open。行情另取，不触发导入 | TestTradeChain、TestMySQLTradeChain、TestChainOpenPosition、TestMemberIsolation |
 | 行情 | [Market](../internal/market/quotes.go) 按标的和区间缓存日 K，指数使用 Cboe，美股与 ETF 使用 Nasdaq 和 Yahoo 回退。买卖点在两者均无可用日 K 时再请求 Cboe，单独缓存，不用于估值。估值持久化只写当前非示例空间。Agent 通过 ReadVIX 只读本地导入值 | [spy_test.go](../internal/workbench/spy_test.go) |
-| 信号 | `leaps.go` 整合 [Market 本地日线](../internal/market/store.go)、内嵌 `spy_vix_daily.csv` 和[公共行情快照](../internal/market/snapshot.go) → 日历与指标 → 信号、样本和窗口表现 → `web/leaps.js` | [leaps_test.go](../internal/strategy/leaps/leaps_test.go) |
+| 信号 | `leaps.go` 整合 [Market 本地日线](../internal/market/store.go)、内嵌 `spy_vix_daily.csv` 和[公共行情快照](../internal/market/snapshot.go) → 日历与指标 → 信号、样本和窗口表现 → `web/leaps.js` 和 `web/signal-paths.js` | [leaps_test.go](../internal/strategy/leaps/leaps_test.go)、TestStudyBrowser |
 | Agent | [登录入口](../internal/workbench/agent.go) 或[游客入口](../internal/workbench/guest_agent.go) → [agent.Service.Ask](../internal/agent/actions.go) 解析日期、方向、标的和意图 → 本地或已授权模型计划 → 工具查询与执行校验 → 回复、消息卡片及可选页面动作 | `shared_agent_test.go`、`agent_intent_test.go`、`agent_cards_test.go`、`agent_execution_test.go` |
 
 [全局 Agent 的工具循环](../internal/agent/tools.go) 通过 [Model.Round](../internal/agent/service.go) 调用模型。旧复盘助手与 Eino 依赖已移除。全局 Agent 使用 [DeepSeek 流式协议](../internal/deepseek/stream.go)。可选 QuantSkills 由 `trade_review.go` 启动本地 Python，将已筛选平仓通过 stdin 交给嵌入的 `trade_review.py`。标准容器没有安装该 Python 环境。

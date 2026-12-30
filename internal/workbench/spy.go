@@ -23,6 +23,7 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 		return
 	}
 	query := r.URL.Query()
+	withSessions := query.Get("sessions") == "1"
 	if symbol == "" {
 		symbol = strings.ToUpper(strings.TrimSpace(query.Get("symbol")))
 	}
@@ -48,7 +49,9 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 	var candles []spyCandle
 	var source string
 	var stale bool
-	if guestRequest(r) {
+	// Journal previews in the demo space stay local. Its dedicated market chart
+	// still accepts other symbols and uses the original market sources.
+	if u, _ := r.Context().Value(workspaceIdentity{}).(identity); guestRequest(r) || (u.Demo && withSessions) {
 		source = "模拟日线"
 		candles = guestCandles(req, calendar.CompletedSession(now))
 		if candles == nil {
@@ -68,13 +71,20 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 	if last := calendar.CompletedSession(now); req.From <= last && last <= req.To && (len(candles) == 0 || candles[len(candles)-1].Date < last) {
 		missingSession = last
 	}
+	// The journal needs trading dates even when the quote source omitted a bar.
+	// Never count a weekend or an unfinished session as a missing close.
+	var sessions []string
+	if withSessions {
+		sessions = calendar.Sessions(max(req.From, query.Get("from")), min(req.To, calendar.CompletedSession(now)))
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Symbol         string      `json:"symbol"`
 		Source         string      `json:"source"`
 		Candles        []spyCandle `json:"candles"`
 		Stale          bool        `json:"stale"`
 		MissingSession string      `json:"missingSession,omitempty"`
-	}{symbol, source, candles, stale, missingSession})
+		Sessions       []string    `json:"sessions,omitempty"`
+	}{symbol, source, candles, stale, missingSession, sessions})
 }
 
 // Anchor the sample chart to the demo valuation. Overlapping date ranges

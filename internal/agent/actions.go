@@ -41,7 +41,7 @@ type Reply struct {
 	Samples                                            []string
 }
 
-const agentCatalog = "overview 复盘总览看净值和回撤；trades 交易记录查平仓和盈亏；calendar 盈亏日历按天查看；risk 风险工作台看预算和仓位；leaps 交易信号（仅支持 SPY）；spy 买卖点对照行情。"
+const agentCatalog = "journal 交易日志查看平仓、写笔记与评级；overview 复盘总览看净值和回撤；trades 交易记录查平仓和盈亏；calendar 复盘日历按天查找交易、切换盈亏显示；risk 风险工作台看预算和仓位；leaps 交易信号（仅支持 SPY）；spy 买卖点对照行情。"
 
 var agentActions = []string{"results", "overview", "trades", "check", "selected", "suggest", "chart", "locate"}
 var threeMonths = regexp.MustCompile(`(?:最近|近|过去)\s*[三3]\s*个?月`)

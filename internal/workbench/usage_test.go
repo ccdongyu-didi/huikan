@@ -16,6 +16,8 @@ import (
 
 func TestGuestUsageBrowser(t *testing.T) { runMemberBrowser(t, "usage.browser.cjs") }
 
+func TestAdminBrowser(t *testing.T) { runMemberBrowser(t, "admin.browser.cjs") }
+
 func TestGuestUsageAccess(t *testing.T) {
 	const base = "http://localhost"
 	const post = "/telemetry/guest"
@@ -57,7 +59,6 @@ func TestGuestUsageAccess(t *testing.T) {
 	}
 	call("GET", list, base, member, "", 403)
 	call("GET", list+"/"+id, base, member, "", 403)
-	call("GET", "/assets/usage.js", base, member, "", 404)
 	call("POST", post, base, member, data, 204)
 	call("POST", post, base, "", data, 204)
 	login := func(password string) string {
@@ -69,11 +70,29 @@ func TestGuestUsageAccess(t *testing.T) {
 	}
 	temp := login("test-secret")
 	call("GET", list, base, temp, "", 403)
+	for _, path := range []string{"/assets/admin.js", "/assets/usage.js", "/assets/usage.css"} {
+		call("GET", path, base, "", "", 401)
+		call("GET", path, base, member, "", 404)
+		call("GET", path, base, temp, "", 403)
+		call("GET", "/guest"+path, base, "", "", 404)
+	}
+	call("GET", "/admin", base, temp, "", 403)
+	call("GET", "/admin", base, member, "", 403)
+	public := call("GET", "/login", base, "", "", 200)
+	if strings.Contains(public, "/assets/admin.js") || strings.Contains(public, "/api/admin/") {
+		t.Fatal("login should not include the admin UI")
+	}
 	u, _ := identity.Resolve(temp)
 	if err := identity.ChangePassword(u, "changed-password"); err != nil {
 		t.Fatal(err)
 	}
 	admin := login("changed-password")
+	page := call("GET", "/admin", base, admin, "", 200)
+	for _, path := range []string{"/assets/admin.js", "/assets/usage.js", "/assets/usage.css", "/assets/charts.js"} {
+		if !strings.Contains(page, path) || len(call("GET", path, base, admin, "", 200)) == 0 {
+			t.Fatalf("missing admin asset %s", path)
+		}
+	}
 	call("POST", list, base, admin, "", 405)
 	call("GET", list+"?days=91", base, admin, "", 400)
 	call("GET", list+"/invalid", base, admin, "", 400)

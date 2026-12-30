@@ -2,81 +2,78 @@
 <html lang="zh-CN" data-workspace="{{.Scope}}" data-member="{{.Member}}" data-demo="{{.Demo}}" data-guest="{{.Guest}}">
 {{$base := ""}}{{if .Guest}}{{$base = "/guest"}}{{end}}
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f6f8">
+  {{template "page-head"}}
   {{if not .Guest}}<script src="/assets/session.js"></script>{{end}}
   <title>回看 · {{if .Guest}}游客模式{{else}}交易复盘工作台{{end}}</title>
   <link rel="stylesheet" href="{{$base}}/assets/app.css">
 {{if .PMCC}}  <link rel="stylesheet" href="/assets/pmcc.css">{{end}}
+  <link rel="stylesheet" href="{{$base}}/assets/rewind.css">
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-mark">回</div>
-        <div><div class="brand-name">回看</div><div class="brand-sub">TRADE JOURNAL</div></div>
-      </div>
-      <div class="nav-label">工作台</div>
-      <nav class="nav-list" aria-label="主导航">
-        <button class="nav-item active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>复盘总览</button>
-        <button class="nav-item" data-view="risk"><span class="nav-icon" aria-hidden="true">◉</span>风险工作台</button>
-        <button class="nav-item" data-view="trades"><span class="nav-icon">↗</span>交易记录</button>
-        <button class="nav-item" data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>盈亏日历</button>
-{{if .PMCC}}        <button class="nav-item" data-view="pmcc"><span class="nav-icon" aria-hidden="true">⊞</span>PMCC</button>{{end}}
-        <button class="nav-item" data-view="leaps"><span class="nav-icon" aria-hidden="true">⌁</span>交易信号</button>
-        <button class="nav-item" data-view="spy"><span class="nav-icon" aria-hidden="true">⌇</span>买卖点</button>
-        {{if not .Guest}}<button class="nav-item" data-view="import"><span class="nav-icon" aria-hidden="true">⇅</span>{{if .Member}}导入报表{{else}}数据同步{{end}}</button>{{end}}
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="quote-card">
-          <div class="quote-label">今日一念</div>
-          <p>好的交易，不是预测对了市场，而是忠实执行了计划。</p>
+    <header class="app-header">
+      <div class="app-nav">
+        <a class="brand" href="#journal" aria-label="回看，返回交易日志">
+          {{template "brand"}}
+        </a>
+        <nav class="workspace-nav" aria-label="主导航">
+          <button data-view="journal">日志</button>
+          <button data-view="calendar">日历</button>
+          <button data-view="leaps">交易信号</button>
+          <button data-view="risk" aria-label="风险工作台">风险<span>工作台</span></button>
+        </nav>
+        <div class="nav-tools">
+          <button id="find-trade" aria-label="搜索交易与笔记" title="搜索交易与笔记">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M16 16l5 5"/></svg>
+          </button>
+          <button id="ag-open" aria-controls="ag-panel" aria-expanded="false" aria-label="打开工作台 Agent" title="工作台 Agent">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16a8.6 8.6 0 0 1-1-4.5C3 6.5 7 3 12 3s9 3.5 9 8.5-4 8.5-9 8.5a9.9 9.9 0 0 1-4.1-.8L3 21zM8 11.5h.2m3.8 0h.2m3.8 0h.2"/></svg>
+          </button>
+          <details id="workspace-menu">
+            <summary aria-label="更多功能与账户" title="更多功能与账户">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </summary>
+            <nav aria-label="交易管理与账户">
+              {{if not .Demo}}<button id="menu-new-trade"><span aria-hidden="true">＋</span> 记录交易</button>{{end}}
+              <button data-view="overview">复盘总览</button>
+              <button data-view="trades">交易记录与持仓</button>
+              <button data-view="spy">买卖点</button>
+              {{if .PMCC}}<button data-view="pmcc">PMCC</button>{{end}}
+              {{if not .Guest}}
+              <button data-view="import">{{if .Member}}导入报表{{else}}数据同步{{end}}</button>
+              <hr>
+              {{if .Member}}<div class="member-name"></div>{{else}}<a href="/admin">系统管理</a>{{end}}
+              <button data-logout>退出登录</button>
+              {{end}}
+            </nav>
+          </details>
         </div>
-        <div class="profile">
-          {{if .Guest}}
-          <div class="avatar">客</div>
-          <div><div class="profile-name">游客模式</div><div class="profile-note">只读模拟账户</div></div>
-          {{else}}
-          <div class="avatar">我</div>
-          <div><div class="profile-name">我的交易空间</div><div class="profile-note">数据由 Go 服务端保存</div></div>
-          {{end}}
-        </div>
       </div>
-    </aside>
-
+    </header>
     <main class="main">
+      {{if .Guest}}
+      <section class="member-guide" aria-label="当前空间">
+        <div><strong>游客模式 · 模拟数据（只读）</strong>
+          <small>打开 Agent 问「亏损前三笔」。匿名记录页面、操作和时间，保留 90 天，不关联账号或跨天追踪。</small>
+        </div>
+        <a class="guest-login" href="/login">登录工作台</a>
+      </section>
+      {{else if .Member}}
+      <section class="member-guide" aria-label="当前空间">
+        <strong>{{if .Demo}}示例空间 · 只读模拟数据{{else}}个人空间{{end}}</strong>
+        <button id="switch-space">{{if .Demo}}进入个人空间{{else}}查看示例{{end}}</button>
+      </section>
+      {{end}}
       <header class="topbar">
-        <div><div class="eyebrow">YOUR TRADING JOURNAL · <span id="journal-year"></span></div><h1 id="page-title">复盘总览</h1></div>
-        <div class="top-actions" style="flex-wrap:wrap">
-          {{if .Guest}}
-          <a class="button-primary guest-login" href="/login">登录工作台</a>
-          {{else}}
-          {{if .Member}}<span class="member-name"></span>{{else}}<a class="button-secondary" style="text-decoration:none" href="/admin">系统管理</a>{{end}}
-          <button class="button-secondary" type="button" data-logout>退出</button>
-          {{end}}
+        <h1 id="page-title">交易日志</h1>
+        <div class="top-actions">
           <div class="date-chip" id="today-chip">—</div>
           <button class="button-primary" id="new-trade" hidden><span class="plus">+</span> 记录交易</button>
         </div>
       </header>
-
-      {{if .Guest}}
-      <section class="member-guide" aria-label="当前空间">
-        <div><strong>游客模式 · 模拟数据</strong>
-          <p>试试问 Agent「亏损前三笔」，点击卡片查看模拟买卖点。登录后可记账和导入报表。</p><small>本次体验会匿名记录页面、功能操作和时间，保留 90 天，不关联账号或跨天追踪。</small>
-        </div>
-      </section>
-      {{else if .Member}}
-      <section class="member-guide" aria-label="当前空间">
-        <div>{{if .Demo}}<strong>示例空间 · 模拟数据</strong>
-          <p>先看交易记录、盈亏日历，或问 Agent「亏损前三笔」。示例与个人账本完全分开。</p>
-        {{else}}<strong>个人空间</strong>
-          <p>在交易记录中记一笔平仓，或上传自己的 IBKR 报表。示例数据不会计入统计。</p>{{end}}
-        </div>
-        <button class="button-secondary" id="switch-space">{{if .Demo}}进入个人空间{{else}}查看示例{{end}}</button>
-      </section>
-      {{end}}
-      <div id="journal-view">
+      <section id="log-view" class="rewind" aria-label="交易日志" hidden></section>
+      <section id="calendar-view" class="rewind" aria-label="复盘日历" hidden></section>
+      <div id="journal-view" hidden>
         <section class="stats-grid" id="stats-section" aria-label="交易统计">
           <article class="stat-card stat-primary">
             <div class="stat-head"><span>累计净盈亏</span></div>
@@ -434,66 +431,65 @@
       </section>
 
       <section class="risk-page" id="risk-view" hidden aria-label="风险工作台">
-        <section class="panel" aria-label="账户风险摘要">
-          <div class="panel-heading risk-heading">
-            <label class="risk-account">账户 <select class="period-select" id="risk-account" aria-label="风险账户"></select></label>
-            <div class="ibkr-import-actions">
-              <button class="button-secondary" id="risk-import" type="button">查看数据同步</button>
-              <button class="button-secondary" id="risk-refresh" type="button">刷新风险</button>
+        <header class="rewind">
+          <div class="row riskhead">
+            <div class="flex">
+              <h1>风险预算</h1>
+              <select id="risk-account" aria-label="风险账户"></select>
+            </div>
+            <div class="flex">
+              <button class="action" type="button" id="risk-import">数据同步</button>
+              <button class="action" type="button" id="risk-refresh" aria-label="刷新风险" title="刷新风险">
+                <svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7"/></svg>
+                <span>刷新</span>
+              </button>
             </div>
           </div>
-          <p class="panel-subtitle" id="risk-dates"></p>
+          <p class="small stamp" id="risk-dates"></p>
           <p class="review-feedback" id="risk-status" role="status"></p>
           <ul class="risk-gap-list" id="risk-sync-gaps" hidden></ul>
-        </section>
-        <section class="panel" id="risk-budget" hidden aria-label="风险预算">
-          <div class="panel-heading risk-heading">
-            <h2 class="panel-title">风险预算</h2>
-            <button class="button-secondary" id="risk-budget-edit" hidden>设置最低净值</button>
-          </div>
-          <form id="risk-budget-form" class="risk-heading" hidden>
-            <label>最低净值（美元） <input id="risk-floor" inputmode="decimal" required maxlength="15" placeholder="例如 180000.00"></label>
-            <button class="button-secondary">保存</button>
-            <button class="leaps-link" id="risk-budget-clear" formnovalidate>清除底线</button>
-          </form>
+        </header>
+        <section id="risk-budget" hidden aria-label="风险预算">
           <div id="risk-budget-message" role="status"></div>
           <div id="risk-budget-content" hidden>
-            <div class="budget-metrics">
-              <div class="budget-primary">
-                <span>当前余量</span>
-                <b id="risk-budget-room"></b>
+            <div class="rewind">
+              <p class="riskTitle" id="risk-lead" role="status"></p>
+              <div class="riskMoney">
+                <div>日终净值 <b class="num" id="risk-budget-nav"></b></div>
+                <span class="tinysep"></span>
+                <div><button id="risk-budget-edit" type="button" hidden></button><span class="risk-floor-label">{{if .Guest}}模拟底线{{else}}底线{{end}}</span> <b class="num" id="risk-budget-floor"></b></div>
+                <span class="tinysep"></span>
+                <div>当前余量 <b class="num" id="risk-budget-room"></b></div>
               </div>
-              <div><span>日终净值 <small id="risk-budget-nav-date"></small></span><b id="risk-budget-nav"></b></div>
-              <div><span>{{if .Guest}}模拟底线{{else}}手动底线{{end}}</span><b id="risk-budget-floor"></b></div>
             </div>
-            <div class="budget-verdict">
-              <h3 id="risk-budget-scenario">SPY 下跌 10%</h3>
-              <strong id="risk-budget-result" role="status"></strong>
+            <form id="risk-budget-form" class="risk-heading" hidden>
+              <label>最低净值（美元） <input id="risk-floor" inputmode="decimal" required maxlength="15" placeholder="例如 180000.00"></label>
+              <button class="button-secondary">保存</button>
+              <button class="leaps-link" id="risk-budget-clear" formnovalidate>清除底线</button>
+            </form>
+            <div class="rewind" id="risk-budget-scenario">
+              <div class="shockTitle row">
+                <h2>假设 SPY 下跌 10%</h2>
+                <button class="compare" role="switch" type="button" id="risk-half" aria-checked="false" title="各合约张数减半，奇数向下取整" hidden><i></i>对比仓位减半</button>
+              </div>
+              <p class="qual small"><span id="risk-budget-asof"></span><span id="risk-budget-meta"></span></p>
+              <p id="risk-budget-issues"></p>
+              <div id="risk-ruler" class="marginPlot"></div>
+              <div id="risk-reading" class="budgetRead" aria-live="polite"></div>
+              <p id="risk-half-note" class="simhint"></p>
             </div>
-            <div class="budget-context">
-              <span id="risk-budget-asof"></span>
-              <span id="risk-budget-meta"></span>
-            </div>
-            <div id="risk-budget-table" hidden></div>
-            <strong id="risk-budget-compare"></strong>
-            <p id="risk-budget-issues"></p>
+            <details id="risk-budget-detail">
+              <summary>情景金额明细</summary>
+              <span>日终净值日期 <span id="risk-budget-nav-date"></span> · </span>
+              <strong id="risk-budget-result"></strong>
+              <div id="risk-budget-table" hidden></div>
+              <strong id="risk-budget-compare"></strong>
+            </details>
           </div>
-          <div class="budget-drawdown">
-            <div>
-              <span id="risk-drawdown"></span>
-              <button class="leaps-link" type="button" id="risk-open-drawdown" hidden>查看回撤详情</button>
-            </div>
-            <div><span id="risk-budget-warning"></span><span id="risk-budget-interval"></span></div>
-          </div>
-          <details id="risk-budget-method" hidden><summary>计算口径 · 20% 回撤仅预警</summary>
-            按美东日终净值计算，出入金视为日末发生。手动底线固定，当前余量为净值减底线。
-            仅重估已覆盖 SPY 期权，其他资产不变。固定隐含波动率，30 和 90 个自然日分别线性跌至基准价的 90%，途中到期按内在价值结算。
-            仅比较三个终点，未检查途中是否触线。负余量表示缺口。
-          </details>
         </section>
-        <section class="panel" id="risk-stress-panel" aria-labelledby="risk-stress-title" hidden>
+        <details id="risk-stress-panel" hidden>
+          <summary><strong id="risk-stress-title">期权压力测试</strong><span id="risk-grid-count"></span></summary>
           <div class="size-row">
-            <h2 class="panel-title" id="risk-stress-title" tabindex="-1">期权压力测试</h2>
             <label>持仓标的 <select class="period-select" id="risk-symbol" disabled></select></label>
             <button class="button-secondary" id="risk-size" type="button" disabled>模拟调仓</button>
           </div>
@@ -544,28 +540,24 @@
             <div id="risk-contributions"></div>
           </div>
           <p class="panel-subtitle" id="risk-heat-note">年化利率 4%，股息率 1%。到期按路径上的内在价值模拟结算并保留损益，未模拟提前行权、指派、正股交割、滚仓、费用或结算资金利息。情景账户净值假设其他资产不变。</p>
-        </section>
+        </details>
+        <div id="risk-info" hidden>
+          <div class="budget-drawdown">
+            <div>
+              <span id="risk-drawdown"></span>
+              <button class="leaps-link" type="button" id="risk-open-drawdown" hidden>查看回撤详情</button>
+            </div>
+            <div><span id="risk-budget-warning"></span><span id="risk-budget-interval"></span></div>
+          </div>
+          <details id="risk-budget-method" hidden><summary>计算口径 · 20% 回撤仅预警</summary>
+            按美东日终净值计算，出入金视为日末发生。手动底线固定，当前余量为净值减底线。
+            仅重估已覆盖 SPY 期权，其他资产不变。固定隐含波动率，30 和 90 个自然日分别线性跌至基准价的 90%，途中到期按内在价值结算。
+            仅比较三个终点，未检查途中是否触线。负余量表示缺口。
+          </details>
+        </div>
       </section>
 
-{{if .PMCC}}{{template "pmcc" .}}{{end}}
-      <section class="panel calendar-panel" id="calendar-view" hidden aria-labelledby="calendar-title">
-        <div class="panel-heading">
-          <div>
-            <div class="calendar-heading">
-              <h2 class="panel-title" id="calendar-title">盈亏日历</h2>
-              <div class="calendar-total" aria-live="polite"><span>当月净盈亏</span><strong id="calendar-total">—</strong></div>
-            </div>
-            <p class="panel-subtitle">按平仓日统计净盈亏，美元计价</p>
-          </div>
-          <div class="calendar-toolbar">
-            <button class="button-secondary" id="calendar-prev" type="button" aria-label="上个月">‹</button>
-            <strong class="calendar-month" id="calendar-month" aria-live="polite"></strong>
-            <button class="button-secondary" id="calendar-next" type="button" aria-label="下个月">›</button>
-            <button class="button-secondary" id="calendar-today" type="button">本月</button>
-          </div>
-        </div>
-        <div class="calendar-grid" id="calendar-grid"></div>
-      </section>
+{{if .PMCC}}{{template "pmcc.html" .}}{{end}}
       <section class="panel" id="spy-view" hidden aria-labelledby="spy-title">
         <div class="panel-heading">
           <div>
@@ -657,31 +649,70 @@
         </div>
       </section>
       <div id="leaps-view" class="leaps-dashboard" hidden>
-        <section class="panel" aria-labelledby="leaps-market-title">
+        <section class="rewind signal" id="leaps-story" aria-label="SPY 交易信号">
+          <div class="row signalhead">
+            <div class="flex"><h1 class="num">SPY</h1><b class="num" id="leaps-close">—</b><span class="num" id="leaps-change"></span></div>
+            <span id="leaps-asof"></span>
+          </div>
+          <p class="review-feedback leaps-status" id="leaps-status" role="status"></p>
+          <div id="leaps-study" hidden>
+            <div class="sData row">
+              <div class="sPick flex">
+                <label class="selectbox"><span id="leaps-rule"></span><select id="leaps-history-group" aria-label="历史样本条件"></select></label>
+                <span class="live" id="leaps-met"></span>
+              </div>
+              <div class="tabList" id="leaps-windows" role="group" aria-label="观察交易日">
+                <button data-window="20">20 日</button><button data-window="63">63 日</button><button data-window="252">252 日</button>
+              </div>
+            </div>
+            <p class="today" id="leaps-fact"></p>
+            <div class="reportBrief" id="leaps-brief" aria-live="polite"></div>
+            <p class="signotes" id="leaps-caption"></p>
+            <div class="study">
+              <div class="plotnav row">
+                <div class="tabList" role="group" aria-label="图表类型">
+                  <button data-plot="paths" aria-pressed="true">历史路径</button>
+                  <button data-plot="recent" aria-pressed="false">最近行情</button>
+                </div>
+                <label class="selectbox" id="leaps-pick"><span id="leaps-picked"></span><select id="leaps-signal-day" aria-label="选择历史信号日"></select></label>
+              </div>
+              <div id="leaps-paths">
+                <div class="sCanvas" id="leaps-path-plot" role="slider" tabindex="0" aria-label="入场后的第几个交易日" aria-valuemin="0"></div>
+                <div class="sRead" id="leaps-readout"></div>
+                <div class="casefoot" id="leaps-endpoints"></div>
+              </div>
+              <div id="leaps-recent" hidden>
+                <div class="leaps-chart-header">
+                  <div class="leaps-legend"><span>SPY 收盘</span><span id="leaps-ma-legend">MA200</span><span id="leaps-met-legend">条件满足日</span></div>
+                  <div class="chart-controls">
+                    <select class="period-select" id="leaps-chart-range" aria-label="价格图交易日数量">
+                      <option value="63">近 63 个交易日</option>
+                      <option value="126" selected>近 126 个交易日</option>
+                      <option value="252">近 252 个交易日</option>
+                    </select>
+                    <label>图表截至 <input class="period-select" id="leaps-chart-end" type="date" aria-label="价格图截至日期"></label>
+                  </div>
+                </div>
+                <div class="leaps-plot" id="leaps-price-plot"></div>
+                <p class="panel-subtitle" id="leaps-price-detail" aria-live="polite"></p>
+              </div>
+              <div class="sLedger" id="leaps-ledger">
+                <button class="row listtoggle" id="leaps-list-toggle" aria-expanded="false" aria-controls="leaps-case-list"></button>
+                <div class="caseList" id="leaps-case-list" hidden></div>
+              </div>
+            </div>
+            <div class="endcap row"><p class="footing" id="leaps-method"></p><button class="action" id="leaps-go-risk">测算 SPY 下跌 10%</button></div>
+          </div>
+        </section>
+        <section class="panel" id="leaps-factors" aria-labelledby="leaps-market-title">
           <div class="panel-heading">
             <div>
-              <h2 class="panel-title" id="leaps-market-title">市场概览 <span class="leaps-scope-label">{{if .Guest}}内置历史行情 · 仅支持 SPY{{else}}仅支持 SPY{{end}}</span></h2>
+              <h2 class="panel-title" id="leaps-market-title">指标与信号明细 <span class="leaps-scope-label">{{if .Guest}}内置历史行情 · 仅支持 SPY{{else}}仅支持 SPY{{end}}</span></h2>
               <p class="panel-subtitle" id="leaps-market-source">以最近完整美股交易日为准。</p>
             </div>
             <button class="button-secondary" id="leaps-refresh" type="button">刷新行情</button>
           </div>
-          <p class="review-feedback leaps-status" id="leaps-status" role="status"></p>
           <div class="leaps-metrics" id="leaps-metrics"></div>
-          <div class="leaps-chart-header">
-            <div class="leaps-legend"><span>SPY 收盘</span><span id="leaps-ma-legend">MA200</span><span>条件满足日</span></div>
-            <div class="chart-controls">
-              <select class="period-select" id="leaps-chart-group" aria-label="价格图信号条件"></select>
-              <select class="period-select" id="leaps-chart-range" aria-label="价格图交易日数量">
-                <option value="63">近 63 个交易日</option>
-                <option value="126" selected>近 126 个交易日</option>
-                <option value="252">近 252 个交易日</option>
-              </select>
-              <label>图表截至 <input class="period-select" id="leaps-chart-end" type="date" aria-label="价格图截至日期"></label>
-            </div>
-          </div>
-          <div class="leaps-plot" id="leaps-price-plot"></div>
-          <p class="panel-subtitle" id="leaps-price-detail" aria-live="polite"></p>
-          <h3 class="panel-title leaps-subheading">信号明细</h3>
           <div class="leaps-signals" id="leaps-signals"></div>
         </section>
 
@@ -726,7 +757,7 @@
           <div class="leaps-distribution">
             <div class="panel-heading">
               <h3 class="panel-title">收益分布与样本</h3>
-              <select class="period-select" id="leaps-history-group" aria-label="历史样本条件"></select>
+              <button class="leaps-link" id="leaps-back-to-paths" type="button">返回历史路径 ↑</button>
             </div>
             <div class="leaps-plot" id="leaps-distribution-plot"></div>
             <p class="review-feedback" id="leaps-sample-summary" aria-live="polite"></p>
@@ -743,19 +774,7 @@
     </main>
   </div>
 
-  <nav class="mobile-nav" aria-label="移动导航">
-    <button class="active" data-view="overview" aria-current="true"><span class="nav-icon">◫</span>总览</button>
-    {{if not .Guest}}<button data-view="import"><span class="nav-icon" aria-hidden="true">⇅</span>{{if .Member}}导入{{else}}同步{{end}}</button>{{end}}
-    <button data-view="risk"><span class="nav-icon" aria-hidden="true">◉</span>风控</button>
-    <button data-view="trades"><span class="nav-icon">↗</span>记录</button>
-    <button data-view="calendar"><span class="nav-icon" aria-hidden="true">▦</span>日历</button>
-{{if .PMCC}}    <button data-view="pmcc"><span class="nav-icon" aria-hidden="true">⊞</span>PMCC</button>{{end}}
-    <button data-view="leaps"><span class="nav-icon" aria-hidden="true">⌁</span>交易信号</button>
-    <button data-view="spy"><span class="nav-icon" aria-hidden="true">⌇</span>买卖点</button>
-  </nav>
-
-  <div class="modal-backdrop" id="modal-backdrop" role="presentation">
-    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <dialog class="modal" id="modal-backdrop" aria-labelledby="modal-title">
       <div class="modal-header">
         <div><h2 id="modal-title">记录一笔期权交易</h2><p>记录已平仓的单腿美股期权，盈亏按美元计算。</p></div>
         <button class="close-button" id="close-modal" type="button" aria-label="关闭">×</button>
@@ -780,11 +799,13 @@
         </div>
         <div class="modal-actions"><button class="button-secondary" id="cancel-modal" type="button">取消</button><button class="button-primary" type="submit">保存交易</button></div>
       </form>
-    </section>
-  </div>
+  </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="{{$base}}/assets/charts.js"></script>
+  <script src="{{$base}}/assets/journal.js"></script>
+  <script src="{{$base}}/assets/replay.js"></script>
+  <script src="{{$base}}/assets/signal-paths.js"></script>
   <script src="{{$base}}/assets/leaps.js"></script>
 {{if .PMCC}}  <script src="/assets/page.js"></script>
   <script src="/assets/pmcc-scenario.js"></script>
@@ -792,7 +813,6 @@
   <script src="{{$base}}/assets/sizing.js"></script>
   <script src="{{$base}}/assets/budget.js"></script>
   <script src="{{$base}}/assets/risk.js"></script>
-  <button id="ag-open" aria-controls="ag-panel" aria-expanded="false">✦ Agent</button>
   <aside id="ag-panel" aria-label="工作台 Agent" hidden>
     <header><strong>✦ Agent</strong><button id="ag-new">新对话</button><button id="ag-memory">{{if .Guest}}临时记忆{{else}}记忆{{end}}</button><button id="ag-close" aria-label="关闭 Agent">×</button></header>
     <select id="ag-history" aria-label="历史会话"></select>

@@ -3,10 +3,18 @@
   const publicPage = ['/login','/register'].includes(location.pathname);
   const channel = 'BroadcastChannel' in window ? new BroadcastChannel('huikan-auth') : null;
   const clear = () => { document.documentElement.style.visibility = 'hidden'; };
-  const leave = () => { clear(); location.replace('/login'); };
+  let leaving = false;
+  const leave = () => {
+    if (leaving) return;
+    leaving = true;
+    clear();
+    window.dispatchEvent(new Event("huikan-session-ended"));
+    location.replace('/login');
+  };
   channel?.addEventListener('message', leave);
   window.authChanged = () => { channel?.postMessage('changed'); leave(); };
   window.fetch = async (...args) => {
+    if (leaving) throw Error("会话已结束");
     const scope = document.documentElement.dataset.workspace;
     if (scope && typeof args[0] === 'string' && args[0].startsWith('/api/')) {
       const headers = new Headers(args[1]?.headers);

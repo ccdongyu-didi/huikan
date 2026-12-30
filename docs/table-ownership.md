@@ -2,7 +2,7 @@
 
 2026-12-26 · 第二轮后端改造第 7 批（第 4 批暂缓） · 对应 [实施路线](backend-modularization-v2.md)
 
-本地图覆盖 **39 个 MySQL 表定义**。系统库 5 张，工作空间业务库 34 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
+本地图覆盖 **40 个 MySQL 表定义**。系统库 5 张，工作空间业务库 35 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
 
 **当前写入**记录直接执行 SQL 的代码位置，包含新增、修改、删除和冲突更新。**目标责任方**是自动化写入检查使用的责任登记，负责表结构演进、业务约束、写入 API 和兼容测试。调用方仍可发起用例和协调事务。表中读取仅列关键消费者，离线代码与注册路由分开标注。路径省略 `internal/` 和 `.go`，`wb` 代表 [workbench](../internal/workbench/)。
 
@@ -12,7 +12,7 @@
 
 | 当前状态 | 表数 | 范围 |
 | --- | ---: | --- |
-| 已由目标领域直接写入 | 31 | Identity 4、Workspace 1、Agent 5、Market 2、Review 2、Ingestion 9、Ledger 3、Account 3、Positions 1、Risk 1 |
+| 已由目标领域直接写入 | 32 | Identity 4、Workspace 1、Agent 5、Market 2、Review 3、Ingestion 9、Ledger 3、Account 3、Positions 1、Risk 1 |
 | 活跃或按开关启用的写入仍在 workbench | 2 | Strategy/PMCC 2 |
 | 仅发现结构定义与通用迁移路径 | 5 | review_preferences、review_rules、review_sessions、leaps_rebound_records、leaps_rebound_vetoes |
 
@@ -49,6 +49,7 @@
 | `trades` | id | Ledger | ledger/store、ledger/import | Query、回撤、PMCC。记录平仓批次，按平仓日统计，净费用扣返佣，券商零值有效 |
 | `ibkr_closings` | id | Ledger | ledger/import | 配对指纹。重导幂等，补齐开仓可升级，保留旧指纹兼容 |
 | `ibkr_close_accounts` | close_id | Ledger | ledger/import、ledger/store | Query 与回撤的平仓账户映射。账户筛选排除无归属手工记录 |
+| `closing_notes` | ref_id | Review | review/store | query/closings。按券商平仓 ID 保存整笔笔记，保留原始批次备注。手工记录仍使用 trades.note |
 | `trade_ratings` | is_closing, ref_id | Review | review/store | query/closings。评级绑定整笔平仓或手工交易 |
 | `trade_tags` | is_closing, ref_id | Review | review/store | query/closings。标签与评级共用引用，删除最后一个批次才清理 |
 | `review_preferences` | id=1 | Review | 未发现常规写入 | 旧复盘偏好，保留历史，不自动转入 Agent 记忆 |
@@ -101,8 +102,8 @@
 | 用例 | 谁控制事务 | 谁执行目标写入 | 失败行为 |
 | --- | --- | --- | --- |
 | 注册、邀请认领 | Identity | Identity 创建用户、空间、会话并认领邀请 | 任一步失败整笔撤销，不消耗邀请码 |
-| 修改复盘 | [tradeapp.PatchReview](../internal/tradeapp/commands.go) | Ledger 从当前库解析平仓 ID，Review 按引用更新指定字段 | 任一字段失败整笔撤销 |
-| 删除交易 | [tradeapp.Delete](../internal/tradeapp/commands.go) | Ledger 返回是否最后一批，Review 按引用清理评级和标签 | 清理失败也回滚交易删除 |
+| 修改复盘 | [tradeapp.PatchReview](../internal/tradeapp/commands.go) | Ledger 解析引用并更新手工笔记，Review 按引用更新券商笔记、评级与标签 | 任一字段失败整笔撤销 |
+| 删除交易 | [tradeapp.Delete](../internal/tradeapp/commands.go) | Ledger 返回是否最后一批，Review 按引用清理笔记、评级和标签 | 清理失败也回滚交易删除 |
 | 成交上传和增量导入 | Ingestion 的对应批次 | Ledger 维护平仓、指纹和归属，Ingestion 维护归档与导入证据 | 预览回滚。上传冲突拒绝，自动同步保留旧配对并记录冲突 |
 | 持仓报表 | Ingestion | Positions 存快照，Ingestion 存结算证据 | 快照和结算一起提交或撤销 |
 | 对话追加 | Agent | Agent 保存会话、消息、可选卡片和范围 | 写入失败不留下孤立卡片或提前更新范围 |

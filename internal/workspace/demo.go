@@ -74,6 +74,20 @@ func clearPreviousGuest(ctx context.Context, tx *sql.Tx, version int64) error {
 
 func seedDemo(ctx context.Context, tx *sql.Tx, latest time.Time) error {
 	// Dates follow completed US sessions. All prices and balances are fictional.
+	notes := []string{
+		"原本想等到收盘。\n价格一跳，我就提前卖掉了。",
+		"到了计划里的退出价。\n这次没有再等反弹。",
+		"进场时记下的理由，到第二天已经不成立了。",
+		"开仓前写好了退出条件，盘中没有改。",
+		"平仓前又看了一遍计划。\n这笔只做一个交易日。",
+		"原本只想平一半，最后把两张都买了回来。",
+		"下单时只看了方向，忽略了剩余时间。",
+		"触及目标后平仓，没有再加一张。",
+		"这次没有跟着第一根阳线进场。",
+		"收盘时按原计划买回。下次也把退出时间写清楚。",
+		"第一次触发止损时犹豫了。",
+		"先确定最多能承受多少，再决定张数。",
+	}
 	day := latest
 	for i, exit := range []float64{3.6, 3.2, 0.8, 1.4, 4.1, 2.7, 1.2, 0.6, 3.1, 1.8, 1.4, 3.9} {
 		j := i % 4
@@ -81,7 +95,7 @@ func seedDemo(ctx context.Context, tx *sql.Tx, latest time.Time) error {
 			Market: "美股期权", OptionType: []string{"call", "put", "put", "call"}[j], Side: []string{"long", "short", "long", "short"}[j],
 			Date: day.Format(time.DateOnly), OpenDate: calendar.PreviousSession(day).Format(time.DateOnly),
 			Strike: []float64{650, 580, 250, 480}[j], Expiration: day.AddDate(0, 0, 21).Format(time.DateOnly),
-			Entry: 2.5, Exit: exit, Quantity: float64(1 + i%2), Multiplier: 100, Fees: 1.5, Note: "模拟交易 · 仅供练习"}
+			Entry: 2.5, Exit: exit, Quantity: float64(1 + i%2), Multiplier: 100, Fees: 1.5, Note: notes[i]}
 		item.IBKRCloseID = item.ID
 		if err := ledger.InsertCloseAccount(ctx, tx, item.ID, "DEMO"); err != nil {
 			return err

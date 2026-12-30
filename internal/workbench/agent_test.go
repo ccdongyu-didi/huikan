@@ -163,7 +163,7 @@ func TestAgentCapabilities(t *testing.T) {
 	defer db.Close()
 	s := service{db: db}
 	t.Setenv("HUIKAN_RESEARCH", "0")
-	for _, name := range []string{"overview", "trades", "calendar", "risk", "leaps", "spy"} {
+	for _, name := range []string{"journal", "overview", "trades", "calendar", "risk", "leaps", "spy"} {
 		if !strings.Contains(string(indexHTML), `data-view="`+name+`"`) || !strings.Contains(s.assistant(1).Guide(), name+" ") {
 			t.Fatal(name)
 		}

@@ -2,7 +2,16 @@
 
 ## 页面如何接入
 
+[登录与注册](../internal/workbench/web/auth.html)和工作台共用 [shell.html](../internal/workbench/web/shell.html) 中的标志、站点图标以及 [shell.css](../internal/workbench/web/shell.css) 中的颜色、字体、页头、按钮与断点。[web.go](../internal/workbench/web.go) 在模板中内联公共样式及认证页专用的 [auth.css](../internal/workbench/web/auth.css)，无需开放工作台资源。登录前的示例仅切换内置示意图，点击「游客体验」才进入游客空间。首次改密与后台隐藏示例和游客入口。回归 TestAuthBrowser、TestMemberBrowser 和 TestGuestBrowser。
+
 [工作台](../internal/workbench/web/app.js) 负责导航、历史链接和跨页跳转。[服务端](../internal/workbench/web.go) 按身份、空间与功能开关渲染可用导航。历史状态中的页面名不在导航中时回到复盘总览。API 仍由会话授权、成员白名单及 handler 校验。
+
+默认入口为 `journal`。日志、日历、交易信号、风险工作台使用顶栏，复盘总览、交易记录与持仓、买卖点和可用的管理功能在更多菜单。新旧直达链接都通过服务端渲染的入口清单校验。
+
+- [日志与日历](../internal/workbench/web/journal.js) 复用同一批平仓、评级和标签。每个平仓按引用串行写笔记，离开输入框或日志时提交，退出或切换空间前等待写入。失败保留内存草稿和重试入口。会话结束清空当前页内容和草稿。
+- [回放](../internal/workbench/web/replay.js) 在切笔、离开或会话结束时销毁定时器、观察器和在途行情请求。[日期刻度](../internal/workbench/web/charts.js) 共用首月、跨年与季度优先级，日志与信号允许关键标签分两行。
+- [信号路径](../internal/workbench/web/signal-paths.js) 接收 [leaps.js](../internal/workbench/web/leaps.js) 的报告和选择，不另发行情请求。[预算](../internal/workbench/web/budget.js) 的减半开关复用 [模拟](../internal/workbench/web/sizing.js) 与热力图中的方案。刷新快照或切换账户会清空方案。
+- 入口顺序为共享图表、独立页面脚本、app.js。新资源和 [rewind.css](../internal/workbench/web/rewind.css) 在 web.go 注册。回归见 [TestJournalBrowser 和 TestStudyBrowser](../internal/workbench/journal_browser_test.go)、TestMemberBrowser、TestGuestBrowser、TestGuestUsageBrowser。
 
 PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../internal/workbench/web/index.html)，页面内容在 [pmcc.html](../internal/workbench/web/pmcc.html)。管理员启用后才会得到模板、[独立样式](../internal/workbench/web/pmcc.css)和策略脚本。未进入页面时模板中的表单和图表不占用活动 DOM。
 
@@ -20,7 +29,8 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 ## 游客使用情况
 
 - 只有游客模板在 app.js 之前引入 [guest-usage.js](../internal/workbench/web/guest-usage.js)。首次可见和实际切页在 app.js 上报。交易链路成功打开、模拟调仓有效变动在各自模块确认。浏览器临时保存访问编号、序号和有限的待发队列。隐藏页面暂停时长累计，跨日不补发旧批次，网络失败不影响工作台。
-- [管理页](../internal/workbench/web/auth.html)完成管理员检查后加载 charts.js、usage.js 和 usage.css。访客详情使用模态抽屉，返回时保留筛选状态。统计和管理资产通过 web.go 嵌入，发布脚本已覆盖。下线时先关闭采集和面板，保留已到期数据清理路径，回归 TestGuestUsageBrowser、TestGuestUsageAccess 和 TestGuestIsolation。
+- [管理页](../internal/workbench/web/admin.html)由 auth.go 完成管理员和首次改密检查后单独返回。复用 shell.html、shell.css 和 session.js。[admin.js](../internal/workbench/web/admin.js) 管理三个栏目、邀请码及普通账号列表。用户名搜索和状态筛选只使用当前列表，完整邀请码在生成弹窗关闭后清空。
+- [usage.js](../internal/workbench/web/usage.js) 在 charts.js 之后加载。手机端切换每日访问、功能覆盖和体验路径，单次访问在模态抽屉中打开。关闭详情保留筛选条件和页码。[usage.css](../internal/workbench/web/usage.css) 同时提供邀请码和用户管理样式。管理资源由 web.go 嵌入并校验身份，发布脚本已覆盖。下线游客统计时保留其他管理入口及到期数据清理路径。回归 TestAdminBrowser、TestGuestUsageBrowser、TestGuestUsageAccess 和 TestGuestIsolation。
 
 ## 买卖点链路
 

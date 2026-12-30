@@ -16,9 +16,6 @@ import (
 	authpolicy "huikan/internal/identity"
 )
 
-//go:embed web/auth.html
-var authHTML []byte
-
 //go:embed web/session.js
 var sessionJS []byte
 
@@ -188,12 +185,15 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	page := func() { w.Header().Set("Content-Type", "text/html; charset=utf-8"); w.Write(authHTML) }
+	page := func(content []byte) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(content)
+	}
 	if get && (p == "/login" || p == "/register") {
 		if u.ID != 0 {
 			http.Redirect(w, r, "/", 303)
 		} else {
-			page()
+			page(authHTML)
 		}
 		return
 	}
@@ -230,7 +230,7 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !u.Available {
 		if get && (p == "/" || p == "/index.html") {
-			page()
+			page(authHTML)
 		} else {
 			writeError(w, 403, "无访问权限")
 		}
@@ -247,7 +247,7 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if get && p == "/admin" {
-		page()
+		page(adminHTML)
 		return
 	}
 	if strings.HasPrefix(p, "/api/admin/") {

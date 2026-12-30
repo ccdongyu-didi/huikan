@@ -28,6 +28,12 @@ for (const change of [{unknown:["2"]},{covered:0},{date:"2026-12-17"},{nav:1},{s
 }
 const invalid = budgetResults({...report,stress:{...stress,points:[{invalid:"missing"},...stress.points.slice(1)]}});
 assert.equal(invalid.worst,null);
+for (const missing of [undefined, {change:null}, {change:NaN}]) {
+  const gap = budgetResults({...report,stress:{...stress,points:[missing,...stress.points.slice(1)]}});
+  assert.equal(gap.worst,null);
+  assert.equal(gap.rows[0].left,null);
+  assert.equal(gap.rows[1].left,-200000);
+}
 assert.equal(invalid.rows[1].left,-200000);
 assert.equal(budgetResults({...report,date:"2026-12-17"}).room,null);
 
@@ -75,6 +81,10 @@ async function checkBudgetDates() {
   assert.match(el("budget-result").textContent,/跌破.*5,000/);
   assert.match(el("budget-table").innerHTML,/2,000\.00/);
   assert.match(el("budget-meta").textContent,/历史情景.*30 天未通过/);
+  assert.match(el("lead").innerHTML,/实际净值已低于底线/);
+  assert.equal(el("budget-nav").textContent,"$175,000");
+  assert.match(el("ruler").innerHTML,/历史基准/);
+  assert.match(el("ruler").innerHTML,/\$230,000/);
   panel.compare({key:sizingKey(scope,stress), targets:new Map()});
   assert.equal(el("budget-compare").textContent,"");
   result = {...configured, target, stress:undefined, fallback:stress};
@@ -87,5 +97,12 @@ async function checkBudgetDates() {
   await panel.load(scope);
   assert.doesNotMatch(el("budget-asof").textContent,/滞后/);
   assert.doesNotMatch(el("budget-result").textContent,/历史情景/);
+  assert.match(el("lead").innerHTML,/30 天情景低于底线/);
+  assert.match(el("reading").innerHTML,/30 天.*52,000/);
+  panel.compare({key:sizingKey(scope,stress),targets:new Map([["1",1]]),half:true});
+  assert.equal((el("ruler").innerHTML.match(/class="halfmark"/g)||[]).length,3);
+  assert.match(el("reading").innerHTML,/模拟净值.*204,000.*余量变化.*26,000/);
+  panel.compare();
+  assert.doesNotMatch(el("ruler").innerHTML,/halfmark/);
 }
 checkBudgetDates().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,3 +1,4 @@
+const openView = require("./navigation.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 
@@ -21,7 +22,7 @@ const assert = require("node:assert/strict");
       for(const [field,value] of Object.entries({username:name,password:"member-secret",confirm:"member-secret",invite:"invite-"+name})) {
         await page.fill('[name="'+field+'"]',value);
       }
-      await page.click("form button");
+      await page.click('form button[type="submit"]');
       await page.waitForSelector('html[data-demo=true] #switch-space');
       await page.waitForFunction(()=>document.querySelector("#trade-count")?.textContent==="12");
       assert.equal(await page.locator('a[href="/admin"]').count(),0);
@@ -44,7 +45,7 @@ const assert = require("node:assert/strict");
       assert.equal(await page.locator(".ag-trade").count(),6);
       await page.click("#ag-close");
       await page.route("**/api/market/candles?*",r=>r.fulfill({json:{source:"fixture",candles:[]}}));
-      await page.click('[data-view="trades"]:visible');
+      await openView(page, "trades");
       await page.locator(".trade-chart").first().click();
       await page.waitForSelector("#chain-expand");
       const writes=[];
@@ -59,6 +60,7 @@ const assert = require("node:assert/strict");
       assert.deepEqual(writes,[]);
       await page.unroute("**/api/market/candles?*");
       await page.click('[data-view="risk"]:visible');
+      await page.click("#risk-stress-panel > summary");
       await page.waitForSelector("#risk-grid [data-cell]");
       assert.equal(await page.inputValue("#risk-symbol"),"SPY");
       assert.match(await page.innerText("#risk-stress-base"),/1\/1/);
@@ -96,11 +98,11 @@ const assert = require("node:assert/strict");
       assert.match(prompts[1],/DeepSeek/);
       assert.doesNotMatch(prompts[1],/示例空间/);
       await page.click("#ag-close");
-      await page.click('[data-view="import"]:visible');
+      await openView(page, "import");
       await page.waitForSelector("#import-ibkr");
       assert.equal(await page.isVisible("#ibkr-refresh-workbench"),false);
       assert.equal(await page.isVisible("#ibkr-sync-kind"),false);
-      await page.click('[data-view="trades"]:visible');
+      await openView(page, "trades");
       await page.click("#new-trade");
       await page.fill("#asset","SPY");
       await page.selectOption("#option-type","call");

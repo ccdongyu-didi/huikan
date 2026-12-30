@@ -2,6 +2,7 @@
       const member = document.documentElement.dataset.member === "true";
       const demo = document.documentElement.dataset.demo === "true";
       const guest = document.documentElement.dataset.guest === "true";
+      let sessionEnded = false;
       const STORAGE_KEY = "huikan.trade-journal.v1";
       const $ = (selector) => document.querySelector(selector);
       const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (char) => ({
@@ -15,7 +16,7 @@
         typeof trade.expiration === "string" && trade.expiration !== "" &&
         Number.isFinite(trade.multiplier) && trade.multiplier > 0;
       const calcPnl = (trade) => {
-        if (Number.isFinite(trade.netPnL)) return trade.netPnL;
+        if (trade.lots || Number.isFinite(trade.netPnL)) return trade.netPnL ?? null;
         if (!hasOptionDetails(trade)) return null;
         if (Number.isFinite(trade.ibkrRealized)) return trade.ibkrRealized;
         const premiumChange = trade.side === "long" ? trade.exit - trade.entry : trade.entry - trade.exit;
@@ -25,7 +26,7 @@
         const now = new Date();
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
       };
-      let calendarMonth = new Date();
+      let tradesLoaded = false;
       let trades = [];
       let tradePage = 1;
       const expandedClosings = new Set();
@@ -94,14 +95,12 @@
         try {
           if (!member) await migrateLegacyRecords();
           trades = await apiRequest("/api/trades");
-          if (guest && trades.length) {
-            const latest = trades.reduce((date, t) => t.date > date ? t.date : date, "");
-            calendarMonth = new Date(latest + "T00:00:00");
-          }
+          tradesLoaded = true;
           serverError = "";
           render();
         } catch (error) {
           console.error("加载交易记录失败：", error);
+          tradesLoaded = true;
           serverError = guest ? "模拟数据暂时不可用，请稍后刷新重试。" : "无法连接 Go 服务端。请先在项目目录运行 go run .，然后刷新页面。";
           render();
           showToast(serverError);
@@ -177,7 +176,7 @@
         pnl: calcPnl,
         ratio: tradePnLRatio,
         rating: (trade) => trade.rating || null,
-        note: (trade) => trade.note || null
+        note: (trade) => (trade.reviewNote ?? trade.note) || null
       };
 
       function sortTrades(records, { field, descending }) {
@@ -219,13 +218,14 @@
             return left < right ? -1 : left > right ? 1 : 0;
           });
           const quantity = lots.reduce((sum, lot) => sum + lot.quantity, 0);
+          const amounts = lots.map(calcPnl);
           const openingPremium = lots.reduce((sum, lot) => sum + lot.entry * lot.quantity * lot.multiplier, 0);
           const weightedPrice = (field) => lots.reduce((sum, lot) => sum + lot[field] * lot.quantity, 0) / quantity;
           return {
             ...first, lots, quantity, openingPremium,
             openDate: lots.every((lot) => lot.openDate === first.openDate) ? first.openDate : "",
             entry: weightedPrice("entry"), exit: weightedPrice("exit"),
-            netPnL: lots.reduce((sum, lot) => sum + calcPnl(lot), 0),
+            netPnL: amounts.every(Number.isFinite) ? amounts.reduce((sum, n) => sum + n, 0) : null,
             note: [...new Set(lots.map((lot) => lot.note).filter(Boolean))].join(" / ")
           };
         });
@@ -233,7 +233,7 @@
 
       let ibkrBatchClosings;
       let drawdownTradeRange;
-      let currentView = "overview";
+      let currentView = "journal";
 
       function filteredTrades() {
         const query = $("#trade-search").value.trim().toLocaleLowerCase();
@@ -254,7 +254,7 @@
             return result === "all" || (pnl !== null && result === "win" && pnl > 0) ||
               (pnl !== null && result === "loss" && pnl < 0) || (pnl !== null && result === "flat" && pnl === 0);
           })
-          .filter((trade) => !query || `${trade.asset} ${trade.market} ${trade.optionType} ${trade.strike} ${trade.expiration} ${trade.note} ${tagText(trade, "improve")} ${tagText(trade, "repeat")}`.toLocaleLowerCase().includes(query));
+          .filter((trade) => !query || `${trade.asset} ${trade.market} ${trade.optionType} ${trade.strike} ${trade.expiration} ${trade.reviewNote ?? ""} ${trade.note} ${tagText(trade, "improve")} ${tagText(trade, "repeat")}`.toLocaleLowerCase().includes(query));
         const rank = currentView === "trades" && drawdownTradeRange?.rank;
         if (rank) return filtered.sort((a,b) => rank.get(reviewTradeKey(a)) - rank.get(reviewTradeKey(b)));
         return sortTrades(filtered, tradeSort);
@@ -396,7 +396,8 @@
           });
           for (const item of trades) if (reviewTradeKey(item) === key) item.tags = saved;
           tagDialog.close();
-          renderTrades();
+          if (currentView === "trades") renderTrades();
+          journal.refreshReview();
           showToast(saved.length ? "复盘标签已保存" : "复盘标签已清除");
         } catch (error) {
           $("#tag-error").textContent = "标签未保存：" + error.message;
@@ -435,10 +436,12 @@
           ? ` class="trade-summary" data-expand-close="${escapeHTML(trade.ibkrCloseId)}"`
           : isLot ? ' class="trade-lot"' : "";
         const evidenceKey = reviewTradeKey(trade);
+        const note = isLot ? trade.note : trade.reviewNote ?? trade.note;
+        const logLink = isLot ? "" : `<button type="button" class="trade-log" data-log-key="${escapeHTML(evidenceKey)}" aria-label="复盘 ${escapeHTML(trade.asset)} ${escapeHTML(trade.date)}">日志</button>`;
         const chartLink = !isLot && optionLabel && spySymbolPattern.test(trade.asset.toUpperCase())
           ? `<button type="button" class="trade-chart" data-chart-key="${escapeHTML(evidenceKey)}" aria-label="查看 ${escapeHTML(trade.asset)} ${escapeHTML(trade.date)} 买卖点">买卖点 ↗</button>` : "";
         return `<tr${rowAttributes}${isLot ? "" : ` data-review-row="${escapeHTML(evidenceKey)}" tabindex="-1"`}>
-          <td><span class="asset-name">${isLot ? "开仓批次 · " : ""}${escapeHTML(trade.asset)}</span>${chartLink}<span class="asset-market">${optionLabel ? `${optionLabel} · 行权 ${escapeHTML(formatUSD(trade.strike))} · 到期 ${escapeHTML(trade.expiration)}` : "旧版记录 · 缺少期权信息，币种未知"}</span></td>
+          <td><span class="asset-name">${isLot ? "开仓批次 · " : ""}${escapeHTML(trade.asset)}</span>${logLink}${chartLink}<span class="asset-market">${optionLabel ? `${optionLabel} · 行权 ${escapeHTML(formatUSD(trade.strike))} · 到期 ${escapeHTML(trade.expiration)}` : "旧版记录 · 缺少期权信息，币种未知"}</span></td>
           <td>${isLot ? "" : renderRating(trade, evidenceKey)}</td>
           <td>${isLot ? "" : renderTradeTags(trade)}</td>
           <td><span class="side-pill ${trade.side}">${directionLabel}</span></td>
@@ -449,84 +452,14 @@
           <td class="trade-number">${Number(trade.quantity).toLocaleString("en-US")}</td>
           <td class="trade-number result-cell ${pnl > 0 ? "positive" : pnl < 0 ? "negative" : ""}">${pnl === null ? "—" : `${pnl > 0 ? "+" : ""}${money(pnl)}`}</td>
           <td class="trade-number ${ratio > 0 ? "positive" : ratio < 0 ? "negative" : ""}">${ratio === null ? "—" : pnlPercent.format(ratio)}</td>
-          <td class="note-cell" title="${escapeHTML(trade.note || "")}">${escapeHTML(trade.note || "—")}</td>
+          <td class="note-cell" title="${escapeHTML(note || "")}">${escapeHTML(note || "—")}</td>
           <td>${trade.lots ? `<button class="row-action trade-expand" type="button" aria-expanded="${Boolean(expanded)}">${expanded ? "收起" : "展开"} ${trade.lots.length} 个批次</button>` : `${Number.isFinite(trade.ibkrRealized) ? "" : `<button class="row-action" type="button" data-edit="${escapeHTML(trade.id)}" aria-label="编辑 ${escapeHTML(trade.asset)} 交易">${optionLabel ? "编辑" : "补全"}</button>`}<button class="row-action" type="button" data-delete="${escapeHTML(trade.id)}" aria-label="删除 ${escapeHTML(trade.asset)} 交易">删除</button>`}</td>
         </tr>`;
       }
 
-      function renderCalendar() {
-        const year = calendarMonth.getFullYear();
-        const month = calendarMonth.getMonth();
-        const today = localDateString();
-        const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
-        const daily = new Map();
-        for (const trade of trades) {
-          if (!trade.date.startsWith(`${monthKey}-`)) continue;
-          const pnl = calcPnl(trade);
-          if (pnl === null) continue;
-          const day = daily.get(trade.date) || { pnl: 0, count: 0 };
-          day.pnl += pnl;
-          day.count++;
-          daily.set(trade.date, day);
-        }
-
-        const grid = $("#calendar-grid");
-        const cells = document.createDocumentFragment();
-        for (const weekday of ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]) {
-          const label = document.createElement("div");
-          label.className = "calendar-weekday";
-          label.textContent = weekday;
-          cells.append(label);
-        }
-        const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
-        const daysInMonth = new Date(year, month + 1, 0).getDate();
-        for (let day = 1; day <= daysInMonth; day++) {
-          const date = `${monthKey}-${String(day).padStart(2, "0")}`;
-          const cell = document.createElement("div");
-          cell.className = "calendar-day";
-          if (day === 1) cell.style.gridColumnStart = String(firstWeekday + 1);
-          if (date === today) cell.setAttribute("aria-current", "date");
-          const dateLabel = document.createElement("time");
-          dateLabel.dateTime = date;
-          dateLabel.textContent = String(day);
-          const total = document.createElement("strong");
-          const summary = daily.get(date);
-          const roundedPnL = Math.abs(summary?.pnl ?? 0) < 0.005 ? 0 : summary.pnl;
-          total.textContent = summary ? `${roundedPnL > 0 ? "+" : ""}${money(roundedPnL)}` : "—";
-          if (summary?.pnl >= 0.005) {
-            cell.classList.add("is-profit");
-            total.className = "positive";
-          } else if (summary?.pnl <= -0.005) {
-            cell.classList.add("is-loss");
-            total.className = "negative";
-          }
-          cell.append(dateLabel, total);
-          if (summary) {
-            cell.classList.add("has-trades");
-            const count = document.createElement("small");
-            count.textContent = `${summary.count} 笔`;
-            cell.append(count);
-          }
-          cells.append(cell);
-        }
-        const monthlyPnL = [...daily.values()].reduce((sum, day) => sum + day.pnl, 0);
-        const roundedMonthlyPnL = Math.abs(monthlyPnL) < 0.005 ? 0 : monthlyPnL;
-        const monthlyTotal = $("#calendar-total");
-        monthlyTotal.textContent = daily.size ? (roundedMonthlyPnL > 0 ? "+" : "") + money(roundedMonthlyPnL) : "—";
-        monthlyTotal.className = roundedMonthlyPnL > 0 ? "positive" : roundedMonthlyPnL < 0 ? "negative" : "";
-        $("#calendar-month").textContent = `${year} 年 ${month + 1} 月`;
-        $("#calendar-next").disabled = monthKey >= today.slice(0, 7);
-        grid.replaceChildren(cells);
-      }
-
-      function changeCalendarMonth(offset) {
-        calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
-        renderCalendar();
-      }
-
       function render() {
         renderStats();
-        renderCalendar();
+        journal.refresh();
         if (currentView === "trades") renderTrades();
         if (!$("#spy-view").hidden) {
           renderSPYSymbols();
@@ -534,6 +467,7 @@
         }
       }
 
+      const tradeDialog = $("#modal-backdrop");
       function openModal(trade = null) {
         editingTradeId = trade?.id || null;
         $("#trade-form").reset();
@@ -552,18 +486,20 @@
         $("#quantity").value = trade?.quantity > 0 ? trade.quantity : "";
         $("#multiplier").value = hasOptionDetails(trade || {}) ? trade.multiplier : 100;
         $("#fees").value = trade?.fees ?? 0;
+        $('label[for="note"]').textContent = trade?.ibkrCloseId ? "批次备注（整笔复盘请打开日志）" : "交易复盘";
         $("#note").value = trade?.note || "";
         $("#form-error").style.display = "none";
-        $("#modal-backdrop").classList.add("open");
+        tradeDialog.showModal();
+        tradeDialog.scrollTop = 0;
         $("#asset").focus();
       }
 
       function closeModal() {
-        $("#modal-backdrop").classList.remove("open");
+        tradeDialog.close();
         editingTradeId = null;
         $("#modal-title").textContent = "记录一笔期权交易";
         $("#trade-form button[type='submit']").textContent = "保存交易";
-        $("#new-trade").focus();
+        if (document.activeElement === document.body) $("#workspace-menu summary").focus({ preventScroll: true });
       }
 
       function escapeCSV(value) {
@@ -573,14 +509,14 @@
       }
 
       function exportCSV() {
-        const headers = ["标的", "记录类型", "期权类型", "行权价 USD", "到期日", "持仓方向", "开仓日期", "平仓日期", "持有天数", "入场权利金", "出场权利金", "合约张数", "合约乘数", "手续费", "净盈亏 USD", "复盘笔记", "执行评级", "需要改进", "值得重复"];
+        const headers = ["标的", "记录类型", "期权类型", "行权价 USD", "到期日", "持仓方向", "开仓日期", "平仓日期", "持有天数", "入场权利金", "出场权利金", "合约张数", "合约乘数", "手续费", "净盈亏 USD", "复盘笔记", "执行评级", "需要改进", "值得重复", "原始批次备注"];
         const rows = [...trades].sort((a, b) => b.date.localeCompare(a.date)).map((trade) => [
           trade.asset, hasOptionDetails(trade) ? "单腿美股期权" : "旧版记录（币种未知）",
           trade.optionType === "put" ? "看跌 Put" : trade.optionType === "call" ? "看涨 Call" : "",
           trade.strike || "", trade.expiration || "",
           trade.side === "long" ? "买入期权" : "卖出期权",
           trade.openDate || "", trade.date, holdingDays(trade) ?? "", trade.entry, trade.exit, trade.quantity, trade.multiplier || "",
-          trade.fees, calcPnl(trade) ?? "", trade.note || "", trade.rating || "", tagText(trade, "improve"), tagText(trade, "repeat")
+          trade.fees, calcPnl(trade) ?? "", trade.reviewNote ?? trade.note ?? "", trade.rating || "", tagText(trade, "improve"), tagText(trade, "repeat"), trade.ibkrCloseId ? trade.note : ""
         ]);
         const csv = "\uFEFF" + [headers, ...rows].map((row) => row.map(escapeCSV).join(",")).join("\r\n");
         const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -592,16 +528,22 @@
         showToast("CSV 已导出。");
       }
 
-      $("#journal-year").textContent = String(new Date().getFullYear());
       $("#today-chip").textContent = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(new Date());
-      $("#new-trade").addEventListener("click", openModal);
+      $("#new-trade").addEventListener("click", () => openModal());
+      $("#menu-new-trade")?.addEventListener("click", () => {
+        $("#workspace-menu").open = false;
+        openModal();
+      });
       $("#close-modal").addEventListener("click", closeModal);
       $("#cancel-modal").addEventListener("click", closeModal);
-      $("#modal-backdrop").addEventListener("click", (event) => {
-        if (event.target === $("#modal-backdrop")) closeModal();
+      tradeDialog.addEventListener("click", event => {
+        if (event.target !== tradeDialog) return;
+        const rect = tradeDialog.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeModal();
       });
-      document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && $("#modal-backdrop").classList.contains("open")) closeModal();
+      tradeDialog.addEventListener("cancel", event => {
+        event.preventDefault();
+        closeModal();
       });
       $("#trade-form").addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -636,21 +578,27 @@
           return;
         }
         const submitButton = $("#trade-form button[type='submit']");
+        const editId = editingTradeId;
         submitButton.disabled = true;
         try {
           const savedTrade = await apiRequest(
-            editingTradeId ? `/api/trades/${encodeURIComponent(editingTradeId)}` : "/api/trades",
+            editId ? `/api/trades/${encodeURIComponent(editId)}` : "/api/trades",
             {
-            method: editingTradeId ? "PUT" : "POST",
+            method: editId ? "PUT" : "POST",
             body: JSON.stringify(trade)
           });
-          if (editingTradeId) {
-            trades = trades.map((item) => item.id === editingTradeId ? { ...savedTrade, rating: item.rating, tags: item.tags } : item);
+          if (editId) {
+            trades = trades.map((item) => item.id === editId ? { ...savedTrade, rating: item.rating, tags: item.tags, reviewNote: item.reviewNote } : item);
           } else {
-            trades.push(savedTrade);
+            trades.unshift(savedTrade);
+            if (currentView === "journal") journal.select(reviewTradeKey(savedTrade));
           }
           render();
           closeModal();
+          if (currentView === "journal") {
+            showToast("交易已保存");
+            return;
+          }
           const pnl = calcPnl(savedTrade);
           showToast(pnl === null
             ? `已保存 ${savedTrade.asset} 记录，请补全期权信息后纳入统计。`
@@ -668,11 +616,15 @@
         if (!select || demo) return;
         const trade = trades.find(item => item.id === select.dataset.rate);
         if (!trade) return;
-        const key = reviewTradeKey(trade);
-        if (savingRatings.has(key)) return;
-        const rating = select.value;
-        savingRatings.add(key);
         select.disabled = true;
+        await saveRating(trade, select.value);
+      });
+
+      async function saveRating(trade, rating) {
+        const key = reviewTradeKey(trade);
+        if (demo || savingRatings.has(key)) return;
+        savingRatings.add(key);
+        journal.refreshReview();
         try {
           await apiRequest("/api/trades/" + encodeURIComponent(trade.id), {
             method: "PATCH", body: JSON.stringify({rating})
@@ -686,11 +638,32 @@
         } finally {
           savingRatings.delete(key);
           if (currentView === "trades") renderTrades();
+          journal.refreshReview();
         }
-      });
+      }
+
+      async function saveJournalNote(trade, note) {
+        const key = reviewTradeKey(trade);
+        await apiRequest("/api/trades/" + encodeURIComponent(trade.id), {
+          method: "PATCH", body: JSON.stringify({note})
+        });
+        if (sessionEnded) return;
+        for (const item of trades) {
+          if (reviewTradeKey(item) !== key) continue;
+          if (item.ibkrCloseId) item.reviewNote = note;
+          else item.note = note;
+        }
+        if (currentView === "trades") renderTrades();
+      }
 
       $("#trade-rows").addEventListener("click", async (event) => {
         if (event.target.closest("[data-rate]")) return;
+        const log = event.target.closest("[data-log-key]");
+        if (log) {
+          journal.select(log.dataset.logKey);
+          navigateView("journal");
+          return;
+        }
         const tagButton = event.target.closest("[data-tags]");
         if (tagButton) {
           const trade = trades.find(item => item.id === tagButton.dataset.tags);
@@ -726,12 +699,14 @@
         const editButton = event.target.closest("[data-edit]");
         if (editButton) {
           const trade = trades.find((item) => item.id === editButton.dataset.edit);
-          if (trade) openModal(trade);
+          if (trade && await journal.beforeTradeChange(trade) && currentView === "trades") openModal(trade);
           return;
         }
         const button = event.target.closest("[data-delete]");
         if (!button) return;
         const tradeId = button.dataset.delete;
+        const trade = trades.find(item => item.id === tradeId);
+        if (!trade || !await journal.beforeTradeChange(trade) || currentView !== "trades") return;
         button.disabled = true;
         try {
           await apiRequest(`/api/trades/${encodeURIComponent(tradeId)}`, { method: "DELETE" });
@@ -1229,7 +1204,7 @@
       $("#ibkr-back-to-import").addEventListener("click", () => navigateView("import", "trades", {kind: "trades"}));
       $("#ibkr-import-back").addEventListener("click", () => {
         const previous = history.state?.returnView;
-        navigateView(["trades", "pmcc", "risk"].includes(previous) ? previous : "overview");
+        navigateView(["journal", "trades", "pmcc", "risk"].includes(previous) ? previous : "overview");
       });
       $("#ibkr-clear-batch").addEventListener("click", () => {
         clearIBKRBatch();
@@ -2032,7 +2007,7 @@
           backfillStatus.textContent = "暂时无法读取回填进度，正在重试。";
           pollAgain = true;
         }
-        if (pollAgain && currentView === "import") backfillPoll = setTimeout(checkNAVBackfill, 2500);
+        if (!sessionEnded && pollAgain && currentView === "import") backfillPoll = setTimeout(checkNAVBackfill, 2500);
       }
 
       backfillButton.addEventListener("click", async () => {
@@ -2127,7 +2102,7 @@
           tradeBackfillStatus.textContent = "暂时无法读取历史成交同步进度，正在重试。";
           pollAgain = true;
         }
-        if (pollAgain && (currentView === "import" || tradeBackfillWasRunning)) tradeBackfillPoll = setTimeout(checkTradeBackfill, 2500);
+        if (!sessionEnded && pollAgain && (currentView === "import" || tradeBackfillWasRunning)) tradeBackfillPoll = setTimeout(checkTradeBackfill, 2500);
       }
 
       tradeBackfillButton.addEventListener("click", async () => {
@@ -2154,6 +2129,15 @@
       const workbenchRefresh = $("#ibkr-refresh-workbench");
       const refreshRetry = $("#ibkr-refresh-retry");
       const workbenchSummary = $("#ibkr-workbench-summary");
+      function endWorkspace() {
+        sessionEnded = true;
+        clearTimeout(refreshTimer);
+        clearTimeout(backfillPoll);
+        clearTimeout(tradeBackfillPoll);
+      }
+      window.addEventListener("huikan-session-ended", endWorkspace);
+      window.addEventListener("pagehide", endWorkspace);
+
       let refreshTimer;
       let refreshSubmitting = false;
       let refreshWasRunning = false;
@@ -2320,10 +2304,10 @@
         clearTimeout(refreshTimer);
         try {
           const job = await apiRequest("/api/ibkr/refresh");
-          if (!refreshSubmitting && renderIBKRRefresh(job)) refreshTimer = setTimeout(checkIBKRRefresh, 2200);
+          if (!sessionEnded && !refreshSubmitting && renderIBKRRefresh(job)) refreshTimer = setTimeout(checkIBKRRefresh, 2200);
         } catch {
           showRefreshError("暂时无法读取同步进度。");
-          if (refreshWasRunning) refreshTimer = setTimeout(checkIBKRRefresh, 3500);
+          if (!sessionEnded && refreshWasRunning) refreshTimer = setTimeout(checkIBKRRefresh, 3500);
         }
       }
 
@@ -2341,7 +2325,7 @@
             method: "POST", headers: { "X-IBKR-Import": "1" }
           });
           if (currentView === "import") showImportPane("status");
-          if (renderIBKRRefresh(job)) refreshTimer = setTimeout(checkIBKRRefresh, 1000);
+          if (!sessionEnded && renderIBKRRefresh(job)) refreshTimer = setTimeout(checkIBKRRefresh, 1000);
         } catch (error) {
           showRefreshError(error.message);
           for (const button of [refreshButton, workbenchRefresh, refreshRetry]) button.disabled = false;
@@ -2402,12 +2386,6 @@
         ];
       }
 
-      $("#calendar-prev").addEventListener("click", () => changeCalendarMonth(-1));
-      $("#calendar-next").addEventListener("click", () => changeCalendarMonth(1));
-      $("#calendar-today").addEventListener("click", () => {
-        calendarMonth = new Date();
-        renderCalendar();
-      });
       $("#export-csv").addEventListener("click", exportCSV);
       let spyHistory;
       const spySymbolPattern = /^[A-Z0-9][A-Z0-9.-]{0,14}$/;
@@ -2976,7 +2954,8 @@
         const start = custom?.from || (latest && spyRangeStart(latest, months));
         const candles = history.filter((candle) => candle.date >= start && (!custom || candle.date <= custom.to));
         const missing = spyHistory.missingSession;
-        $("#spy-retry").hidden = !spyHistory.stale && !missing;
+        // A viewport redraw must retain the retry action for a missing trade date.
+        if (!viewportOnly) $("#spy-retry").hidden = !spyHistory.stale && !missing;
         if (!candles.length) {
           chain.checkDates(candles);
           $("#spy-chart").replaceChildren();
@@ -3260,7 +3239,7 @@
         }
       });
 
-      const openLEAPS = setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateLabels });
+      const openLEAPS = setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDateRows, openRisk: () => navigateView("risk") });
       const openRisk = setupRiskWorkspace({ chartMonthTicks, chartDateLabels,
         $, apiRequest, escapeHTML,
         openImport: (kind, scope) => navigateView("import", "risk", {kind, scope}),
@@ -3317,11 +3296,42 @@
       const positions = createPositionPanel(apiRequest, escapeHTML, account =>
         navigateView("import", "trades", {kind: "positions", scope: {id: account, currency: "USD"}}));
 
+      const journal = setupJournal({
+        $, apiRequest, escapeHTML, hasOptionDetails, holdingDays, calcPnl, money, localDateString,
+        reviewTradeKey, saveJournalNote, saveRating, ratingOptions, savingRatings, openTagEditor,
+        demo, openModal, navigateView, showToast, spySymbolPattern,
+        getState: () => ({ loaded: tradesLoaded, error: serverError, trades }),
+        groupClosedTrades,
+        showChart: async key => {
+          const message = await showClosingChart(key);
+          if (currentView === "spy") agent?.refresh();
+          if (currentView === "journal" || (agentFocus?.key === key && !agentFocus.shown)) showToast(message);
+        }
+      });
+      const menu = $("#workspace-menu");
+      document.addEventListener("click", event => {
+        if (!menu.contains(event.target)) menu.open = false;
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && menu.open) {
+          menu.open = false;
+          menu.querySelector("summary").focus();
+        }
+      });
+      $(".brand").addEventListener("click", event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        navigateView("journal");
+      });
+      $("#find-trade").addEventListener("click", journal.search);
+
       // Only server-rendered navigation can activate a page, including via old history.
       const availableViews = new Set(Array.from(document.querySelectorAll("[data-view]"), item => item.dataset.view));
       function showView(view, scroll = true) {
         if (!availableViews.has(view)) view = "overview";
         currentView = view;
+        menu.open = false;
+        $(".main").dataset.page = view;
         window.guestUsage?.view(view);
         positions.enter(view);
         if (view !== "spy") clearAgentFocus();
@@ -3338,12 +3348,13 @@
         if (pmcc) pmccPage.open();
         else pmccPage?.close();
         $("#ibkr-import-page").hidden = !importing;
-        $("#new-trade").hidden = demo || view === "overview" || importing || pmcc || leaps || risk;
+        $("#new-trade").hidden = demo || !["trades", "spy"].includes(view);
+        $(".topbar").hidden = ["journal", "calendar", "risk", "leaps"].includes(view);
         $("#ibkr-batch-filter").hidden = view !== "trades" || !ibkrBatchClosings;
         $("#drawdown-back").hidden = Boolean(drawdownTradeRange?.keys);
         $("#drawdown-trade-filter").hidden = view !== "trades" || !drawdownTradeRange;
         if (importing) {
-          const backLabel = { trades: "返回交易记录", pmcc: pmccPage && "返回 PMCC", risk: "返回风险工作台" };
+          const backLabel = { journal: "返回交易日志", trades: "返回交易记录", pmcc: pmccPage && "返回 PMCC", risk: "返回风险工作台" };
           $("#ibkr-import-back").textContent = backLabel[history.state?.returnView] || "返回复盘总览";
           prepareImportPage();
           if (!member) { checkNAVBackfill(); checkTradeBackfill(); }
@@ -3361,20 +3372,23 @@
           agentChartReady = loadSPY();
         }
         $("#calendar-view").hidden = !calendar;
+        $("#log-view").hidden = view !== "journal";
+        journal.enter(view);
         document.querySelectorAll("[data-view]").forEach((item) => {
           const active = item.dataset.view === view;
           item.classList.toggle("active", active);
-          if (active) item.setAttribute("aria-current", "true");
+          if (active) item.setAttribute("aria-current", "page");
           else item.removeAttribute("aria-current");
         });
-        const titles = { overview: "复盘总览", trades: "交易记录", calendar: "盈亏日历", spy: "买卖点", import: member ? "导入报表" : "数据同步", pmcc: "PMCC 策略", leaps: "交易信号", risk: "风险工作台" };
+        const titles = { journal: "交易日志", overview: "复盘总览", trades: "交易记录", calendar: "复盘日历", spy: "买卖点", import: member ? "导入报表" : "数据同步", pmcc: "PMCC 策略", leaps: "交易信号", risk: "风险工作台" };
         $("#page-title").textContent = titles[view];
+        document.title = "回看 · " + titles[view] + (guest ? " · 游客模式" : "");
         if (view === "trades") renderTrades();
         if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
       }
 
       function navigateView(view, returnView, sync = {}) {
-        let hash = ["import", "trades", "pmcc", "leaps", "risk"].includes(view) ? "#" + view : "";
+        let hash = view === "journal" ? "" : "#" + view;
         if (view === "import") {
           const params = new URLSearchParams();
           if (sync.kind) params.set("kind", sync.kind);
@@ -3396,12 +3410,9 @@
       }
 
       function viewFromLocation() {
-        if (location.hash.split("?")[0] === "#import") return "import";
-        if (location.hash === "#trades") return "trades";
-        if (location.hash.split("?")[0] === "#pmcc") return pmccPage ? "pmcc" : "overview";
-        if (location.hash === "#leaps") return "leaps";
-        if (location.hash === "#risk") return "risk";
-        return history.state?.view || "overview";
+        const view = location.hash.slice(1).split("?")[0];
+        if (view) return availableViews.has(view) ? view : "overview";
+        return history.state?.view || "journal";
       }
 
       window.addEventListener("popstate", () => {
@@ -3421,10 +3432,8 @@
           navigateView(button.dataset.view);
         });
       });
-      if (["#import", "#trades", "#pmcc", "#leaps", "#risk"].includes(location.hash.split("?")[0])) {
-        focusSyncSource = Boolean(viewScope().get("kind"));
-        showView(viewFromLocation());
-      }
+      focusSyncSource = Boolean(viewScope().get("kind"));
+      showView(viewFromLocation(), false);
       let agentSelection = "";
       $("#trade-rows").addEventListener("click", event => {
         const row = event.target.closest("[data-review-row]");
@@ -3580,7 +3589,6 @@
         return label + "\n" + (rows.length ? "已平仓 " + rows.length + " 笔 · 净盈亏 " + money(reply.PnL) : "无已平仓样本");
       }
       const agent = window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
-      window.guestUsage?.view(currentView);
       initialize();
       loadNAV();
       loadIBKRSourceStatus();

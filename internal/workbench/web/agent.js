@@ -225,7 +225,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         await api("save",{kind,body});
         answer = (guest ? "本页已记住 · " : "已记住 · ")+kind+"\n"+body;
       } else if (/按天.*盈亏|每日.*盈亏/.test(q)) {
-        answer = "打开「盈亏日历」可按天查看已平仓盈亏。";
+        answer = "打开顶部「日历」，点「显示盈亏」可按平仓日查看已实现净盈亏。";
       } else {
         const ask = () => api("ask",{...snapshot,thread,question:q,consent});
         try {reply = await ask();}

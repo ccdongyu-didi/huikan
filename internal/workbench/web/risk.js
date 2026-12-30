@@ -42,10 +42,11 @@ function setupRiskWorkspace({ chartMonthTicks, chartDateLabels, $, apiRequest, e
   function render() {
     const account = report.account;
     el("account").replaceChildren(...report.accounts.map((item) =>
-      new Option(`账户 · ${item.id.slice(-4)} · ${item.currency}`, key(item))));
+      new Option(`${item.id.slice(-4)} · ${item.currency}`, key(item))));
     if (account) el("account").value = key(account);
     el("account").disabled = report.accounts.length < 2;
-    el("dates").textContent = [
+    el("dates").textContent = report.targetDate && report.targetDate === account?.navDate && report.snapshotDate === report.targetDate
+      ? `目标日、净值与持仓均为 ${report.targetDate}（美东）` : [
       `目标 ${report.targetDate}（美东）`, account?.navDate ? `净值 ${account.navDate}` : "净值待同步",
       report.snapshotDate ? `持仓快照 ${report.snapshotDate}` : "持仓快照待同步"
     ].join(" · ");
@@ -117,10 +118,20 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   const pointsText = n => deltaText(n*100) + " 个百分点";
   const count = c => plan.targets.get(c.id) ?? Math.abs(c.quantity);
 
+  function refreshHalf() {
+    const half = el("half");
+    const report = budget.report;
+    const canCompare = actual?.symbol === "SPY" && report && !report.fallback &&
+      !heatBudget(report, account, actual).reason && budgetResults(report).worst != null && halfPositionTargets(actual);
+    half.hidden = !canCompare || (!!plan && !plan.half);
+    half.setAttribute("aria-checked", String(!!plan?.half));
+  }
+
   function closePlan(note = "") {
     cancelAnimationFrame(frame);
     plan = projection = undefined;
     budget.compare();
+    refreshHalf();
     held = false;
     data = actual;
     el("size").textContent = "模拟调仓";
@@ -160,6 +171,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     el("size-error").textContent = editor.querySelector('[aria-invalid=true]') ? "请输入非负安全整数张数，暂保留上次有效结果。" : "";
     if (!valid) return;
     if (event.type === "click" && n !== count(c)) window.guestUsage?.action(n === Math.abs(c.quantity) ? "reset" : "adjust");
+    if (n !== count(c)) plan.half = false;
     if (n === Math.abs(c.quantity)) plan.targets.delete(c.id);
     else plan.targets.set(c.id,n);
     cancelAnimationFrame(frame);
@@ -201,6 +213,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   function summarize() {
     projection = sizePositions(actual,plan.targets);
     budget.compare(actual.symbol === "SPY" ? plan : undefined);
+    refreshHalf();
     const {cash,stats} = projection;
     const partial = actual.unknown.length || actual.covered!==actual.contracts.length;
     el("cash").textContent = `模拟中 · 已调整 ${plan.targets.size} 项 · ${cash<0?"净支出":cash>0?"净回笼":"净现金流"} ${usd(Math.abs(cash))}${partial?" · 部分覆盖":""}`;
@@ -225,11 +238,15 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     if (plan) summarize();
     renderHeat();
   }
-  el("size").onclick = () => {
+  function togglePlan(half = false) {
+    if (!actual?.covered) return;
+    if (half && (el("half").hidden || (plan && !plan.half))) return;
     window.guestUsage?.action(plan ? "closeSize" : "size");
     if (plan) closePlan();
     else {
-      plan = {key:sizingKey(account,actual),targets:new Map(),view:"simulated"};
+      const targets = half ? halfPositionTargets(actual) : new Map();
+      if (!targets) return;
+      plan = {key:sizingKey(account,actual),targets,view:"simulated",half};
       el("size").textContent = "退出模拟";
       el("size-note").textContent = "";
       editor.hidden = false;
@@ -238,7 +255,9 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       renderEditor();
     }
     updatePlan();
-  };
+  }
+  el("size").onclick = () => togglePlan();
+  el("half").onclick = () => togglePlan(true);
   el("fold").onclick = () => {
     editor.hidden = !editor.hidden;
     el("fold").setAttribute("aria-expanded",String(!editor.hidden));
@@ -246,6 +265,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   };
   el("restore").onclick = () => {
     if (plan.targets.size) window.guestUsage?.action("reset");
+    plan.half = false;
     plan.targets.clear();
     el("size-error").textContent = "";
     renderEditor();
@@ -309,6 +329,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
 
   function reset() {
     version++;
+    el("stress-panel").open = false;
     symbolSelect.replaceChildren();
     symbolSelect.disabled = true;
     controller?.abort();
@@ -370,6 +391,8 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     tip.hidden = true;
     cancelAnimationFrame(frame);
     actual = data = projection = undefined;
+    el("grid-count").textContent = "加载中…";
+    refreshHalf();
     for (const id of ["plan","compare","views","balance","exclusions"]) el(id).hidden = true;
     const scroll = [grid.scrollLeft,grid.scrollTop];
     grid.replaceChildren();
@@ -392,6 +415,9 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
         summarize();
       }
       baseline();
+      el("stress-title").textContent = (data.symbol || "期权") + " 压力测试";
+      el("grid-count").textContent = data.covered ? "价格 × 时间 · " + data.points.length + " 种情景" : "查看数据缺口";
+      refreshHalf();
       if (!data.covered) return;
       el("display").options[1].disabled = !(data.nav > 0);
       if (!(data.nav > 0)) el("display").value = "usd";
@@ -399,6 +425,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       grid.scrollTo(...scroll);
     } catch (error) {
       if (version !== request) return;
+      el("grid-count").textContent = "加载失败，查看详情";
       el("stress-status").textContent = error.message;
       if (plan) closePlan("估值加载失败，请重新选择情景。");
     }
@@ -575,6 +602,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   }
 
   function refreshBudget() {
+    refreshHalf();
     if (!actual?.covered || !grid.querySelector("table")) return;
     limit = heatBudget(budget.report, account, actual);
     pickCell(selected);

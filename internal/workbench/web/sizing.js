@@ -4,6 +4,16 @@ function sizingKey(scope, data) {
     data.contracts.map(c => [c.id,c.expiry,c.strike,c.right,c.quantity,c.multiplier,c.mark,c.reason])]);
 }
 
+// The quick comparison uses the same whole-contract targets as a manual edit.
+function halfPositionTargets(actual) {
+  const targets = new Map();
+  for (const c of actual.contracts) {
+    if (!c.changes || !Number.isSafeInteger(c.quantity) || !c.quantity) return null;
+    targets.set(c.id, Math.floor(Math.abs(c.quantity) / 2));
+  }
+  return targets.size ? targets : null;
+}
+
 function sizingBands(points) {
   const bands = [];
   for (let i = 0; i < points.length; i++) {
@@ -68,4 +78,4 @@ function sizePositions(actual, targets) {
   return {actual, simulated, impact, stats, cash, peak};
 }
 
-if (typeof module !== "undefined") module.exports = {sizePositions,sizingBands,sizingKey};
+if (typeof module !== "undefined") module.exports = {sizePositions,sizingBands,sizingKey,halfPositionTargets};
