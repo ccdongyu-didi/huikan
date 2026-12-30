@@ -116,6 +116,56 @@ func TestGuestIsolation(t *testing.T) {
 	}
 }
 
+func TestLegacyDemoNotes(t *testing.T) {
+	store := newMemberStore(fixtureWorkspace(t.TempDir()))
+	defer store.Close()
+	demo, err := store.OpenGuest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(s *service) map[string]ratedTrade {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.listTrades(w, httptest.NewRequest("GET", "/api/trades", nil))
+		var rows []ratedTrade
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rows) != nil || len(rows) != 12 {
+			t.Fatal("expected twelve sample trades", w.Code, len(rows))
+		}
+		out := make(map[string]ratedTrade)
+		for _, row := range rows {
+			out[row.ID] = row
+		}
+		return out
+	}
+	fresh := list(demo)
+	const old = "模拟交易 · 仅供练习"
+	if _, err := demo.db.Exec("UPDATE trades SET note=?", old); err != nil {
+		t.Fatal(err)
+	}
+	for id, row := range list(demo) {
+		if row.Note != old || row.ReviewNote == nil || *row.ReviewNote == "" || *row.ReviewNote != fresh[id].Note {
+			t.Fatal("sample note mismatch", id)
+		}
+	}
+	// Even the same identifiers and text in a personal ledger must stay untouched.
+	for id, row := range list(&service{db: demo.db, member: true}) {
+		if row.Note != old || row.ReviewNote != nil {
+			t.Fatal("personal record changed", id)
+		}
+	}
+	if _, err := demo.db.Exec("UPDATE trades SET note='保留' WHERE id='sample-01'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := demo.db.Exec("INSERT INTO closing_notes(ref_id,review_note) VALUES('sample-02','')"); err != nil {
+		t.Fatal(err)
+	}
+	got := list(demo)
+	if got["sample-01"].Note != "保留" || got["sample-01"].ReviewNote != nil ||
+		got["sample-02"].ReviewNote == nil || *got["sample-02"].ReviewNote != "" {
+		t.Fatal("existing note or deliberate clearing lost")
+	}
+}
+
 func TestGuestRefresh(t *testing.T) {
 	checkGuestRefresh(t, fixtureWorkspace(t.TempDir()), "SELECT RAISE(ABORT,'forced failure')")
 }

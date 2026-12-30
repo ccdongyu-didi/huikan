@@ -182,7 +182,7 @@ flowchart TB
         TradeApp --> LedgerDomain
         TradeApp --> ReviewDomain["review · 平仓笔记、评级和标签"]
         Workbench --> Policy["identity · 注册、邀请、会话与空间授权"]
-        Workbench --> Spaces["workspace · 成员选库、游客库、服务缓存与示例初始化"]
+        Workbench --> Spaces["workspace · 成员选库、游客库、服务缓存、示例初始化与笔记"]
         Spaces -->|读取会话绑定| Policy
         Spaces -->|同一事务写入样例| LedgerDomain & AccountDomain & PositionDomain
         Spaces -->|游客模拟底线| BudgetDomain

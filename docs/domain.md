@@ -15,7 +15,7 @@
 
 服务端会话选择工作空间与业务库。请求中的账户仅用于库内筛选。来自旧页面的空间标识不能授权切换数据库。示例空间禁止写交易或导入。普通成员可在个人和示例空间使用本地 Agent 及授权后的 DeepSeek。参见[身份规格](../openspec/specs/invite-only-auth/spec.md)和 [TestMemberIsolation](../internal/workbench/member_test.go)。
 
-游客通过 `/guest` 访问独立的只读模拟账户 DEMO。模拟平仓、净值和持仓按最近完成的美股交易日更新，预算底线固定为 50,000 美元。买卖点使用模拟日线，最近完成交易日的 SPY 收盘价与压力测试同为 640 美元。交易信号展示内置历史行情。成员自己的示例空间仍保留首次生成的样本和个人设置。参见 [TestGuestIsolation](../internal/workbench/guest_test.go)。
+游客通过 `/guest` 访问独立的只读模拟账户 DEMO。模拟平仓、净值和持仓按最近完成的美股交易日更新，预算底线固定为 50,000 美元。买卖点使用模拟日线，最近完成交易日的 SPY 收盘价与压力测试同为 640 美元。交易信号展示内置历史行情。成员自己的示例空间仍保留首次生成的样本和个人设置。如果旧样本仍使用统一提示，交易列表会按平仓编号显示示例复盘笔记。原始备注、已有笔记和主动清空的笔记均保留。参见 [TestGuestIsolation 和 TestLegacyDemoNotes](../internal/workbench/guest_test.go)。
 
 ## 平仓与盈亏
 

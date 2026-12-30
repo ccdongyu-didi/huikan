@@ -19,6 +19,7 @@ import (
 	"huikan/internal/query"
 	"huikan/internal/review"
 	"huikan/internal/tradeapp"
+	"huikan/internal/workspace"
 )
 
 type trade = ledger.Trade
@@ -147,6 +148,13 @@ func (s *service) listTrades(w http.ResponseWriter, r *http.Request) {
 		log.Printf("list trades: %v", err)
 		writeError(w, 500, "读取交易记录失败")
 		return
+	}
+	if s.demo {
+		for i := range trades {
+			if trades[i].ReviewNote == nil {
+				trades[i].ReviewNote = workspace.LegacyDemoNote(trades[i].Trade)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, trades)
 }
