@@ -13,7 +13,7 @@
 
 ## 用户、空间与账户
 
-服务端会话选择工作空间与业务库。请求中的账户仅用于库内筛选。来自旧页面的空间标识不能授权切换数据库。示例空间禁止写交易或导入，普通成员使用本地 Agent。参见[身份规格](../openspec/specs/invite-only-auth/spec.md)和 [TestMemberIsolation](../internal/workbench/member_test.go)。
+服务端会话选择工作空间与业务库。请求中的账户仅用于库内筛选。来自旧页面的空间标识不能授权切换数据库。示例空间禁止写交易或导入。普通成员可在个人和示例空间使用本地 Agent 及授权后的 DeepSeek。参见[身份规格](../openspec/specs/invite-only-auth/spec.md)和 [TestMemberIsolation](../internal/workbench/member_test.go)。
 
 游客通过 `/guest` 访问独立的只读模拟账户 DEMO。模拟平仓、净值和持仓按最近完成的美股交易日更新，预算底线固定为 50,000 美元。买卖点使用模拟日线，最近完成交易日的 SPY 收盘价与压力测试同为 640 美元。交易信号展示内置历史行情。成员自己的示例空间仍保留首次生成的样本和个人设置。参见 [TestGuestIsolation](../internal/workbench/guest_test.go)。
 
@@ -64,6 +64,8 @@
 - 验收看 TestBudgetLatestCompleteSession、TestBudgetFixedShocks、TestHeatSettlement、TestStressFallbackKeepsTargetAndSymbol 和[风险规格](../openspec/specs/risk-workbench/spec.md)。
 
 ## Agent 查询与证据
+
+三类用户共用服务器的模型额度，每次页面刷新或切换工作空间后重新确认外发。游客只查模拟交易，对话、交易卡片和临时记忆按页面隔离。普通用户按登录身份及当前工作空间隔离。额度共享不改变查询、写入或管理权限。参见 [TestSharedAgentAuthorization 和 TestGuestAgentIsolation](../internal/workbench/shared_agent_test.go)。
 
 [Agent](../internal/agent/actions.go) 先确定空间、账户、时间、方向和合约类型，再执行查询。追问由服务端按用户和会话恢复范围。模型只接收最近三轮中允许外发的历史，持仓与风险快照问答留在本地。页面动作与查询结果分开，历史卡片引用原消息。授权模型路径和本地路径均需核对筛选范围、结果数量及引用。参见[工具规格](../openspec/specs/agent-tool-composition/spec.md)和[交易卡片规格](../openspec/specs/agent-chat-trade-cards/spec.md)。
 

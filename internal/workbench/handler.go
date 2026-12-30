@@ -25,5 +25,7 @@ func NewHandler(origin *url.URL, authDB, db, analyticsDB *sql.DB, connect func(s
 	if usage != nil {
 		go usage.store.Maintain(ctx)
 	}
-	return &authServer{db: authDB, origin: origin, next: mux, members: members, usage: usage}, func() { cancel(); members.Close() }, nil
+	server := &authServer{db: authDB, origin: origin, next: mux, members: members, usage: usage}
+	go server.guestAgents.maintain(ctx)
+	return server, func() { cancel(); members.Close() }, nil
 }

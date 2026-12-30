@@ -3426,7 +3426,7 @@
         showView(viewFromLocation());
       }
       let agentSelection = "";
-      if (!guest) $("#trade-rows").addEventListener("click", event => {
+      $("#trade-rows").addEventListener("click", event => {
         const row = event.target.closest("[data-review-row]");
         if (!row) return;
         agentSelection = row.dataset.reviewRow;
@@ -3579,7 +3579,7 @@
         if (currentView !== "trades" || !matches(rows) || (reply.ResultKind && rows.some((t,i) => reviewTradeKey(t)!==reply.Keys[i]))) throw Error("页面筛选与查询不一致，请刷新后重试");
         return label + "\n" + (rows.length ? "已平仓 " + rows.length + " 笔 · 净盈亏 " + money(reply.PnL) : "无已平仓样本");
       }
-      const agent = guest ? null : window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
+      const agent = window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
       window.guestUsage?.view(currentView);
       initialize();
       loadNAV();

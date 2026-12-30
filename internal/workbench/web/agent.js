@@ -1,7 +1,31 @@
 window.mountWorkbenchAgent = function(request, context, apply, locate) {
   const $ = id => document.getElementById("ag-" + id);
   const log = $("log"), panel = $("panel"), input = $("input"), list = $("list");
-  const api = (op, data = {}) => request("/api/agent", {method:"POST",body:JSON.stringify({op,...data})});
+  const guest = document.documentElement.dataset.guest === "true";
+  const demo = document.documentElement.dataset.demo === "true";
+  const memoryLabel = guest ? "临时记忆" : "记忆";
+  // A fresh page obtains its own capability only when the panel is opened.
+  // Keep it out of storage, URLs, analytics and any context sent to the model.
+  let guestToken = "", queue = Promise.resolve();
+  function post(op, data, token, keepalive=false) {
+    const headers = token ? {"X-Guest-Agent":token} : {};
+    return request("/api/agent", {method:"POST",headers,keepalive,body:JSON.stringify({op,...data})});
+  }
+  function api(op, data={}) {
+    if (!guest) return post(op,data);
+    const next = queue.then(async () => {
+      if (!guestToken) guestToken = (await post("start")).token;
+      return post(op,data,guestToken);
+    });
+    queue = next.catch(()=>{});
+    return next;
+  }
+  if (guest) {
+    addEventListener("pagehide", () => {
+      if (guestToken) post("end",{},guestToken,true).catch(()=>{});
+    });
+    addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+  }
   let thread = 0, busy = false, consent = false, version = 0, pending = 0;
   let returnRow;
   const status = text => { $("status").textContent = text; };
@@ -56,7 +80,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
       row.querySelector(".ag-state").textContent = active ? (page.view==="spy" ? "图表展示中" : "记录已选中") : "";
       row.querySelector(".ag-chart").setAttribute("aria-pressed",String(active && page.view==="spy"));
     }
-    $("context").textContent = [page.title,account,page.selected && "已选交易",page.from && page.from+" 至 "+page.to].filter(Boolean).join(" · ");
+    $("context").textContent = [guest ? "游客 · 模拟数据" : demo ? "示例空间" : "",page.title,account,page.selected && "已选交易",page.from && page.from+" 至 "+page.to].filter(Boolean).join(" · ");
   }
   new MutationObserver(refresh).observe(document.getElementById("page-title"),{childList:true});
   new MutationObserver(refresh).observe(document.getElementById("trade-rows"),{childList:true});
@@ -119,7 +143,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     });
   }
   function historyOptions(threads) {
-    $("history").replaceChildren(new Option("新对话 · 查看历史","0"));
+    $("history").replaceChildren(new Option(guest ? "新对话 · 本页历史" : "新对话 · 查看历史","0"));
     for (const item of threads) $("history").add(new Option(item.Body,String(item.ID)));
     $("history").value = String(thread);
   }
@@ -132,16 +156,17 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     historyOptions(data.threads);
     list.hidden = !memories;
     $("form").hidden = log.hidden = memories;
-    $("memory").textContent = memories ? "返回对话" : "记忆";
+    $("memory").textContent = memories ? "返回对话" : memoryLabel;
     if (memories) {
       list.replaceChildren();
+      if (guest) element(list,"p","记忆仅供本页使用，刷新或闲置 30 分钟后失效。请勿填写真实账户或个人信息。");
       button(list,"＋ 新增记忆",()=>edit(element(list,"article"),{}));
       element(list,"p","可记住「K 线默认使用逐日明细」「默认查询今年交易」「默认按净盈亏降序」。同类偏好以最近更新为准。");
       for (const item of data.memories) {
         const card = element(list,"article",item.Usage+"\n"+item.Kind+" · "+item.Body+"\n");
         button(card,"编辑",()=>edit(card,item));
         button(card,"删除",async()=>{
-          if (!confirm("删除这条长期记忆？历史对话将保留。")) return;
+          if (!confirm("删除这条"+memoryLabel+"？历史对话将保留。")) return;
           await api("delete",{id:item.ID});
           await load(thread,true);
         });
@@ -152,8 +177,13 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
     for (const t of data.turns) {message(t.Question,true);tradeCards(message(t.Answer),t.ID,t.Charts);}
     log.scrollTop=log.scrollHeight;
     if (!data.turns.length) {
-      const card = message("我可以帮你查交易、打开页面，或记住你的交易理念。\n");
-      for (const text of ["工作台有哪些功能？","查看近三个月交易表现","近三个月交易是否符合我的理念？","打开复盘总览","如何按天查看盈亏？"]) {
+      const card = message(guest
+        ? "可以查模拟交易、看买卖点，也可以在你确认后用 DeepSeek 分析。对话和记忆仅在本页有效，刷新或闲置 30 分钟后失效。"
+        : "我可以帮你查交易、打开页面，或记住你的交易理念。");
+      const prompts = demo
+        ? ["亏损前三笔","分析亏损前三笔的共同点","当前持仓","风险概览","工作台有哪些功能？"]
+        : ["工作台有哪些功能？","查看近三个月交易表现","近三个月交易是否符合我的理念？","打开复盘总览","如何按天查看盈亏？"];
+      for (const text of prompts) {
         button(card,text,()=>send(text));
       }
     }
@@ -193,7 +223,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         const body = remember[1].trim();
         const kind = /规则|必须|禁止|不得|VIX/i.test(body) ? "规则" : /偏好|喜欢|默认/.test(body) ? "偏好" : /经验|教训/.test(body) ? "经验" : "理念";
         await api("save",{kind,body});
-        answer = "已记住 · "+kind+"\n"+body;
+        answer = (guest ? "本页已记住 · " : "已记住 · ")+kind+"\n"+body;
       } else if (/按天.*盈亏|每日.*盈亏/.test(q)) {
         answer = "打开「盈亏日历」可按天查看已平仓盈亏。";
       } else {
@@ -201,7 +231,8 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         try {reply = await ask();}
         catch(e) {
           if (e.message !== "需要授权") throw e;
-          if (!confirm("本页后续需要模型的问题将发送至 DeepSeek，包括问题、最近三轮对话、页面筛选和相关记忆，可能产生费用。连续调用还可能发送交易摘要（标的、日期、合约、数量、盈亏、临时引用），不发送本地交易 ID。允许至页面刷新吗？")) throw Error("未发送。仍可使用本地快捷操作。");
+          const scope = guest ? "游客模式仅查询模拟交易。请勿输入个人信息。" : demo ? "当前为示例空间，仅查询模拟交易。" : "仅查询当前工作空间。";
+          if (!confirm(scope+"\n需要模型时，会向 DeepSeek 发送问题、当前对话最近三轮问答、页面筛选和相关记忆。还可能发送交易摘要（标的、日期、合约、数量、盈亏和临时引用）。请求使用站点额度，可能产生费用。\n允许本页使用 DeepSeek，直到刷新吗？")) throw Error("未发送。仍可使用本地快捷操作。");
           consent = true;
           reply = await ask();
         }
@@ -225,7 +256,7 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
         const controls = element(card,"div",suggestion+"\n");
         button(controls,"确认记住",async()=>{
           await api("save",{kind:"经验",body:suggestion});
-          controls.textContent = "已记住 · "+suggestion;
+          controls.textContent = (guest ? "本页已记住 · " : "已记住 · ")+suggestion;
         });
         button(controls,"忽略",()=>controls.remove());
       }

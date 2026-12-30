@@ -63,7 +63,7 @@ function form(mode){
       <button>${change?'保存并重新登录':register?'注册并登录':'登录'}</button>
     </form>
     ${change?'':`<a class="guest" href="/guest">
-      <span>游客体验<small>无需登录，浏览模拟交易、持仓和盈亏</small></span>
+      <span>游客体验<small>无需登录，用 Agent 复盘模拟交易</small></span>
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg>
     </a>`}
     <footer>${change?logout:register?'<a href="/login">已有账号，返回登录</a>':'<a href="/register">使用邀请码注册</a>'}</footer>`;

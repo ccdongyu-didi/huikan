@@ -37,14 +37,15 @@ type identity = authpolicy.Session
 func (a *authServer) identities() authpolicy.Store { return authpolicy.Store{DB: a.db} }
 
 type authServer struct {
-	usage    *usageAPI
-	members  *memberStore
-	db       *sql.DB
-	next     http.Handler
-	origin   *url.URL
-	mu       sync.Mutex
-	minute   int64
-	attempts map[string]int
+	guestAgents guestAgentPool
+	usage       *usageAPI
+	members     *memberStore
+	db          *sql.DB
+	next        http.Handler
+	origin      *url.URL
+	mu          sync.Mutex
+	minute      int64
+	attempts    map[string]int
 }
 
 func (a *authServer) limited(addr, user string) bool {

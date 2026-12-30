@@ -121,12 +121,12 @@ func TestMemberIsolation(t *testing.T) {
 	call(one, "2-true", agent, snapshot, 409)
 	call(two, "2-true", sw, "{}", 409)
 	call(two, "3-true", sw, "{}", 204)
-	call(one, "", agent, fmt.Sprintf(`{"op":"ask","question":"请解释亏损前三笔","consent":true,"today":%q}`, latestCompletedSession()), 422)
+	call(one, "", agent, fmt.Sprintf(`{"op":"ask","question":"请解释亏损前三笔","consent":true,"today":%q}`, latestCompletedSession()), 409)
 	call(one, "", agent, `{"op":"save","kind":"规则","body":"private-memory"}`, 200)
 	call(one, "", "/api/ibkr/nav/import", `<FlexQueryResponse><FlexStatements><FlexStatement accountId="PRIVATE" baseCurrency="USD"><EquitySummaryInBase><EquitySummaryByReportDateInBase reportDate="20250106" total="12345"/></EquitySummaryInBase></FlexStatement></FlexStatements></FlexQueryResponse>`, 200)
 	call(one, "", "/api/ibkr/cash-flow/import", `<FlexQueryResponse><FlexStatements><FlexStatement accountId="PRIVATE" fromDate="20250106" toDate="20250107"><ChangeInNAV currency="USD" depositsWithdrawals="0"/><CashTransactions/></FlexStatement></FlexStatements></FlexQueryResponse>`, 200)
-	call(one, "", agent, snapshot, 200)
-	call(two, "", agent, snapshot, 422)
+	call(one, "2-false", agent, snapshot, 200)
+	call(two, "3-false", agent, snapshot, 422)
 	call(two, "", "/api/risk?account=PRIVATE", "", 403)
 	for _, user := range []string{one, two} {
 		if strings.TrimSpace(call(user, "", trades, "", 200).Body.String()) != "[]" {
@@ -171,10 +171,12 @@ func TestMemberIsolation(t *testing.T) {
 }
 
 func TestMemberBrowser(t *testing.T) {
+	mockSharedAgent(t)
 	runMemberBrowser(t, "member.browser.cjs")
 }
 
 func TestGuestBrowser(t *testing.T) {
+	mockSharedAgent(t)
 	runMemberBrowser(t, "guest.browser.cjs")
 }
 

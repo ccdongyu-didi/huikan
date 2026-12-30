@@ -43,11 +43,18 @@ func TestGuestIsolation(t *testing.T) {
 	if !strings.Contains(page, `data-workspace="guest"`) || !strings.Contains(page, "游客模式 · 模拟数据") {
 		t.Fatal("missing guest workspace")
 	}
-	for _, denied := range []string{`href="/admin"`, `id="switch-space"`, `data-view="import"`, `data-view="pmcc"`, `id="ag-open"`, "data-logout"} {
+	for _, denied := range []string{`href="/admin"`, `id="switch-space"`, `data-view="import"`, `data-view="pmcc"`, "data-logout"} {
 		if strings.Contains(page, denied) {
 			t.Fatal("unexpected guest control", denied)
 		}
 	}
+	for _, needed := range []string{`id="ag-open"`, `/guest/assets/agent.js`, `/guest/assets/markdown-it.min.js`} {
+		if !strings.Contains(page, needed) {
+			t.Fatal("missing guest agent", needed)
+		}
+	}
+	call("GET", "/guest/assets/agent.js", "", "", "", 200)
+	call("GET", "/guest/assets/markdown-it.min.js", "", "", "", 200)
 	call("GET", "/guest/assets/app.js", "", "", "", 200)
 	call("GET", "/guest/assets/pmcc.js", "", "", "", 404)
 	call("GET", "/api/trades", "", "guest", "", 401)
@@ -58,7 +65,7 @@ func TestGuestIsolation(t *testing.T) {
 	for _, path := range []string{"/admin", "/api/admin/users", "/api/agent", "/api/workspace/switch", "/api/ibkr/refresh", "/api/import/ibkr/history", "/api/market/spy", "/api/pmcc"} {
 		call("GET", "/guest"+path, "", "guest", "", 403)
 	}
-	for _, path := range []string{"/api/trades", "/api/agent", "/api/risk/budget?account=DEMO&currency=USD", "/api/workspace/switch", "/api/ibkr/nav/import", "/api/import/ibkr", "/api/leaps/research", "/api/auth/logout", "/api/admin/invites"} {
+	for _, path := range []string{"/api/trades", "/api/risk/budget?account=DEMO&currency=USD", "/api/workspace/switch", "/api/ibkr/nav/import", "/api/import/ibkr", "/api/leaps/research", "/api/auth/logout", "/api/admin/invites"} {
 		call("POST", "/guest"+path, "", "guest", `{"floor":"0"}`, 403)
 	}
 	for _, method := range []string{"PATCH", "PUT", "DELETE"} {

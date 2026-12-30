@@ -18,12 +18,17 @@ var (
 	ErrMissingMemory = errors.New("记忆不存在")
 )
 
-func (s *Service) OwnsThread(ctx context.Context, id int64) bool {
+type storedConversation struct {
+	db    *sql.DB
+	owner int64
+}
+
+func (s *storedConversation) OwnsThread(ctx context.Context, id int64) bool {
 	var found int64
 	return s.db.QueryRowContext(ctx, "SELECT id FROM agent_threads WHERE id=? AND owner=?", id, s.owner).Scan(&found) == nil
 }
 
-func (s *Service) SavedScope(ctx context.Context, thread int64) (*Scope, error) {
+func (s *storedConversation) SavedScope(ctx context.Context, thread int64) (*Scope, error) {
 	var raw []byte
 	err := s.db.QueryRowContext(ctx, "SELECT a.body FROM agent_threads h LEFT JOIN agent_scopes a ON h.id=a.thread WHERE h.id=? AND h.owner=?", thread, s.owner).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -69,6 +74,10 @@ func (s *Service) ChangeMemory(ctx context.Context, in Input) error {
 	} else if in.Op != "save" || in.Body == "" || len(in.Body) > 3000 || !(in.Kind == "理念" || in.Kind == "规则" || in.Kind == "经验" || in.Kind == "偏好") {
 		return ErrMemory
 	}
+	return s.changeMemory(ctx, in)
+}
+
+func (s *storedConversation) changeMemory(ctx context.Context, in Input) error {
 	var err error
 	updated := time.Now().UTC().Format("2006-01-02 15:04:05.000000")
 	var res sql.Result
@@ -100,6 +109,10 @@ func (s *Service) Append(ctx context.Context, in Input) (SavedTurn, error) {
 	if in.Question == "" || len(in.Question) > 8000 || in.Answer == "" {
 		return SavedTurn{}, ErrMessage
 	}
+	return s.appendTurn(ctx, in)
+}
+
+func (s *storedConversation) appendTurn(ctx context.Context, in Input) (SavedTurn, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return SavedTurn{}, err
@@ -151,7 +164,14 @@ func (s *Service) Append(ctx context.Context, in Input) (SavedTurn, error) {
 	return SavedTurn{Thread: in.Thread, ID: id}, tx.Commit()
 }
 
-func (s *Service) items(ctx context.Context, memory bool) ([]Item, error) {
+func memoryUsage(item Item) string {
+	if setting := memorySetting(item); setting.Key != "" {
+		return "工具偏好 · " + setting.Label
+	}
+	return "认知记忆"
+}
+
+func (s *storedConversation) items(ctx context.Context, memory bool) ([]Item, error) {
 	var rows *sql.Rows
 	var err error
 	if memory {
@@ -170,17 +190,14 @@ func (s *Service) items(ctx context.Context, memory bool) ([]Item, error) {
 			return nil, err
 		}
 		if memory {
-			v.Usage = "认知记忆"
-			if setting := memorySetting(v); setting.Key != "" {
-				v.Usage = "工具偏好 · " + setting.Label
-			}
+			v.Usage = memoryUsage(v)
 		}
 		out = append(out, v)
 	}
 	return out, rows.Err()
 }
 
-func (s *Service) History(ctx context.Context, id int64, limit int) ([]Turn, error) {
+func (s *storedConversation) History(ctx context.Context, id int64, limit int) ([]Turn, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT t.id,t.question,t.answer,c.body FROM (SELECT a.* FROM agent_turns a JOIN agent_threads h ON h.id=a.thread WHERE a.thread=? AND h.owner=? ORDER BY a.id DESC LIMIT ?) t LEFT JOIN agent_turn_cards c ON t.id=c.turn ORDER BY t.id", id, s.owner, limit)
 	if err != nil {
 		return nil, err

@@ -35,8 +35,9 @@
 
 ### Agent 的授权、历史与证据
 
-- [HTTP 入口](../internal/workbench/agent.go) 从认证上下文取用户，绑定当前空间数据库，丢弃 ask 请求中客户端提供的范围。普通成员和示例空间只启用本地能力。管理员也须明确授权才能调用模型。
-- [存储](../internal/agent/store.go) 在同一事务内创建或核对会话、追加消息、保存卡片、更新追问范围。历史和范围按用户与会话读取。[打开旧卡片](../internal/agent/cards.go) 时按原消息与序号定位，重新核对交易事实。
+- [HTTP 入口](../internal/workbench/agent.go) 从认证上下文取用户，绑定当前空间数据库，丢弃 ask 请求中客户端提供的范围。管理员、普通成员和游客均需授权才能调用模型。成员授权请求还必须携带与当前会话一致的空间标识。示例和游客只能查询模拟账户。
+- [游客 Agent](../internal/workbench/guest_agent.go) 仅接受同源 JSON POST 和 `X-Workspace: guest`。打开面板时生成独立的随机页面令牌，后续放入 `X-Guest-Agent`。每页请求串行，最多同时保留 256 页，模型并发上限为每进程 4 个游客问题。离页通知或闲置 30 分钟后失效。查询固定选择模拟库，[临时存储](../internal/agent/guest.go) 在进程内保存近期消息和偏好，不读取或写入共享库的会话表，不与游客统计共用标识。
+- 登录用户的[存储](../internal/agent/store.go) 在同一事务内创建或核对会话、追加消息、保存卡片、更新追问范围。历史和范围按用户与会话读取。[打开旧卡片](../internal/agent/cards.go) 时按原消息与序号定位，重新核对交易事实。
 - 授权模型路径最多读取最近三轮，再排除持仓与风险快照问答。每次提问最多五轮模型调用，临时引用只在本次工具链有效。平仓来自 Query，入场日 VIX 取本地记录。模型适配器不执行工具。
 - [边界回归](../internal/workbench/agent_boundary_test.go) 在 SQLite 和临时 MySQL 中模拟范围写入失败，核对整笔回滚、用户隔离、历史裁剪和模型调用次数。
 
@@ -67,7 +68,7 @@
 
 - [auth.go](../internal/workbench/auth.go) 校验 Host，非 GET/HEAD 校验 Origin。公开的 GET `/api/health` 在此前检查身份库连通性，无法证明业务库、同步或行情正常。
 - [游客统计](../internal/workbench/usage.go)只在 Host、Origin 验证后接受精确的匿名 POST `/telemetry/guest`，不读取登录 Cookie。游客业务 GET 白名单不变。`/api/admin/usage/` 由现有管理员身份检查保护。[统计包](../internal/guestanalytics/)使用独立的系统库连接池（上限 2），短事务批量写一张表，按序去重，定时分批清理。单次聚合查询最多处理 50 万条事件，超限明确提示缩短范围。
-- [游客入口](../internal/workbench/member.go) 在来源检查后、解析 Cookie 前处理 `/guest`。游客页面不加载会话脚本，[app.js](../internal/workbench/web/app.js) 只向 `/guest/api/` 发起不带凭证的查询。服务端逐项许可 GET 路径，固定使用 `OpenGuest` 选择的 `guest` 库。复用业务库表结构，按最近完成的交易日事务更新模拟账本、净值、资金覆盖、持仓及风险底线。买卖点使用本地生成的日线，交易信号只读内置历史行情。开库或更新失败时返回 503，保留原子回滚和下次重试。
+- [游客入口](../internal/workbench/member.go) 在来源检查后、解析 Cookie 前处理 `/guest`。游客页面不加载会话脚本，[app.js](../internal/workbench/web/app.js) 向 `/guest/api/` 发起不带登录凭证的请求。服务端逐项许可 GET 路径和单独的 Agent POST，固定使用 `OpenGuest` 选择的 `guest` 库。复用业务库表结构，按最近完成的交易日事务更新模拟账本、净值、资金覆盖、持仓及风险底线。买卖点使用本地生成的日线，交易信号只读内置历史行情。开库或更新失败时返回 503，保留原子回滚和下次重试。
 - [web/session.js](../internal/workbench/web/session.js) 为相对路径字符串形式的 API 请求附加页面空间。`X-Workspace` 非空且过期时服务返回 409；切换空间必须匹配当前值。普通请求缺头时仍按会话选库。
 - [member.go](../internal/workbench/member.go) 默认拒绝未列入 `memberAllowed` 的业务入口。允许个人上传 XML 与允许使用服务器 Flex 凭据是两项独立权限。页面隐藏不能代替服务端检查。
 - `HUIKAN_PMCC=1` 控制策略页及策略查询。持仓快照导入、同步和读取另有路由。关闭策略页仍需保留这些依赖。
@@ -86,7 +87,7 @@
 | 买卖点链路 | [只读入口](../internal/workbench/trade_chain.go) 校验会话空间、批次与开平侧。[Query](../internal/query/chain.go) 在同一只读事务取账本、评级、标签、日终快照和注入的[归档读取](../internal/ingestion/chain.go)。提交后 [Ledger](../internal/ledger/chain_replay.go) 重放。返回目标日、实际截止日、证据与缺口，区分 closed、open、partial、missing_open。行情另取，不触发导入 | TestTradeChain、TestMySQLTradeChain、TestChainOpenPosition、TestMemberIsolation |
 | 行情 | [Market](../internal/market/quotes.go) 按标的和区间缓存日 K，指数使用 Cboe，美股与 ETF 使用 Nasdaq 和 Yahoo 回退。买卖点在两者均无可用日 K 时再请求 Cboe，单独缓存，不用于估值。估值持久化只写当前非示例空间。Agent 通过 ReadVIX 只读本地导入值 | [spy_test.go](../internal/workbench/spy_test.go) |
 | 信号 | `leaps.go` 整合 [Market 本地日线](../internal/market/store.go)、内嵌 `spy_vix_daily.csv` 和[公共行情快照](../internal/market/snapshot.go) → 日历与指标 → 信号、样本和窗口表现 → `web/leaps.js` | [leaps_test.go](../internal/strategy/leaps/leaps_test.go) |
-| Agent | [/api/agent](../internal/workbench/agent.go) → [agent.Service.Ask](../internal/agent/actions.go) 解析日期、方向、标的和意图 → 本地或已授权模型计划 → 工具查询与执行校验 → 回复、消息卡片及可选页面动作 | `agent_intent_test.go`、`agent_cards_test.go`、`agent_execution_test.go` |
+| Agent | [登录入口](../internal/workbench/agent.go) 或[游客入口](../internal/workbench/guest_agent.go) → [agent.Service.Ask](../internal/agent/actions.go) 解析日期、方向、标的和意图 → 本地或已授权模型计划 → 工具查询与执行校验 → 回复、消息卡片及可选页面动作 | `shared_agent_test.go`、`agent_intent_test.go`、`agent_cards_test.go`、`agent_execution_test.go` |
 
 [全局 Agent 的工具循环](../internal/agent/tools.go) 通过 [Model.Round](../internal/agent/service.go) 调用模型。旧复盘助手与 Eino 依赖已移除。全局 Agent 使用 [DeepSeek 流式协议](../internal/deepseek/stream.go)。可选 QuantSkills 由 `trade_review.go` 启动本地 Python，将已筛选平仓通过 stdin 交给嵌入的 `trade_review.py`。标准容器没有安装该 Python 环境。
 

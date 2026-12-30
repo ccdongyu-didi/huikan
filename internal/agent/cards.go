@@ -37,14 +37,22 @@ type savedAgentCards struct {
 	Items   []ChartItem
 }
 
-func (s *Service) OpenCard(ctx context.Context, in Input) (Reply, error) {
+func (s *storedConversation) savedCards(ctx context.Context, thread, turn int64) (savedAgentCards, string, error) {
 	var raw []byte
 	var question string
 	var saved savedAgentCards
 	err := s.db.QueryRowContext(ctx, `SELECT c.body,t.question FROM agent_turn_cards c
  JOIN agent_turns t ON c.turn=t.id JOIN agent_threads h ON t.thread=h.id
- WHERE h.owner=? AND h.id=? AND t.id=?`, s.owner, in.Thread, in.ID).Scan(&raw, &question)
-	if err != nil || json.Unmarshal(raw, &saved) != nil || in.Position < 1 || in.Position > len(saved.Items) {
+ WHERE h.owner=? AND h.id=? AND t.id=?`, s.owner, thread, turn).Scan(&raw, &question)
+	if err == nil {
+		err = json.Unmarshal(raw, &saved)
+	}
+	return saved, question, err
+}
+
+func (s *Service) OpenCard(ctx context.Context, in Input) (Reply, error) {
+	saved, question, err := s.savedCards(ctx, in.Thread, in.ID)
+	if err != nil || in.Position < 1 || in.Position > len(saved.Items) {
 		return Reply{}, errors.New("当前会话中没有这张交易卡片")
 	}
 	if in.Target != "chart" && in.Target != "locate" {

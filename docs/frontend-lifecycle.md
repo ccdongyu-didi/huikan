@@ -11,6 +11,12 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 3. [pmcc.js](../internal/workbench/web/pmcc.js) 持有策略选择与保存状态，调用 [pmcc-scenario.js](../internal/workbench/web/pmcc-scenario.js) 处理情景。离页时 `close()` 取消档案、残值和试算请求，解绑事件、断开观察器并移除页面及弹窗。已提交的保存继续执行，返回时等待写入结束再取数，避免旧响应覆盖新页面。
 4. 新页面应同步核对 Go embed、资源访问权限、脚本顺序、[发布脚本](../package-server.sh) 和 [.dockerignore](../.dockerignore)。模块内使用注入的请求函数，沿用会话空间校验。样式复用全局变量与基础组件。
 
+## Agent 页面与授权
+
+所有空间按顺序加载 Markdown、[agent.js](../internal/workbench/web/agent.js) 和 app.js。登录页面的工作台沿用 session.js 注入空间标识。游客加载 `/guest/assets/` 下的资源，打开面板时才向 `/guest/api/agent` 请求临时令牌。令牌和模型授权只在页面内存中保留，刷新或打开新页不继承。离页时尽力通知服务端清理，恢复缓存页面时重新加载。游客统计不采集 Agent 输入、回复、令牌和记忆。
+
+回归 TestAgentBrowser、TestGuestBrowser、TestMemberBrowser，覆盖桌面、窄屏、拒绝外发、切换工作空间、交易卡片及临时记忆。
+
 ## 游客使用情况
 
 - 只有游客模板在 app.js 之前引入 [guest-usage.js](../internal/workbench/web/guest-usage.js)。首次可见和实际切页在 app.js 上报。交易链路成功打开、模拟调仓有效变动在各自模块确认。浏览器临时保存访问编号、序号和有限的待发队列。隐藏页面暂停时长累计，跨日不补发旧批次，网络失败不影响工作台。

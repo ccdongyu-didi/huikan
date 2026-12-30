@@ -82,10 +82,13 @@ func (s *Service) Guide() string {
 	if s.options.Review != nil {
 		catalog += "支持 QuantSkills 本地交易复盘，例如「复盘近三个月的交易」。"
 	}
-	if s.options.LocalOnly {
-		return catalog + "import 上传个人报表。支持本地查询。"
+	if s.options.Simulated {
+		return catalog + "当前空间只有模拟数据。仅可查询模拟账户，不能导入、同步或修改交易。"
 	}
-	if !s.options.LocalOnly && s.options.PMCC {
+	if s.options.PersonalImport {
+		catalog += "import 导入个人报表。"
+	}
+	if s.options.PMCC {
 		catalog += "pmcc PMCC 持仓。"
 	}
 	if s.options.Import {
@@ -93,6 +96,8 @@ func (s *Service) Guide() string {
 	}
 	return catalog + "交易研究未启用。"
 }
+
+var ErrModelBusy = errors.New("模型正在处理其他请求，请稍后重试。本地查询仍可使用。")
 
 var requiresAnalysis = regexp.MustCompile("为什么|解释|分析|原因|比较|对比|总结|归因|假设|如果")
 var agentLocalRange = regexp.MustCompile(`^(请|帮我|我想|请帮我|想|看看|查看|展示|打开|查询|看下|看一下|显示|检查|帮忙|一下)*(最近|近|过去)\s*[三3]\s*个?月的?(交易表现|交易记录|平仓表现|交易情况|交易|盈亏|交易是否符合我的(交易)?(理念|规则|策略))[？?。！]?$`)
@@ -135,7 +140,7 @@ func (s *Service) agentPlanFor(ctx context.Context, in Input, notes string) (pla
 		}
 	}
 	if s.options.LocalOnly {
-		return plan{}, "", errors.New("个人工作台支持本地查询，试试「最近 5 笔交易」或「亏损前三笔」。未发送至外部模型。")
+		return plan{}, "", errors.New("当前工作台支持本地查询，试试「最近 5 笔交易」或「亏损前三笔」。未发送至外部模型。")
 	}
 	if !in.Consent {
 		return plan{}, "", errors.New("需要授权")
@@ -167,6 +172,15 @@ func (s *Service) agentPlanFor(ctx context.Context, in Input, notes string) (pla
 		messages = append(messages, model.Message{Role: "user", Content: t.Question}, model.Message{Role: "assistant", Content: answer})
 	}
 	messages = append(messages, model.Message{Role: "user", Content: q})
+	// A busy shared model should never block local lookups or card rechecks.
+	if slots := s.options.ModelSlots; slots != nil {
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			return plan{}, "", ErrModelBusy
+		}
+	}
 	return s.runAgentTools(ctx, in, messages)
 }
 

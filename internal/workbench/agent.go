@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -14,9 +15,13 @@ import (
 var deepSeekClient = deepseek.NewClient()
 
 func (s *service) assistant(owner int64) *agent.Service {
-	options := agent.Options{LocalOnly: s.member || s.demo, PMCC: pmccEnabled(), Import: strings.Contains(string(indexHTML), `data-view="import"`)}
-	if !options.LocalOnly {
-		options.Model = deepseek.NewAdapter(deepSeekClient)
+	admin := !s.member && !s.demo
+	options := agent.Options{
+		Model:          deepseek.NewAdapter(deepSeekClient),
+		PMCC:           admin && pmccEnabled(),
+		Import:         admin && strings.Contains(string(indexHTML), `data-view="import"`),
+		PersonalImport: s.member && !s.demo,
+		Simulated:      s.demo,
 	}
 	if tradeReviewAvailable() {
 		options.Review = runTradeReview
@@ -26,7 +31,7 @@ func (s *service) assistant(owner int64) *agent.Service {
 
 func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 	owner, _ := r.Context().Value(sessionUserKey{}).(int64)
-	if owner <= 0 {
+	if owner <= 0 || guestRequest(r) {
 		writeError(w, 403, "请先登录")
 		return
 	}
@@ -34,19 +39,65 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, "POST")
 		return
 	}
-	var in agent.Input
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in) != nil {
-		writeError(w, 400, "请求无效")
+	in, ok := readAgentInput(w, r, 256<<10)
+	if !ok {
 		return
 	}
+	if s.member {
+		// Only a current page may authorize an external request. A missing
+		// scope must never let a stale demo tab send personal data.
+		u, ok := r.Context().Value(workspaceIdentity{}).(identity)
+		if in.Op == "ask" && in.Consent && (!ok || u.ID != owner || u.Guest || u.Admin || u.Demo != s.demo || len(r.Header.Values("X-Workspace")) != 1 || r.Header.Get("X-Workspace") != u.Scope()) {
+			w.Header().Set("X-Workspace-Changed", "1")
+			writeError(w, 409, "工作台已切换，请刷新")
+			return
+		}
+		if !checkSharedAgentInput(w, &in, s.demo) {
+			return
+		}
+	}
+	serveAgent(w, r, s.assistant(owner), in, nil)
+}
+
+func readAgentInput(w http.ResponseWriter, r *http.Request, limit int64) (agent.Input, bool) {
+	var in agent.Input
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	if dec.Decode(&in) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, 400, "请求无效")
+		return in, false
+	}
+	in.Question = strings.TrimSpace(in.Question)
+	in.Body = strings.TrimSpace(in.Body)
+	return in, true
+}
+
+func checkSharedAgentInput(w http.ResponseWriter, in *agent.Input, simulated bool) bool {
+	if simulated && ((in.Account != "" && in.Account != "DEMO") || (in.Currency != "" && in.Currency != "USD") || (in.Scope != nil && in.Scope.Account != "" && in.Scope.Account != "DEMO")) {
+		writeError(w, 403, "当前空间仅支持模拟账户 DEMO 和 USD")
+		return false
+	}
+	if in.Op == "ask" && len(in.Page) > 0 {
+		// The UI sends view metadata and filters only. Never relay unsolicited
+		// context such as an account identifier, credential or raw record.
+		var page struct {
+			View, Title, From, To, Asset, Side, Result, Search    string
+			Closed, AccountFiltered, Selected, TagFiltered, Batch bool
+		}
+		if len(in.Page) > 4096 || json.Unmarshal(in.Page, &page) != nil {
+			writeError(w, 400, "页面范围无效")
+			return false
+		}
+		in.Page, _ = json.Marshal(page)
+	}
+	return true
+}
+
+func serveAgent(w http.ResponseWriter, r *http.Request, app *agent.Service, in agent.Input, guest *guestAgentPage) {
 	ctx := r.Context()
-	app := s.assistant(owner)
 	if in.Op != "ask" && in.Thread != 0 && !app.OwnsThread(ctx, in.Thread) {
 		writeError(w, 404, "未找到会话")
 		return
 	}
-	in.Question = strings.TrimSpace(in.Question)
-	in.Body = strings.TrimSpace(in.Body)
 	var result any
 	var err error
 	switch in.Op {
@@ -55,7 +106,7 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 	case "save", "delete":
 		err = app.ChangeMemory(ctx, in)
 		switch err {
-		case agent.ErrMemoryID, agent.ErrMemory:
+		case agent.ErrMemoryID, agent.ErrMemory, agent.ErrGuestMemories:
 			writeError(w, 400, err.Error())
 			return
 		case agent.ErrMissingMemory:
@@ -69,11 +120,18 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "append":
+		if guest != nil && !guest.bindEvidence(&in) {
+			writeError(w, 422, "交易结果已变化，请重新查询")
+			return
+		}
 		var saved agent.SavedTurn
 		saved, err = app.Append(ctx, in)
 		if err == agent.ErrCards || err == agent.ErrMessage {
 			writeError(w, 400, err.Error())
 			return
+		}
+		if err == nil && guest != nil {
+			guest.pending = nil
 		}
 		result = saved.Thread
 		if len(in.Charts) > 0 {
@@ -89,19 +147,27 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		// Only the saved thread may supply follow-up evidence.
 		in.Scope = nil
-		result, err = app.Ask(timed, in)
-		if err == agent.ErrThread {
-			writeError(w, 404, err.Error())
+		if guest != nil {
+			guest.pending = nil
+		}
+		reply, askErr := app.Ask(timed, in)
+		if askErr != nil {
+			status := http.StatusUnprocessableEntity
+			switch askErr {
+			case agent.ErrModelBusy:
+				status = http.StatusTooManyRequests
+			case agent.ErrThread:
+				status = http.StatusNotFound
+			case agent.ErrScope:
+				status = http.StatusInternalServerError
+			}
+			writeError(w, status, askErr.Error())
 			return
 		}
-		if err == agent.ErrScope {
-			writeError(w, 500, err.Error())
-			return
+		if guest != nil {
+			guest.pending = &agent.Input{Thread: in.Thread, Question: in.Question, Scope: reply.Scope, Charts: reply.Charts}
 		}
-		if err != nil {
-			writeError(w, 422, err.Error())
-			return
-		}
+		result = reply
 	default:
 		writeError(w, 400, "不支持此操作")
 		return

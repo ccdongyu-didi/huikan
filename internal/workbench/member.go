@@ -15,8 +15,8 @@ func newMemberStore(connect func(string) (*sql.DB, error)) *memberStore {
 	return workspace.New(connect, func(db *sql.DB, demo bool) *service { return &service{db: db, member: true, demo: demo} })
 }
 
-// Guest requests can only read this explicit subset of the demo workspace.
-// Never route them through member actions such as switching spaces or saving an Agent turn.
+// Guest ledger access stays read-only. The single Agent POST uses per-page
+// memory and never resolves a signed-in user or a member workspace.
 func (a *authServer) serveGuest(w http.ResponseWriter, r *http.Request) {
 	u := identity{Guest: true, Username: "游客", Demo: true, Available: true}
 	r = r.WithContext(context.WithValue(r.Context(), workspaceIdentity{}, u))
@@ -28,13 +28,17 @@ func (a *authServer) serveGuest(w http.ResponseWriter, r *http.Request) {
 		serveApp(w, r)
 		return
 	}
-	if r.Method != http.MethodGet {
-		writeError(w, 403, "游客模式仅供查看")
-		return
-	}
 	if scope := r.Header.Get("X-Workspace"); scope != "" && scope != u.Scope() {
 		w.Header().Set("X-Workspace-Changed", "1")
 		writeError(w, 409, "工作台已切换，请刷新")
+		return
+	}
+	if p == "/api/agent" && r.Method == http.MethodPost {
+		a.guestAgentAPI(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeError(w, 403, "游客模式仅供查看")
 		return
 	}
 	switch p {
@@ -71,7 +75,9 @@ func memberAllowed(path string, method string, demo bool) bool {
 		return method == http.MethodGet
 	case "/api/trades":
 		return !demo || method == "GET"
-	case "/api/agent", "/api/positions", "/api/risk", "/api/risk/budget", "/api/risk/stress",
+	case "/api/agent":
+		return method == http.MethodPost
+	case "/api/positions", "/api/risk", "/api/risk/budget", "/api/risk/stress",
 		"/api/market/candles", "/api/market/spy", "/api/leaps/research",
 		"/api/ibkr/nav", "/api/ibkr/nav/adjusted", "/api/ibkr/drawdown/trades",
 		"/api/ibkr/runs", "/api/ibkr/import-activity", "/api/import/ibkr/history", "/api/import/ibkr/sync/status":

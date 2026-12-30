@@ -63,7 +63,7 @@
       {{if .Guest}}
       <section class="member-guide" aria-label="当前空间">
         <div><strong>游客模式 · 模拟数据</strong>
-          <p>在交易记录中查看每笔平仓的买卖点，或到风险工作台模拟调仓。登录后可记账和导入报表。</p><small>本次体验会匿名记录页面、功能操作和时间，保留 90 天，不关联账号或跨天追踪。</small>
+          <p>试试问 Agent「亏损前三笔」，点击卡片查看模拟买卖点。登录后可记账和导入报表。</p><small>本次体验会匿名记录页面、功能操作和时间，保留 90 天，不关联账号或跨天追踪。</small>
         </div>
       </section>
       {{else if .Member}}
@@ -792,24 +792,22 @@
   <script src="{{$base}}/assets/sizing.js"></script>
   <script src="{{$base}}/assets/budget.js"></script>
   <script src="{{$base}}/assets/risk.js"></script>
-  {{if not .Guest}}
   <button id="ag-open" aria-controls="ag-panel" aria-expanded="false">✦ Agent</button>
   <aside id="ag-panel" aria-label="工作台 Agent" hidden>
-    <header><strong>✦ Agent</strong><button id="ag-new">新对话</button><button id="ag-memory">记忆</button><button id="ag-close" aria-label="关闭 Agent">×</button></header>
+    <header><strong>✦ Agent</strong><button id="ag-new">新对话</button><button id="ag-memory">{{if .Guest}}临时记忆{{else}}记忆{{end}}</button><button id="ag-close" aria-label="关闭 Agent">×</button></header>
     <select id="ag-history" aria-label="历史会话"></select>
     <div id="ag-context"></div>
     <button type="button" id="ag-reset" hidden>退出单笔聚焦 · 显示全部交易</button>
     <div id="ag-log" role="log"></div>
-    <section id="ag-list" hidden aria-label="长期记忆"></section>
+    <section id="ag-list" hidden aria-label="{{if .Guest}}临时记忆{{else}}长期记忆{{end}}"></section>
     <div id="ag-status" role="status"></div>
     <form id="ag-form">
-      <textarea id="ag-input" maxlength="2000" rows="2" aria-label="向 Agent 提问" placeholder="问工作台，或输入「记住……」"></textarea>
+      <textarea id="ag-input" maxlength="2000" rows="2" aria-label="向 Agent 提问" placeholder="{{if .Guest}}询问模拟交易，请勿填写个人信息{{else}}问工作台，或输入「记住……」{{end}}"></textarea>
       <footer><span>Enter 发送 · Shift + Enter 换行</span><button id="ag-send">发送</button></footer>
     </form>
   </aside>
-  <script src="/assets/markdown-it.min.js"></script>
-  <script src="/assets/agent.js"></script>
-  {{end}}
+  <script src="{{$base}}/assets/markdown-it.min.js"></script>
+  <script src="{{$base}}/assets/agent.js"></script>
   {{if .Guest}}<script src="/guest/assets/guest-usage.js"></script>{{end}}
   <script src="{{$base}}/assets/positions.js"></script>
   <script src="{{$base}}/assets/trade-chain.js"></script>
