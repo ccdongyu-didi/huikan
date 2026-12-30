@@ -85,6 +85,8 @@ const assert = require("node:assert/strict");
     await page.click("#leaps-go-risk");
     await page.waitForSelector("#risk-half");
     assert.equal(await page.locator("#risk-ruler [data-term]").count(), 3);
+    await page.waitForSelector("#risk-grid [data-cell]");
+    await page.click("#risk-stress-panel > summary");
     assert.equal(await page.isVisible("#risk-grid"), false);
     const actual = await page.locator("#risk-ruler .leftnum").allTextContents();
     await page.click('#risk-ruler [data-term="1"]');
@@ -99,8 +101,37 @@ const assert = require("node:assert/strict");
     const input = page.locator("#risk-plan input").first();
     const leg = await page.locator("#risk-plan .size-leg").first().innerText();
     assert.equal(await input.inputValue(), String(Math.floor(Number(leg.match(/实际 (\d+) 张/)[1]) / 2)));
-    await page.selectOption("#risk-span", "10");
-    await page.waitForSelector("#risk-plan input");
+    // Check both the pending request and the new grid, including its own scroll position.
+    const position = () => page.locator("#risk-grid").evaluate((grid) =>
+      [window.scrollY, grid.scrollLeft, grid.scrollTop]);
+    for (const [width, filter, value] of [[350, "span", "10"], [1100, "days", "365"], [350, "path", "instant"]]) {
+      await page.setViewportSize({ width, height: 830 });
+      await page.locator("#risk-" + filter).evaluate((select) => {
+        select.scrollIntoView({block: "center"});
+        select.focus();
+        document.querySelector("#risk-grid").scrollTo(60, 80);
+      });
+      const before = await position();
+      assert.ok(before[0] > 0 && before[2] > 0);
+      if (width === 350) assert.ok(before[1] > 0);
+      let resume;
+      const pending = new Promise((resolve) => { resume = resolve; });
+      await page.route("**/api/risk/stress?*", async (route) => {
+        await pending;
+        await route.continue();
+      }, { times: 1 });
+      await page.selectOption("#risk-" + filter, value);
+      await page.waitForSelector("#risk-simulation[aria-busy=true]", { state: "attached" });
+      assert.equal(await page.isVisible("#risk-grid"), false);
+      assert.deepEqual(await position(), before);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "risk-" + filter);
+      resume();
+      await page.waitForSelector("#risk-grid [data-cell]");
+      assert.deepEqual(await position(), before);
+    }
+    const beforeDisplay = await position();
+    await page.selectOption("#risk-display", "nav");
+    assert.deepEqual(await position(), beforeDisplay);
     assert.equal(await page.getAttribute("#risk-half", "aria-checked"), "true");
     await page.click("#risk-half");
     assert.equal(await page.isVisible("#risk-plan"), false);

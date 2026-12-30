@@ -121,7 +121,6 @@ const assert = require("node:assert/strict");
       await page.click("#chain-exit");
       await page.waitForSelector("#chain-expand");
       await view("risk");
-      await page.click("#risk-stress-panel > summary");
       await page.waitForSelector("#risk-grid [data-cell]");
       await page.waitForSelector("#risk-budget-content");
       assert.match(await page.innerText("#risk-budget-floor"),/50,000/);

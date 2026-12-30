@@ -60,7 +60,6 @@ const assert = require("node:assert/strict");
       assert.deepEqual(writes,[]);
       await page.unroute("**/api/market/candles?*");
       await page.click('[data-view="risk"]:visible');
-      await page.click("#risk-stress-panel > summary");
       await page.waitForSelector("#risk-grid [data-cell]");
       assert.equal(await page.inputValue("#risk-symbol"),"SPY");
       assert.match(await page.innerText("#risk-stress-base"),/1\/1/);

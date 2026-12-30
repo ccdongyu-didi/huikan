@@ -109,7 +109,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
   const sortBy = new Map();
   let account, data, selected, version = 0, controller;
   let locked, limit;
-  const grid = el("grid");
+  const grid = el("grid"), simulation = el("simulation");
   let actual, plan, projection, frame, held = false;
   const editor = el("editor"), hold = el("hold"), tip = el("tip");
   const currentView = () => held ? "actual" : plan?.view;
@@ -320,19 +320,37 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     closePlan(plan ? "已切换标的，原模拟方案已清空。" : "");
     locked = undefined;
     sortBy.clear();
-    el("exclusions").open = false;
+    resetBaseline();
     load(account);
   };
   function reloadView() { load(account); }
   for (const id of ["span","days","path"]) el(id).onchange = reloadView;
   el("display").onchange = () => { if (data?.columns) renderHeat(); };
 
+  function resetBaseline(status = "正在核对持仓与同日收盘价…") {
+    el("stress-title").textContent = (symbolSelect.value || "期权") + " 压力测试";
+    el("stress-status").textContent = status;
+    el("stress-base").replaceChildren();
+    el("exclusions").open = false;
+    el("exclusions").hidden = true;
+  }
+
+  function clearHeat() {
+    grid.replaceChildren();
+    for (const id of ["expiry-note","cell-label","values"]) el(id).replaceChildren();
+    groups.replaceChildren();
+  }
+
   function reset() {
     version++;
-    el("stress-panel").open = false;
+    el("stress-panel").open = true;
     symbolSelect.replaceChildren();
     symbolSelect.disabled = true;
     controller?.abort();
+    simulation.hidden = true;
+    simulation.removeAttribute("aria-busy");
+    resetBaseline();
+    clearHeat();
     actual = undefined;
     closePlan();
     el("size").disabled = true;
@@ -343,8 +361,6 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       if (select.selectedIndex < 0) select.selectedIndex = 0;
     }
     sortBy.clear();
-    groups.replaceChildren();
-    el("exclusions").open = false;
   }
 
   function metrics(node, entries) {
@@ -370,7 +386,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     el("coverage").textContent = `待核对 · ${unknown.length} 个标的未识别，${excluded.length} 个所选标的合约未计入`;
     el("reasons").innerHTML = reasons.map(reason => `<li>${escapeHTML(reason)}</li>`).join("");
     el("history").hidden = !unknown.length && !excluded.some(c => c.reason.includes("历史成交"));
-    el("simulation").hidden = !covered;
+    simulation.hidden = !covered;
     el("positions").hidden = !excluded.some(c => c.reason === "缺少日终报价");
   }
 
@@ -385,23 +401,21 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     });
     if (symbolSelect.value) params.set("symbol", symbolSelect.value);
     const path = el("path").value === "linear" ? "在指定天数内线性到达目标价" : "立即到达目标价并保持不变";
-    el("simulation").hidden = true;
+    // Keep the filters and the previous grid's footprint until we can replace it.
+    simulation.setAttribute("aria-busy", "true");
+    el("assumption").textContent = "正在更新压力情景…";
     el("size").disabled = true;
+    el("half").disabled = true;
     held = false;
     tip.hidden = true;
     cancelAnimationFrame(frame);
     actual = data = projection = undefined;
     el("grid-count").textContent = "加载中…";
-    refreshHalf();
-    for (const id of ["plan","compare","views","balance","exclusions"]) el(id).hidden = true;
-    const scroll = [grid.scrollLeft,grid.scrollTop];
-    grid.replaceChildren();
-    for (const id of ["expiry-note","cell-label","values","stress-base"]) el(id).replaceChildren();
-    groups.replaceChildren();
-    el("stress-status").textContent = "正在核对持仓与同日收盘价…";
     try {
       const result = await apiRequest("/api/risk/stress?" + params, {signal: controller.signal});
       if (version !== request) return;
+      const scroll = [grid.scrollLeft,grid.scrollTop];
+      clearHeat();
       actual = data = result;
       symbolSelect.replaceChildren(...result.symbols.map(symbol => new Option(symbol, symbol)));
       symbolSelect.value = result.symbol;
@@ -425,9 +439,17 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
       grid.scrollTo(...scroll);
     } catch (error) {
       if (version !== request) return;
+      simulation.hidden = true;
+      clearHeat();
+      resetBaseline(error.message);
       el("grid-count").textContent = "加载失败，查看详情";
-      el("stress-status").textContent = error.message;
       if (plan) closePlan("估值加载失败，请重新选择情景。");
+      refreshHalf();
+    } finally {
+      if (version === request) {
+        simulation.removeAttribute("aria-busy");
+        el("half").disabled = false;
+      }
     }
   }
 

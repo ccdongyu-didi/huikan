@@ -435,6 +435,8 @@
 
 
     #risk-stress-panel, #risk-simulation, #risk-contributions details { min-width: 0; }
+    #risk-simulation[aria-busy="true"] { visibility: hidden; }
+    #risk-simulation[aria-busy="true"] :is(.stress-toolbar, #risk-assumption) { visibility: visible; }
     .stress-metrics {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));

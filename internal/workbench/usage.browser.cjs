@@ -36,13 +36,11 @@ const assert=require("node:assert/strict");
     await call("login",admin);
     // A real session cookie must never accompany the guest event POST.
     await page.goto(base+"/guest#risk");
-    await page.click("#risk-stress-panel > summary");
     await page.waitForSelector("#risk-grid [data-cell]");
     const stored=()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem("huikan.guest.visit")));
     const first=await stored();
     assert.equal(first.seq,1);
     await page.reload();
-    await page.click("#risk-stress-panel > summary");
     await page.waitForSelector("#risk-grid [data-cell]");
     assert.equal((await stored()).id,first.id);
     const [second]=await Promise.all([ctx.waitForEvent("page"),page.evaluate(()=>{window.open("/guest","_blank");})]);
