@@ -49,6 +49,50 @@ func TestEmbeddedPageAndAssets(t *testing.T) {
 	}
 }
 
+func TestWorkspaceNavigation(t *testing.T) {
+	views := []string{"journal", "calendar", "spy", "overview", "trades", "leaps", "risk"}
+	for name, options := range map[string]indexOptions{
+		"admin":    {},
+		"strategy": {PMCC: true},
+		"personal": {Member: true},
+		"demo":     {Member: true, Demo: true},
+		"guest":    {Member: true, Demo: true, Guest: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			page := string(renderWorkspace(options))
+			_, nav, _ := strings.Cut(page, `class="workspace-nav"`)
+			nav, _, _ = strings.Cut(nav, "</nav>")
+			if strings.Count(nav, `data-view="`) != len(views) {
+				t.Fatalf("unexpected top navigation: %s", nav)
+			}
+			for _, view := range views {
+				token := `data-view="` + view + `"`
+				var found bool
+				_, nav, found = strings.Cut(nav, token)
+				if !found || strings.Count(page, token) != 1 {
+					t.Errorf("%s must appear once in primary navigation order", view)
+				}
+			}
+			_, menu, hasMenu := strings.Cut(page, `id="workspace-menu"`)
+			menu, _, _ = strings.Cut(menu, "</details>")
+			if hasMenu == options.Guest {
+				t.Errorf("menu present = %t, guest = %t", hasMenu, options.Guest)
+			}
+			for token, want := range map[string]bool{
+				`id="menu-new-trade"`: !options.Demo,
+				`data-view="import"`:  !options.Guest,
+				`data-view="pmcc"`:    options.PMCC,
+				`href="/admin"`:       !options.Member,
+				"data-logout":         !options.Guest,
+			} {
+				if strings.Contains(menu, token) != want {
+					t.Errorf("menu entry %s: want present = %t", token, want)
+				}
+			}
+		})
+	}
+}
+
 func TestPMCCOffline(t *testing.T) {
 	t.Setenv("HUIKAN_PMCC", "")
 	s := &service{}

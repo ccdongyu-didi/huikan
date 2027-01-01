@@ -6,7 +6,9 @@
 
 [工作台](../internal/workbench/web/app.js) 负责导航、历史链接和跨页跳转。[服务端](../internal/workbench/web.go) 按身份、空间与功能开关渲染可用导航。历史状态中的页面名不在导航中时回到复盘总览。API 仍由会话授权、成员白名单及 handler 校验。
 
-默认入口为 `journal`。日志、日历、交易信号、风险工作台使用顶栏，复盘总览、交易记录与持仓、买卖点和可用的管理功能在更多菜单。新旧直达链接都通过服务端渲染的入口清单校验。
+默认入口为 `journal`。主导航按「日志、日历、买卖点」「总览、交易与持仓」「交易信号、风险」分组，每个页面只有一个 `data-view`。登录后的菜单按权限保留记录交易、数据同步、系统管理、退出登录和可选 PMCC。游客没有该菜单，仍可通过当前空间提示返回登录。
+
+工作台的 [rewind.css](../internal/workbench/web/rewind.css) 按页头可用宽度调整组间距，避免与展开的 Agent 侧栏重叠。宽度不超过 610px 时七个入口同排在第二行，`--nav-height` 同步控制滚动定位和交易表头的吸附位置。短标签保留完整的无障碍名称。回归见 [TestWorkspaceNavigation](../internal/workbench/web_test.go)、[TestJournalBrowser](../internal/workbench/journal.browser.cjs) 和 [TestAuthBrowser](../internal/workbench/auth.browser.cjs)。
 
 - [日志与日历](../internal/workbench/web/journal.js) 复用同一批平仓、评级和标签。每个平仓按引用串行写笔记，离开输入框或日志时提交，退出或切换空间前等待写入。失败保留内存草稿和重试入口。会话结束清空当前页内容和草稿。
 - [回放](../internal/workbench/web/replay.js) 在切笔、离开或会话结束时销毁定时器、观察器和在途行情请求。[日期刻度](../internal/workbench/web/charts.js) 共用首月、跨年与季度优先级，日志、总览与信号允许关键标签分两行。

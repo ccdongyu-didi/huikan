@@ -20,10 +20,10 @@ const assert = require("node:assert/strict");
     const username = page.getByLabel("用户名", { exact: true });
     const password = page.locator("#password");
     const notice = page.getByRole("alert");
-    const brand = (part = "") => page.locator(".brand" + part).evaluate(node => {
+    const brand = () => page.locator(".brand").evaluate(node => {
       const box = node.getBoundingClientRect();
       return [box.x, box.y, box.width, box.height, getComputedStyle(node).font,
-        getComputedStyle(node.querySelector("svg") || node).color];
+        getComputedStyle(node.querySelector("svg")).color];
     });
     const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     await page.goto(base + "/");
@@ -69,14 +69,12 @@ const assert = require("node:assert/strict");
 
     await page.setViewportSize({ width: 320, height: 568 });
     assert(await noOverflow());
-    const mark = await brand(" svg");
+    const narrowLogo = await brand();
     assert((await submit.boundingBox()).y < (await page.locator("#example").boundingBox()).y);
     await page.click('a[href="/register"]');
     assert(await noOverflow());
     assert.equal(await page.locator('input[type="password"]').count(), 2);
     await page.click('a[href="/login"]');
-    // At 320px the signed-in navigation intentionally keeps only the mark.
-    // Compare the full wordmark at a width where it appears on both pages.
     await page.setViewportSize({ width: 390, height: 844 });
     const smallLogo = await brand();
     await page.click('a[href="/register"]');
@@ -88,7 +86,7 @@ const assert = require("node:assert/strict");
     await page.waitForSelector("html[data-demo=true] #log-view #words");
     assert.deepEqual(await brand(), smallLogo);
     await page.setViewportSize({ width: 320, height: 568 });
-    assert.deepEqual(await brand(" svg"), mark);
+    assert.deepEqual(await brand(), narrowLogo);
     await page.click("#workspace-menu summary");
     await page.click("[data-logout]");
     await page.waitForURL(base + "/login");

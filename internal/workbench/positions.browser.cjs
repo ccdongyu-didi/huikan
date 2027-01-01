@@ -50,9 +50,14 @@ const assert = require("node:assert/strict");
       await page.waitForSelector(".pos-summary");
       await page.click("#pos-sync");
       if (await page.locator("#pos-legacy").count()) await page.waitForSelector("#pos-legacy");
-      else assert.match(page.url(),/#import.*positions.*account=A/);
+      else {
+        assert.match(page.url(),/#import.*positions.*account=A/);
+        await page.waitForSelector('#import-source-grid [data-source="positions"].selected');
+        assert.equal(JSON.parse(await page.inputValue("#import-account"))[0], "A");
+      }
       await page.click("#ibkr-import-back");
       await page.waitForSelector(".pos-summary");
+      assert.equal(await page.getAttribute(".workspace-nav [aria-current=page]", "data-view"), "trades");
       await page.reload();
       await page.waitForSelector(".pos-summary");
       const data = await (await page.request.get(base+"/api/positions?account=A")).json();

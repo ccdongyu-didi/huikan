@@ -1,4 +1,4 @@
-/* Compact workspace navigation, shared by desktop and mobile. */
+/* Workbench only. The sign-in and admin pages keep the shared shell layout. */
 :root {
   --softink: #858b95;
   --grey: #c1c5ca;
@@ -8,6 +8,10 @@
   background: none; border: 0; padding: 0; color: inherit; text-decoration: none; cursor: pointer;
   white-space: nowrap; font: inherit; transition: color .15s, background .15s;
 }
+/* The docked Agent reduces the width available to the header. */
+.app-nav { container-type: inline-size; gap: 0; }
+.workspace-nav { margin-inline-start: 5cqw; gap: clamp(14px, 4cqw - 10px, 32px); }
+.workspace-nav .nav-group-start { margin-inline-start: 1.5cqw; }
 .nav-tools, .member-guide { display: flex; align-items: center; }
 .nav-tools { margin-left: auto; margin-right: -8px; gap: 6px; color: var(--body-text); }
 .nav-tools > button, .nav-tools summary { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
@@ -39,21 +43,26 @@
 .topbar .date-chip { border: 0; color: var(--quiet); }
 .stat-primary { background: var(--canvas); }
 @media (max-width: 720px) {
+  .workspace-nav [data-view="leaps"] span { display: none; }
   .nav-tools { gap: 1px; }
-  .nav-tools svg { width: 17px; height: 17px; }
-  .nav-tools > button, .nav-tools summary { width: 32px; }
+  .nav-tools svg { width: 18px; height: 18px; }
   .member-guide small { display: block; margin-left: 0; font-size: 10px; }
 }
-@media (max-width: 490px) {
-  .workspace-nav button span { display: none; }
+@media (max-width: 610px) {
+  :root { --nav-height: calc(59px + 44px); }
+  .app-nav { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr 44px; }
+  .workspace-nav { grid-column: 1 / -1; grid-row: 2; margin-inline: -9px; gap: 0; justify-content: space-between; }
+  .workspace-nav .nav-group-start { margin-inline-start: 0; }
+  .workspace-nav button { min-width: 44px; padding-inline: 2px; font-size: 14px; }
+  .workspace-nav [aria-current]::after { inset-inline: 5px; }
   .nav-tools { gap: 0; }
+  .nav-tools > button, .nav-tools summary { width: 44px; height: 44px; }
 }
 @media (max-width: 389px) {
-  .nav-tools > button, .nav-tools summary { width: 30px; }
+  .workspace-nav button { font-size: 13px; }
 }
-@media (max-width: 355px) {
-  .brand span { display: none; }
-  .app-nav { gap: 15px; }
+@media (max-width: 349px) {
+  .workspace-nav [data-view="trades"] span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rewind * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
@@ -394,6 +403,8 @@
 }
 @media (max-width: 680px) {
   .rewind .archgrid { display: block; margin-top: 12px; }
+  /* Short result lists still need room to scroll above the phone keyboard. */
+  .rewind .jIndex:focus-within { min-height: 55svh; }
   .rewind .calendarGrid { row-gap: 2px; }
   .rewind .calendarGrid .digit { min-height: 34px; font-size: 13px; }
   .rewind .calendarGrid .digit span { width: 27px; height: 27px; }

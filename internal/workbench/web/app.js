@@ -500,7 +500,7 @@
         editingTradeId = null;
         $("#modal-title").textContent = "记录一笔期权交易";
         $("#trade-form button[type='submit']").textContent = "保存交易";
-        if (document.activeElement === document.body) $("#workspace-menu summary").focus({ preventScroll: true });
+        if (document.activeElement === document.body) $("#workspace-menu summary")?.focus({ preventScroll: true });
       }
 
       function escapeCSV(value) {
@@ -531,10 +531,6 @@
 
       $("#today-chip").textContent = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(new Date());
       $("#new-trade").addEventListener("click", () => openModal());
-      $("#menu-new-trade")?.addEventListener("click", () => {
-        $("#workspace-menu").open = false;
-        openModal();
-      });
       $("#close-modal").addEventListener("click", closeModal);
       $("#cancel-modal").addEventListener("click", closeModal);
       tradeDialog.addEventListener("click", event => {
@@ -3196,15 +3192,21 @@
         }
       });
       const menu = $("#workspace-menu");
-      document.addEventListener("click", event => {
-        if (!menu.contains(event.target)) menu.open = false;
-      });
-      document.addEventListener("keydown", event => {
-        if (event.key === "Escape" && menu.open) {
+      if (menu) {
+        $("#menu-new-trade")?.addEventListener("click", () => {
           menu.open = false;
-          menu.querySelector("summary").focus();
-        }
-      });
+          openModal();
+        });
+        document.addEventListener("click", event => {
+          if (!menu.contains(event.target)) menu.open = false;
+        });
+        document.addEventListener("keydown", event => {
+          if (event.key === "Escape" && menu.open) {
+            menu.open = false;
+            menu.querySelector("summary").focus();
+          }
+        });
+      }
       $(".brand").addEventListener("click", event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();
@@ -3217,7 +3219,7 @@
       function showView(view, scroll = true) {
         if (!availableViews.has(view)) view = "overview";
         currentView = view;
-        menu.open = false;
+        if (menu) menu.open = false;
         $(".main").dataset.page = view;
         window.guestUsage?.view(view);
         positions.enter(view);

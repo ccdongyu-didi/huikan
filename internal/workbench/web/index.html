@@ -19,8 +19,11 @@
         <nav class="workspace-nav" aria-label="主导航">
           <button data-view="journal">日志</button>
           <button data-view="calendar">日历</button>
-          <button data-view="leaps">交易信号</button>
-          <button data-view="risk" aria-label="风险工作台">风险<span>工作台</span></button>
+          <button data-view="spy">买卖点</button>
+          <button data-view="overview" class="nav-group-start" aria-label="复盘总览">总览</button>
+          <button data-view="trades" aria-label="交易与持仓">交易<span>与持仓</span></button>
+          <button data-view="leaps" class="nav-group-start" aria-label="交易信号"><span>交易</span>信号</button>
+          <button data-view="risk" aria-label="风险工作台">风险</button>
         </nav>
         <div class="nav-tools">
           <button id="find-trade" aria-label="搜索交易与笔记" title="搜索交易与笔记">
@@ -29,24 +32,21 @@
           <button id="ag-open" aria-controls="ag-panel" aria-expanded="false" aria-label="打开工作台 Agent" title="工作台 Agent">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16a8.6 8.6 0 0 1-1-4.5C3 6.5 7 3 12 3s9 3.5 9 8.5-4 8.5-9 8.5a9.9 9.9 0 0 1-4.1-.8L3 21zM8 11.5h.2m3.8 0h.2m3.8 0h.2"/></svg>
           </button>
+          {{if not .Guest}}
           <details id="workspace-menu">
             <summary aria-label="更多功能与账户" title="更多功能与账户">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
             </summary>
             <nav aria-label="交易管理与账户">
               {{if not .Demo}}<button id="menu-new-trade"><span aria-hidden="true">＋</span> 记录交易</button>{{end}}
-              <button data-view="overview">复盘总览</button>
-              <button data-view="trades">交易记录与持仓</button>
-              <button data-view="spy">买卖点</button>
               {{if .PMCC}}<button data-view="pmcc">PMCC</button>{{end}}
-              {{if not .Guest}}
-              <button data-view="import">{{if .Member}}导入报表{{else}}数据同步{{end}}</button>
+              <button data-view="import">数据同步</button>
               <hr>
               {{if .Member}}<div class="member-name"></div>{{else}}<a href="/admin">系统管理</a>{{end}}
               <button data-logout>退出登录</button>
-              {{end}}
             </nav>
           </details>
+          {{end}}
         </div>
       </div>
     </header>

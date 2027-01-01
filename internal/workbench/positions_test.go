@@ -140,7 +140,7 @@ func TestPositionsBrowser(t *testing.T) {
 			w.Write(sessionJS)
 		case "/api/agent":
 			s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, int64(1))))
-		case "/api/health", "/api/positions", "/api/trades":
+		case "/api/health", "/api/positions", "/api/trades", "/api/ibkr/coverage":
 			s.handleAPI(w, r)
 		default:
 			if strings.HasPrefix(r.URL.Path, "/api/") {

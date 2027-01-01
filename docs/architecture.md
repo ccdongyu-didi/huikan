@@ -23,7 +23,7 @@
 
 ### 日志与工作台导航
 
-浏览器由 [app.js](../internal/workbench/web/app.js) 管理可用页面与历史链接。空路径进入日志，`#overview` 保留总览。四个常用页面共用 [rewind.css](../internal/workbench/web/rewind.css) 和主样式变量。详细依赖与回归见[前端清单](frontend-lifecycle.md)。
+浏览器由 [app.js](../internal/workbench/web/app.js) 管理可用页面与历史链接。空路径进入日志，`#overview` 保留总览。[工作台模板](../internal/workbench/web/index.html) 为各空间输出相同的七个主导航入口，另按权限输出操作与账户菜单。[rewind.css](../internal/workbench/web/rewind.css) 按可用宽度调整间距，手机上将导航排到工具栏下方。详细依赖与回归见[前端清单](frontend-lifecycle.md)。
 
 - [日志与日历](../internal/workbench/web/journal.js) 按平仓引用合并批次。对 `/api/trades/{id}` 的 PATCH 可只发 `note`。手工笔记由 ledger 更新，券商整笔笔记由 review 写入工作空间的 `closing_notes`。读取页面时以可空的 `reviewNote` 区分从未填写和主动清空，原始 `note` 仍随批次返回。建表由工作空间 MySQL DDL 完成。旧 SQLite 没有该表时，迁移后沿用批次备注。
 - [日线回放](../internal/workbench/web/replay.js) 通过现有行情读取入口的 `sessions=1` 核实交易日，离开日志后中止请求。游客与会员示例回放使用模拟行情。平仓盈亏仍由交易记录计算。

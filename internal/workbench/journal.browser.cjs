@@ -17,6 +17,27 @@ const assert = require("node:assert/strict");
       await page.waitForSelector("#scenery svg");
       assert.equal(await page.innerText(".identity h1"), "SPY");
       assert.match(await page.innerText("#journal-turn"), /1 \/ 4 笔/);
+      const tabs = page.locator(".workspace-nav button:visible");
+      assert.deepEqual(await tabs.allInnerTexts(), [
+        "日志", "日历", "买卖点", "总览", width < 350 ? "交易" : "交易与持仓",
+        width <= 720 ? "信号" : "交易信号", "风险",
+      ]);
+      assert.equal(await page.getAttribute(".workspace-nav [aria-current=page]", "data-view"), "journal");
+      const layout = await tabs.evaluateAll(buttons => {
+        const rects = buttons.map(b => b.getBoundingClientRect());
+        const tools = document.querySelector(".nav-tools").getBoundingClientRect();
+        const header = document.querySelector(".app-header").getBoundingClientRect();
+        return {
+          singleRow: rects.every((r, i) => r.top === rects[0].top && (!i || rects[i - 1].right <= r.left)),
+          belowTools: rects[0].top >= tools.bottom,
+          besideTools: rects.at(-1).right <= tools.left,
+          touchSize: rects.every(r => r.width >= 44 && r.height >= 44),
+          scrollOffset: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) === header.height,
+        };
+      });
+      assert.ok(layout.singleRow && layout.scrollOffset);
+      if (width <= 610) assert.ok(layout.belowTools && layout.touchSize);
+      else assert.ok(layout.besideTools);
     };
     const visible = (selector) => page.waitForSelector(selector);
     let noData = true,
@@ -162,6 +183,9 @@ const assert = require("node:assert/strict");
     await page.click("[data-view=calendar]");
     assert.equal((await cleared).status(), 204);
     await goto(320);
+    await page.click("#workspace-menu summary");
+    await page.keyboard.press("Escape");
+    assert.ok(await page.locator("#workspace-menu summary:focus").isVisible());
     await page.click("#workspace-menu summary");
     await page.click("#menu-new-trade");
     assert.ok(await page.locator(".modal").evaluate((n) => n.scrollWidth <= n.clientWidth));
