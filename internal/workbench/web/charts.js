@@ -53,16 +53,23 @@ function chartDateRows(ticks, x, width, baseline) {
 }
 
 function accountSeriesPath(points, metric, x, y) {
-  let path = "", connected = false;
+  let path = "", connected = false, lastX;
+  function breakLine() {
+    if (connected && metric.area) path += `L ${lastX} ${y(0)} Z `;
+    connected = false;
+  }
   points.forEach((point, index) => {
+    if (metric.byBaseline && point.baseline !== points[index - 1]?.baseline) breakLine();
     const value = point[metric.key];
-    if (!Number.isFinite(value)) {
-      connected = false;
-      return;
-    }
+    if (!Number.isFinite(value)) return breakLine();
     const X = x(index), Y = y(value);
-    path += !connected ? `M ${X} ${Y} ` : metric.stepped ? `H ${X} V ${Y} ` : `L ${X} ${Y} `;
+    if (!connected) path += metric.area ? `M ${X} ${y(0)} V ${Y} ` : `M ${X} ${Y} `;
+    else path += metric.stepped ? `H ${X} V ${Y} ` : `L ${X} ${Y} `;
+    lastX = X;
     connected = true;
   });
+  breakLine();
   return path;
 }
+
+if (typeof module !== "undefined") module.exports = { accountSeriesPath };

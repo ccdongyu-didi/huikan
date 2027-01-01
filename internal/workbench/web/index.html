@@ -74,9 +74,87 @@
       <section id="log-view" class="rewind" aria-label="交易日志" hidden></section>
       <section id="calendar-view" class="rewind" aria-label="复盘日历" hidden></section>
       <div id="journal-view" hidden>
-        <section class="stats-grid" id="stats-section" aria-label="交易统计">
+        <article class="panel performance-panel" aria-labelledby="performance-title">
+          <div class="panel-heading">
+            <div class="nav-heading">
+              <h2 class="panel-title" id="performance-title">{{if .Guest}}模拟账户表现{{else}}IBKR 账户表现{{end}}</h2>
+              <select class="period-select" id="nav-account" aria-label="账户和基础币种" hidden></select>
+            </div>
+            <div class="chart-controls" id="nav-controls" hidden>
+              <div class="nav-periods" id="nav-periods" role="group" aria-label="账户表现时间范围">
+                <button class="button-secondary" type="button" data-nav-period="1m" aria-pressed="false">近 1 月</button>
+                <button class="button-secondary" type="button" data-nav-period="3m" aria-pressed="false">近 3 月</button>
+                <button class="button-secondary" type="button" data-nav-period="6m" aria-pressed="true">近 6 月</button>
+                <button class="button-secondary" type="button" data-nav-period="ytd" aria-pressed="false">今年以来</button>
+                <button class="button-secondary" type="button" data-nav-period="1y" aria-pressed="false">近 1 年</button>
+                <button class="button-secondary" type="button" data-nav-period="all" aria-pressed="false">全部</button>
+              </div>
+            </div>
+          </div>
+          <p class="nav-caption" id="nav-period-summary" hidden></p>
+          <p class="nav-caption" id="nav-status" role="status">正在读取账户表现…</p>
+          <button class="button-secondary" id="nav-open-import" type="button" hidden>前往同步账户净值</button>
+          <div id="nav-review" hidden>
+            <div class="nav-summary" aria-label="账户表现摘要" role="group">
+              <div><span>区间盈亏</span><strong id="nav-period-profit">—</strong></div>
+              <div><span>期末累计盈亏</span><strong id="nav-end-profit">—</strong></div>
+              <div><span>当前回撤</span><strong id="drawdown-current">—</strong></div>
+              <div><span id="drawdown-maximum-label">区间最大回撤</span><strong id="drawdown-maximum">—</strong></div>
+            </div>
+            <div class="nav-toolbar">
+              <div class="nav-views" id="nav-views" role="group" aria-label="账户表现视图">
+                <button type="button" data-nav-view="profit" aria-pressed="true">区间盈亏</button>
+                <button type="button" data-nav-view="capital" aria-pressed="false">本金与净值</button>
+              </div>
+              <div class="nav-legend" id="nav-extremes"></div>
+              <div class="nav-legend" id="nav-capital-key" hidden>
+                <span data-series="nav">账户净值</span><span data-series="principal">本金</span>
+              </div>
+            </div>
+            <p id="nav-basis" class="nav-caption"></p>
+            <div class="chart-wrap" id="nav-chart"></div>
+            <div class="chart-detail" id="nav-detail">
+              <div class="nav-detail-actions">
+                <output id="nav-value" for="nav-point"></output>
+                <input type="range" id="nav-point" min="0" max="0" aria-label="选择账户报表日期">
+                <button class="button-secondary" id="nav-drill" type="button" hidden>查看逐日</button>
+                <button class="button-secondary" id="nav-return-period" type="button" hidden>返回区间</button>
+              </div>
+              <div id="nav-metrics" class="nav-metrics">
+                <div><span>期初至所选日盈亏</span><strong id="nav-selected-profit">—</strong></div>
+                <div><span>累计盈亏</span><strong id="nav-profit">—</strong></div>
+                <div><span>账户净值</span><strong id="nav-amount">—</strong></div>
+                <div><span>本金</span><strong id="nav-principal">—</strong></div>
+                <div><span>所选日期回撤</span><strong id="drawdown-selected">—</strong></div>
+              </div>
+              <div class="nav-caption" id="nav-funding-summary"></div>
+            </div>
+          </div>
+          <section class="drawdown-panel" id="drawdown-panel" aria-labelledby="drawdown-title" hidden>
+            <div class="panel-heading">
+              <h3 class="panel-title" id="drawdown-title">账户回撤</h3>
+              <span id="drawdown-selection" hidden></span>
+            </div>
+            <p class="nav-caption" id="drawdown-status" role="status"></p>
+            <div class="chart-wrap" id="drawdown-chart" hidden></div>
+            <div class="drawdown-history" id="drawdown-history" hidden>
+              <div class="panel-heading">
+                <h4 class="panel-title">与所选区间重叠的回撤</h4>
+                <select class="period-select" id="drawdown-sort" aria-label="回撤记录排序">
+                  <option value="depth">最大回撤</option>
+                  <option value="duration">持续时间</option>
+                  <option value="recent">最近发生</option>
+                </select>
+              </div>
+              <ul class="drawdown-list" id="drawdown-list"></ul>
+              <button class="button-secondary" id="drawdown-more" type="button" hidden>显示更多</button>
+            </div>
+          </section>
+        </article>
+
+        <section class="stats-grid" id="stats-section" aria-label="当前空间全部已平仓期权统计（美元）">
           <article class="stat-card stat-primary">
-            <div class="stat-head"><span>累计净盈亏</span></div>
+            <div class="stat-head"><span>已平仓期权净盈亏</span></div>
             <div class="stat-value" id="total-pnl">$0.00</div>
             <div class="stat-caption" id="total-caption">美元计价 · 扣除手续费后的已平仓结果</div>
           </article>
@@ -114,64 +192,6 @@
           <div class="ibkr-refresh-results" id="ibkr-refresh-results" role="status" hidden></div>
           <div id="ibkr-status-issues" class="ibkr-status-issues" hidden></div>
         </section>
-
-        <article class="panel performance-panel">
-          <div class="panel-heading">
-            <h2 class="panel-title">{{if .Guest}}模拟账户表现{{else}}IBKR 账户表现{{end}}</h2>
-            <div class="chart-controls" id="nav-controls" hidden>
-              <select class="period-select" id="nav-account" aria-label="账户和基础币种"></select>
-              <div class="nav-periods" id="nav-periods" role="group" aria-label="账户表现时间范围">
-                <button class="button-secondary" type="button" data-nav-period="1m" aria-pressed="false">近 1 月</button>
-                <button class="button-secondary" type="button" data-nav-period="3m" aria-pressed="false">近 3 月</button>
-                <button class="button-secondary" type="button" data-nav-period="6m" aria-pressed="true">近 6 月</button>
-                <button class="button-secondary" type="button" data-nav-period="ytd" aria-pressed="false">今年以来</button>
-                <button class="button-secondary" type="button" data-nav-period="1y" aria-pressed="false">近 1 年</button>
-                <button class="button-secondary" type="button" data-nav-period="all" aria-pressed="false">全部</button>
-              </div>
-            </div>
-          </div>
-          <div id="nav-metrics" class="nav-metrics" hidden>
-            <div class="nav-metric" data-series="principal"><span class="nav-metric-label">本金</span><strong id="nav-principal">—</strong></div>
-            <div class="nav-metric" data-series="nav"><span class="nav-metric-label">账户净值</span><strong id="nav-amount">—</strong></div>
-            <div class="nav-metric" data-series="profit"><span class="nav-metric-label">扣除本金盈亏</span><strong id="nav-profit">—</strong></div>
-          </div>
-          <p class="nav-caption" id="nav-status" role="status">正在读取账户表现…</p>
-          <p class="nav-caption" id="nav-period-summary" hidden></p>
-          <div class="nav-funding-summary" id="nav-funding-summary" hidden></div>
-          <button class="button-secondary" id="nav-open-import" type="button" hidden>前往同步账户净值</button>
-          <div class="chart-wrap" id="nav-chart" hidden></div>
-          <div class="chart-detail" id="nav-detail" hidden>
-            <input type="range" id="nav-point" min="0" max="0" aria-label="选择账户报表日期">
-            <div class="nav-detail-actions">
-              <output id="nav-value" for="nav-point"></output>
-              <button class="button-secondary" id="nav-drill" type="button" hidden>查看逐日</button>
-              <button class="button-secondary" id="nav-return-period" type="button" hidden>返回区间</button>
-            </div>
-          </div>
-          <section class="drawdown-panel" id="drawdown-panel" aria-labelledby="drawdown-title" hidden>
-            <div class="panel-heading"><h3 class="panel-title" id="drawdown-title">账户回撤</h3></div>
-            <p class="nav-caption" id="drawdown-status" role="status"></p>
-            <div class="drawdown-metrics" id="drawdown-metrics" hidden>
-              <span>当前回撤 <strong id="drawdown-current">—</strong></span>
-              <span>所选日期回撤 <strong id="drawdown-selected">—</strong></span>
-              <span>区间最大回撤 <strong id="drawdown-maximum">—</strong></span>
-            </div>
-            <div class="chart-wrap" id="drawdown-chart" hidden></div>
-            <p class="nav-caption" id="drawdown-selection" hidden></p>
-            <div class="drawdown-history" id="drawdown-history" hidden>
-              <div class="panel-heading">
-                <h4 class="panel-title">与所选区间重叠的回撤</h4>
-                <select class="period-select" id="drawdown-sort" aria-label="回撤记录排序">
-                  <option value="depth">最大回撤</option>
-                  <option value="duration">持续时间</option>
-                  <option value="recent">最近发生</option>
-                </select>
-              </div>
-              <ul class="drawdown-list" id="drawdown-list"></ul>
-              <button class="button-secondary" id="drawdown-more" type="button" hidden>显示更多</button>
-            </div>
-          </section>
-        </article>
       </div>
 
       <section class="panel trades-panel" id="trades-section" hidden aria-label="交易记录">
@@ -803,6 +823,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="{{$base}}/assets/charts.js"></script>
+  <script src="{{$base}}/assets/overview.js"></script>
   <script src="{{$base}}/assets/journal.js"></script>
   <script src="{{$base}}/assets/replay.js"></script>
   <script src="{{$base}}/assets/signal-paths.js"></script>

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,7 +61,7 @@ func TestAgentBrowser(t *testing.T) {
 	}
 }
 
-func chartBrowserServer(s *service) *httptest.Server {
+func chartBrowserServer(s *service, extraAPIs ...string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := identity{ID: 1, Admin: true, Available: true}
 		r = r.WithContext(context.WithValue(r.Context(), workspaceIdentity{}, u))
@@ -73,7 +74,7 @@ func chartBrowserServer(s *service) *httptest.Server {
 		case "/api/health", "/api/trades", "/api/trade-chain", "/api/agent":
 			s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, int64(1))))
 		default:
-			if strings.HasPrefix(r.URL.Path, "/api/trades/") {
+			if strings.HasPrefix(r.URL.Path, "/api/trades/") || slices.Contains(extraAPIs, r.URL.Path) {
 				s.handleAPI(w, r)
 				return
 			}

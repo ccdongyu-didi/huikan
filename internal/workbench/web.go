@@ -97,6 +97,9 @@ var riskJS []byte
 //go:embed web/charts.js
 var chartsJS []byte
 
+//go:embed web/overview.js
+var overviewJS []byte
+
 //go:embed web/page.js
 var pageJS []byte
 
@@ -174,6 +177,8 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 		name, contentType, content = "risk.js", "text/javascript; charset=utf-8", riskJS
 	case "/assets/charts.js":
 		name, contentType, content = "charts.js", "text/javascript; charset=utf-8", chartsJS
+	case "/assets/overview.js":
+		name, contentType, content = "overview.js", "text/javascript; charset=utf-8", overviewJS
 	case "/assets/page.js":
 		name, contentType, content = "page.js", "text/javascript; charset=utf-8", pageJS
 	case "/assets/pmcc.css", "/assets/pmcc.js", "/assets/pmcc-scenario.js":

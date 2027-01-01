@@ -9,7 +9,7 @@
 默认入口为 `journal`。日志、日历、交易信号、风险工作台使用顶栏，复盘总览、交易记录与持仓、买卖点和可用的管理功能在更多菜单。新旧直达链接都通过服务端渲染的入口清单校验。
 
 - [日志与日历](../internal/workbench/web/journal.js) 复用同一批平仓、评级和标签。每个平仓按引用串行写笔记，离开输入框或日志时提交，退出或切换空间前等待写入。失败保留内存草稿和重试入口。会话结束清空当前页内容和草稿。
-- [回放](../internal/workbench/web/replay.js) 在切笔、离开或会话结束时销毁定时器、观察器和在途行情请求。[日期刻度](../internal/workbench/web/charts.js) 共用首月、跨年与季度优先级，日志与信号允许关键标签分两行。
+- [回放](../internal/workbench/web/replay.js) 在切笔、离开或会话结束时销毁定时器、观察器和在途行情请求。[日期刻度](../internal/workbench/web/charts.js) 共用首月、跨年与季度优先级，日志、总览与信号允许关键标签分两行。
 - [信号路径](../internal/workbench/web/signal-paths.js) 接收 [leaps.js](../internal/workbench/web/leaps.js) 的报告和选择，不另发行情请求。[预算](../internal/workbench/web/budget.js) 的减半开关复用 [模拟](../internal/workbench/web/sizing.js) 与热力图中的方案。刷新快照或切换账户会清空方案。
 - 入口顺序为共享图表、独立页面脚本、app.js。新资源和 [rewind.css](../internal/workbench/web/rewind.css) 在 web.go 注册。回归见 [TestJournalBrowser 和 TestStudyBrowser](../internal/workbench/journal_browser_test.go)、TestMemberBrowser、TestGuestBrowser、TestGuestUsageBrowser。
 
@@ -19,6 +19,13 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 2. [page.js](../internal/workbench/web/page.js) 提供 `createPage(template, mount)`。首次 `open()` 克隆模板，传入 `signal`、`on` 和 `observe`。重复打开不会重复绑定。挂载函数返回刷新函数，供 `load()` 使用。
 3. [pmcc.js](../internal/workbench/web/pmcc.js) 持有策略选择与保存状态，调用 [pmcc-scenario.js](../internal/workbench/web/pmcc-scenario.js) 处理情景。离页时 `close()` 取消档案、残值和试算请求，解绑事件、断开观察器并移除页面及弹窗。已提交的保存继续执行，返回时等待写入结束再取数，避免旧响应覆盖新页面。
 4. 新页面应同步核对 Go embed、资源访问权限、脚本顺序、[发布脚本](../package-server.sh) 和 [.dockerignore](../.dockerignore)。模块内使用注入的请求函数，沿用会话空间校验。样式复用全局变量与基础组件。
+
+## 复盘总览
+
+- `/#overview` 在所有工作台空间加载 [overview.js](../internal/workbench/web/overview.js)，位于 charts.js 之后、app.js 之前。web.go 嵌入并提供脚本，游客沿用 `/guest/assets/` 前缀。发布脚本和 .dockerignore 已覆盖 `internal/workbench/web/*.js`。
+- app.js 以会话身份读取净值及指定账户、币种的资金调整结果。切换账户时清除旧选日、下钻与回撤详情，用请求序号丢弃过期结果及错误。同步后重新读取。会话结束使在途请求失效。补齐入口仅在管理员原空间与个人空间启用。
+- overview.js 先按报表日对齐金额、计算历史回撤和区间参照，再为两张图选择同一批日期。切图、缩放、选日与周月下钻使用内存数据。主图和回撤图共用日期刻度和选日，资金不可比时保留净值。交易统计继续由 app.js 按当前空间的已平仓期权单独计算。
+- 修改或下线前核对风险工作台跳转、回撤详情、平仓筛选及返回、同步页的账户范围。运行 `node --test internal/workbench/overview.test.cjs` 和 `TestEmbeddedPageAndAssets`。设置 `HUIKAN_AGENT_TEST_NODE`、`NODE_PATH` 后运行 `TestOverviewBrowser`、`TestGuestBrowser` 和 `TestMemberBrowser`。
 
 ## Agent 页面与授权
 

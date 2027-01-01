@@ -2,6 +2,7 @@
       const member = document.documentElement.dataset.member === "true";
       const demo = document.documentElement.dataset.demo === "true";
       const guest = document.documentElement.dataset.guest === "true";
+      const flexEnabled = !demo && !guest;
       let sessionEnded = false;
       const STORAGE_KEY = "huikan.trade-journal.v1";
       const $ = (selector) => document.querySelector(selector);
@@ -133,8 +134,8 @@
         $("#total-pnl").textContent = money(total);
         $("#total-pnl").className = `stat-value ${total > 0 ? "positive" : total < 0 ? "negative" : ""}`;
         $("#total-caption").textContent = optionTrades.length
-          ? `${winners.length} 盈利 · ${losers.length} 亏损 · 美元计价，已扣手续费${legacyCount ? ` · ${legacyCount} 笔旧版记录未计入` : ""}`
-          : legacyCount ? `${legacyCount} 笔旧版记录未计入期权统计` : "美元计价 · 扣除手续费后的已平仓结果";
+          ? `${winners.length} 盈利 · ${losers.length} 亏损 · 当前空间全部 · 美元计价，已扣手续费${legacyCount ? ` · ${legacyCount} 笔旧版记录未计入` : ""}`
+          : legacyCount ? `${legacyCount} 笔旧版记录未计入期权统计` : "当前空间全部 · 美元计价，已扣手续费";
         const winRate = optionTrades.length ? winners.length / optionTrades.length * 100 : 0;
         $("#win-rate").textContent = `${Math.round(winRate)}%`;
         $("#win-caption").textContent = `${winners.length} 笔盈利 / ${optionTrades.length} 笔已完成期权`;
@@ -1362,148 +1363,94 @@
         }
       });
       const navSeries = new Map();
-      const accountMetrics = [
-        { key: "principal", label: "本金", id: "#nav-principal", stepped: true },
-        { key: "nav", label: "账户净值", id: "#nav-amount" },
-        { key: "profit", label: "扣除本金盈亏", id: "#nav-profit" }
-      ];
-      let adjustedPoints = [];
+      const navSelection = createNAVSelection();
+      let overviewHistory;
       let navLoadVersion = 0;
-      let selectedNAVDate = "";
-      let navPeriod = "6m";
-      let navDrilldown;
 
-      function showNAVEmpty(message, canSync = true) {
+      function showNAVEmpty(message, canSync = false, keepAccount = false) {
+        $("#nav-status").hidden = false;
         $("#nav-status").textContent = message;
-        $("#nav-period-summary").hidden = true;
-        $("#nav-metrics").hidden = true;
-        $("#drawdown-panel").hidden = true;
-        $("#nav-controls").hidden = true;
-        $("#nav-chart").hidden = true;
-        $("#nav-detail").hidden = true;
-        $("#nav-funding-summary").hidden = true;
+        $("#nav-account").hidden = !keepAccount;
+        $("#nav-period-summary").hidden = $("#nav-controls").hidden = true;
+        $("#nav-review").hidden = $("#drawdown-panel").hidden = true;
+        $("#nav-chart").replaceChildren();
+        $("#drawdown-chart").replaceChildren();
+        $("#drawdown-list").replaceChildren();
+        $("#nav-point").oninput = null;
+        $("#nav-point").removeAttribute("aria-valuetext");
+        for (const field of document.querySelectorAll(".nav-summary strong, #nav-metrics strong, #nav-value, #nav-funding-summary, #drawdown-selection")) {
+          field.textContent = "—";
+        }
         $("#nav-open-import").textContent = member ? "上传账户净值" : "前往同步账户净值";
         $("#nav-open-import").dataset.sync = "nav";
-        $("#nav-open-import").hidden = !canSync;
+        $("#nav-open-import").hidden = !flexEnabled || !canSync;
+      }
+
+      function resetNAVSelection() {
+        navSelection.reset();
+        drawdownDetailEpisode = undefined;
+        drawdownDetailVersion++;
+        if ($("#drawdown-dialog").open) $("#drawdown-dialog").close();
       }
 
       async function loadAdjustedNAV() {
         const version = ++navLoadVersion;
         const key = $("#nav-account").value;
-        adjustedPoints = [];
-        renderNAV("正在读取已核对的出入金…", false);
-        if (!navSeries.has(key)) return;
+        const nav = navSeries.get(key);
+        if (!nav) return;
+        overviewHistory = navHistory(nav, [], "loading");
+        renderNAV();
         const [account, currency] = JSON.parse(key);
+        const query = new URLSearchParams({ account, currency });
+        let adjusted;
         try {
-          const query = new URLSearchParams({ account, currency });
-          const points = await apiRequest("/api/ibkr/nav/adjusted?" + query.toString());
-          if (version !== navLoadVersion) return;
-          adjustedPoints = points || [];
-          renderNAV();
+          adjusted = await apiRequest("/api/ibkr/nav/adjusted?" + query);
         } catch {
-          if (version === navLoadVersion) renderNAV("暂时无法读取已核对的出入金。");
+          if (version !== navLoadVersion || sessionEnded) return;
+          overviewHistory = navHistory(nav, [], "failed");
+          renderNAV();
+          return;
         }
+        if (version !== navLoadVersion || sessionEnded) return;
+        overviewHistory = navHistory(nav, adjusted || []);
+        renderNAV();
       }
 
       async function loadNAV() {
         const version = ++navLoadVersion;
-        showNAVEmpty("正在读取账户表现…", false);
+        const account = $("#nav-account");
+        const previous = account.value;
+        overviewHistory = undefined;
+        navSeries.clear();
+        account.replaceChildren();
+        showNAVEmpty("正在读取账户表现…");
+        let points;
         try {
-          const points = await apiRequest("/api/ibkr/nav");
-          if (version !== navLoadVersion) return;
-          const account = $("#nav-account");
-          const previous = account.value;
-          navSeries.clear();
-          for (const point of points) {
-            const key = JSON.stringify([point.account, point.currency]);
-            if (!navSeries.has(key)) navSeries.set(key, []);
-            navSeries.get(key).push(point);
-          }
-          account.replaceChildren(...[...navSeries].map(([key, [point]]) =>
-            new Option(`账户 · ${point.account.slice(-4)} · ${point.currency}`, key)));
-          if (navSeries.has(previous)) account.value = previous;
-          await loadAdjustedNAV();
+          points = await apiRequest("/api/ibkr/nav");
         } catch {
-          if (version === navLoadVersion) showNAVEmpty("暂时无法读取 IBKR 账户净值。");
+          if (version === navLoadVersion && !sessionEnded) showNAVEmpty("暂时无法读取 IBKR 账户净值。");
+          return;
         }
-      }
-
-
-
-      function navPeriodStart(asOf, period) {
-        if (period === "all") return "";
-        if (period === "ytd") return asOf.slice(0, 4) + "-01-01";
-        const months = { "1m": 1, "3m": 3, "6m": 6, "1y": 12 }[period];
-        const end = new Date(asOf + "T00:00:00Z");
-        const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - months, 1));
-        const lastDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
-        start.setUTCDate(Math.min(end.getUTCDate(), lastDay));
-        return start.toISOString().slice(0, 10);
-      }
-
-      function navBucket(date, granularity) {
-        if (granularity === "month") return date.slice(0, 7);
-        if (granularity === "day") return date;
-        const monday = new Date(date + "T00:00:00Z");
-        monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
-        return monday.toISOString().slice(0, 10);
-      }
-
-      function navDisplayPoints(daily, granularity, prior, drawdowns = new Map()) {
-        if (granularity === "day") return daily;
-        const keys = daily.map(({ date }) => navBucket(date, granularity));
-        const deepest = new Map();
-        daily.forEach(({ date }, index) => {
-          const amount = drawdowns.get(date)?.amount || 0;
-          if (amount > (deepest.get(keys[index])?.amount || 0)) deepest.set(keys[index], { date, amount });
-        });
-        return daily.filter((point, index) => {
-          const previous = daily[index - 1] || prior;
-          const fundingChanged = Number.isFinite(point.deposits) && Number.isFinite(previous?.deposits) &&
-            (point.deposits !== previous.deposits || point.withdrawals !== previous.withdrawals);
-          const coverageChanged = Number.isFinite(point.principal) !== Number.isFinite(previous?.principal);
-          return index === 0 || keys[index] !== keys[index + 1] || fundingChanged || coverageChanged || deepest.get(keys[index])?.date === point.date;
-        });
+        if (version !== navLoadVersion || sessionEnded) return;
+        for (const point of points) {
+          const key = JSON.stringify([point.account, point.currency]);
+          if (!navSeries.has(key)) navSeries.set(key, []);
+          navSeries.get(key).push(point);
+        }
+        if (!navSeries.size) {
+          resetNAVSelection();
+          showNAVEmpty("暂无 IBKR 日终净值。已平仓期权单独统计。", true);
+          return;
+        }
+        account.replaceChildren(...[...navSeries].map(([key, [point]]) =>
+          new Option(`账户 · ${point.account.slice(-4)} · ${point.currency}`, key)));
+        if (navSeries.has(previous)) account.value = previous;
+        else resetNAVSelection();
+        await loadAdjustedNAV();
       }
 
       function drawdownDays(from, to) {
         return Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
-      }
-
-      function accountDrawdowns(points) {
-        const byDate = new Map();
-        const episodes = [];
-        let peak, active;
-        for (const point of points) {
-          if (!Number.isFinite(point.profit) || (peak && point.baseline !== peak.baseline)) {
-            if (active) active.interrupted = true;
-            peak = active = undefined;
-            if (!Number.isFinite(point.profit)) continue;
-          }
-          if (!peak || point.profit >= peak.profit - 1e-7) {
-            if (active) {
-              active.recovered = point.date;
-              active.end = point.date;
-              active = undefined;
-            }
-            peak = point;
-            byDate.set(point.date, { amount: 0, peak: point.date });
-            continue;
-          }
-          const amount = peak.profit - point.profit;
-          if (!active) {
-            active = { peak: peak.date, trough: point.date, end: point.date, depth: amount };
-            episodes.push(active);
-          } else {
-            active.end = point.date;
-            if (amount > active.depth) {
-              active.depth = amount;
-              active.trough = point.date;
-            }
-          }
-          byDate.set(point.date, { amount, peak: peak.date });
-        }
-        return { byDate, episodes };
       }
 
       function clearDrawdownTrades() {
@@ -1710,218 +1657,146 @@
         drawList();
       }
 
-      function renderDrawdownChart(points, daily, drawdowns, plot, amount, selectPoint) {
-        const { x, width, left, right } = plot;
-        const values = points.map(({ date }) => drawdowns.byDate.get(date)?.amount);
-        const confirmed = daily.filter(({ date }) => drawdowns.byDate.has(date));
-        const chart = $("#drawdown-chart");
-        const selection = $("#drawdown-selection");
-        selection.hidden = true;
-        $("#drawdown-panel").hidden = false;
-        $("#drawdown-metrics").hidden = !confirmed.length;
-        $("#drawdown-history").hidden = !confirmed.length;
-        chart.hidden = !confirmed.length;
-        if (!confirmed.length) {
-          $("#drawdown-status").textContent = "所选区间暂无已核对出入金的净值，无法计算回撤。";
-          return () => {};
+      function renderNAV() {
+        const history = overviewHistory;
+        if (!history) return;
+        const range = navSelection.range(history);
+        if (!range) {
+          showNAVEmpty("此账户目前只有零值快照，暂无账户表现可绘制。", false, true);
+          return;
         }
-        const maximum = confirmed.reduce((max, { date }) => Math.max(max, drawdowns.byDate.get(date).amount), 0);
-        const lastAdjusted = adjustedPoints.at(-1);
-        const current = drawdowns.byDate.get(lastAdjusted.date);
-        $("#drawdown-current").textContent = current ? amount.format(current.amount) : "—";
-        $("#drawdown-maximum").textContent = amount.format(maximum);
-        $("#drawdown-status").textContent = `按扣除本金盈亏的历史高点计算 · 当前回撤截至 ${lastAdjusted.date}`;
-        renderDrawdownHistory(drawdowns.episodes.filter((item) => item.peak <= daily.at(-1).date && item.end >= daily[0].date), amount);
-        const top = 13, height = chart.clientHeight || 135, bottom = height - 25;
-        const y = (value) => top + value / (maximum || 1) * (bottom - top - 7);
-        const ticks = chartMonthTicks(points.map(({ date }) => date));
-        const segments = [];
-        let segment;
-        values.forEach((value, index) => {
-          if (!Number.isFinite(value)) {
-            segment = undefined;
-            return;
-          }
-          if (!segment || points[index - 1]?.baseline !== points[index].baseline) {
-            segment = [];
-            segments.push(segment);
-          }
-          segment.push([x(index), y(value)]);
-        });
-        const curves = segments.map((line) => {
-          const path = line.map(([xx, yy]) => `${xx},${yy}`).join(" ");
-          return `<polygon class="drawdown-area" points="${line[0][0]},${top} ${path} ${line.at(-1)[0]},${top}"/><polyline class="drawdown-line" points="${path}"/>`;
-        }).join("");
-        const compact = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 2 });
-        const axis = maximum ? `<line x1="${left}" x2="${width - right}" y1="${y(maximum)}" y2="${y(maximum)}" class="chart-gridline"/>
-          <text x="${left - 7}" y="${y(maximum) + 4}" text-anchor="end" class="chart-label">${compact.format(-maximum)}</text>` : "";
-        chart.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="从累计盈亏高点计算的金额回撤">
-          <line x1="${left}" x2="${width - right}" y1="${top}" y2="${top}" class="performance-zero"/>
-          <text x="${left - 7}" y="${top + 4}" text-anchor="end" class="chart-label">0</text>
-          ${axis}${curves}
-          <line class="nav-selection-guide" y1="${top}" y2="${bottom}"/>
-          <circle class="drawdown-marker" r="4"/>
-          ${chartDateLabels(ticks, x, width, height - 5)}</svg>`;
-        const marker = chart.querySelector(".drawdown-marker");
-        const guide = chart.querySelector(".nav-selection-guide");
-        chart.querySelector("svg").addEventListener("click", (event) => {
-          const position = event.clientX - chart.getBoundingClientRect().left;
-          const nearest = points.reduce((best, _, index) =>
-            Math.abs(x(index) - position) < Math.abs(x(best) - position) ? index : best, 0);
-          selectPoint(nearest);
-        });
-        return (index) => {
-          const value = values[index];
-          const selected = drawdowns.byDate.get(points[index].date);
-          $("#drawdown-selected").textContent = selected ? amount.format(value) : "—";
-          selection.hidden = false;
-          selection.textContent = !selected ? `${points[index].date} · 回撤未核算`
-            : selected.amount > 0 ? `${points[index].date} · 距 ${selected.peak} 高点 ${amount.format(value)}` : `${points[index].date} · 位于盈亏高点`;
-          guide.setAttribute("x1", x(index));
-          guide.setAttribute("x2", x(index));
-          marker.setAttribute("visibility", Number.isFinite(value) ? "visible" : "hidden");
-          if (Number.isFinite(value)) {
-            marker.setAttribute("cx", x(index));
-            marker.setAttribute("cy", y(value));
-          }
-        };
-      }
+        const { from, to, points, opening, granularity } = range;
+        const latest = history.latest;
+        const last = history.rows.at(-1);
+        const options = { style: "currency", currencyDisplay: "narrowSymbol", currency: last.currency };
+        const amount = new Intl.NumberFormat("zh-CN", options);
+        const signed = new Intl.NumberFormat("zh-CN", { ...options, signDisplay: "exceptZero" });
+        function setAmount(id, value, profit = false, missing = "—") {
+          const field = $(id);
+          const present = Number.isFinite(value);
+          field.textContent = present ? (profit ? signed : amount).format(value) : missing;
+          field.classList.toggle("pending", !present && missing !== "—");
+          field.classList.toggle("positive", profit && value > 0);
+          field.classList.toggle("negative", profit && value < 0);
+          return field.textContent;
+        }
+        $("#nav-account").hidden = $("#nav-period-summary").hidden = $("#nav-controls").hidden = false;
+        $("#nav-review").hidden = $("#drawdown-panel").hidden = false;
+        const grain = { day: "逐日", week: "按周", month: "按月" }[granularity];
+        const dates = from === to ? to.date : `${from.date} 至 ${to.date}`;
+        const coverage = [`${dates} · ${grain}`];
+        if (latest?.date === last.date) coverage.push(`净值、盈亏与当前回撤截至 ${last.date}`);
+        else {
+          coverage.push(`净值截至 ${last.date}`);
+          if (latest) coverage.push(`盈亏与当前回撤截至 ${latest.date}`);
+        }
+        $("#nav-period-summary").replaceChildren(...coverage.map(text => {
+          const label = document.createElement("span");
+          label.textContent = text;
+          return label;
+        }));
 
-      function renderNAV(message, canSync = true) {
-        const nav = navSeries.get($("#nav-account").value) || [];
-        const last = nav.at(-1);
-        if (!last) {
-          showNAVEmpty(member ? "上传账户净值 XML 后可查看账户表现。手工记录的交易单独统计。" : "暂无 IBKR 日终净值，请先同步账户净值。");
-          return;
-        }
-        const adjustments = new Map(adjustedPoints.map((point) => [point.date, point]));
-        const firstActive = nav.findIndex((point) => {
-          const adjusted = adjustments.get(point.date);
-          return [point.nav, adjusted?.principal, adjusted?.profit].some((value) => Number.isFinite(value) && value !== 0);
-        });
-        if (firstActive === -1) {
-          showNAVEmpty("此账户目前只有零值快照，暂无账户表现可绘制。", false);
-          $("#nav-controls").hidden = false;
-          return;
-        }
-        const updated = adjustedPoints.at(-1);
-        const coverage = updated && `本金 = ${updated.baseline} 净值 + 此后净入金 · 盈亏核算至 ${updated.date}`;
-        $("#nav-status").textContent = message || (coverage
-          ? coverage + (updated.date < last.date ? " · 后续仅有净值" : "")
-          : "暂无已核对的资金流水，目前仅显示净值。");
+        const canCompare = Number.isFinite(from.periodProfit);
+        const profit = canCompare && navSelection.view === "profit";
+        let message = {
+          loading: "正在读取已核对的出入金…",
+          failed: "资金流水读取失败，暂时仅显示净值。请刷新重试。",
+          conflict: "净值与资金核算数据不一致，暂时仅显示净值。请刷新核对。",
+          unverified: "资金流水待核对，目前仅显示净值。"
+        }[history.status];
+        if (!message && !canCompare) message = `区间盈亏待核对 · 缺少与区间同基线的期初数据（${opening.date}）。`;
+        if (!message && !Number.isFinite(to.periodProfit)) message = "区间盈亏待核对。";
+        if (latest && latest.date < last.date) message = (message || "") + `${latest.date} 之后仅有净值。`;
+        $("#nav-status").hidden = !message;
+        $("#nav-status").textContent = message || "";
         const sync = $("#nav-open-import");
         sync.textContent = member ? "上传资金流水" : "同步资金流水";
         sync.dataset.sync = "funding";
-        sync.hidden = !canSync || Boolean(updated && updated.date >= last.date);
-        $("#nav-controls").hidden = false;
-        $("#nav-metrics").hidden = false;
+        sync.hidden = !flexEnabled || !["ready", "unverified"].includes(history.status) ||
+          (Number.isFinite(to.periodProfit) && !range.partial && latest?.date === last.date);
 
-        const chart = $("#nav-chart");
-        chart.hidden = false;
-        $("#nav-detail").hidden = false;
-        const cutoff = navPeriodStart(last.date, navPeriod);
-        const firstIndex = nav.findIndex((point, index) => index >= firstActive && point.date >= cutoff);
-        const daily = nav.slice(firstIndex).map((point) => ({ ...adjustments.get(point.date), ...point }));
-        const prior = firstIndex > firstActive ? adjustments.get(nav[firstIndex - 1].date) : undefined;
-        const periodGranularity = navPeriod === "all" ? "month" : ["ytd", "1y"].includes(navPeriod) ? "week" : "day";
-        const drilled = navDrilldown ? daily.filter(({ date }) => navBucket(date, periodGranularity) === navDrilldown) : [];
-        if (!drilled.length) navDrilldown = undefined;
-        const granularity = navDrilldown ? "day" : periodGranularity;
-        const drawdowns = accountDrawdowns(adjustedPoints);
-        const visibleDaily = navDrilldown ? drilled : daily;
-        const points = navDisplayPoints(visibleDaily, granularity, prior, drawdowns.byDate);
-        const from = points[0], to = points.at(-1);
-        const amount = new Intl.NumberFormat("zh-CN", { style: "currency", currency: last.currency });
-        const openingIndex = navDrilldown ? nav.findIndex(({ date }) => date === from.date) : firstIndex;
-        const opening = openingIndex === firstActive ? from : adjustments.get(nav[openingIndex - 1]?.date);
-        const periodSummary = $("#nav-period-summary");
-        const profit = Number.isFinite(opening?.profit) && Number.isFinite(to.profit) && opening.baseline === to.baseline
-          ? `区间盈亏 ${amount.format(to.profit - opening.profit)}${opening.date === from.date ? "（首末快照）" : ""}`
-          : "区间盈亏待核算";
-        const grain = {day: "逐日", week: "按周", month: "按月"}[granularity];
-        periodSummary.textContent = `${from.date} 至 ${to.date} · ${grain} · 数据截至 ${last.date} · ${profit}`;
-        periodSummary.hidden = false;
-        const values = points.flatMap((point) => accountMetrics.map(({ key }) => point[key]).filter(Number.isFinite));
-        const hasProfit = points.some((point) => Number.isFinite(point.profit));
-        if (hasProfit) values.push(0);
-        const min = values.reduce((low, value) => Math.min(low, value), Infinity);
-        const max = values.reduce((high, value) => Math.max(high, value), -Infinity);
-        const width = chart.clientWidth || 620, height = chart.clientHeight || 255;
-        const left = 62, right = 14, top = 14, bottom = 25;
-        const pad = (max - min) * .1 || Math.max(Math.abs(max) * .005, 1);
-        const y = (amount) => top + (max + pad - amount) / (max - min + 2 * pad) * (height - top - bottom);
-        const plotWidth = width - left - right;
-        const x = (index) => left + (points.length > 1 ? index / (points.length - 1) : .5) * plotWidth;
-        const ticks = chartMonthTicks(points.map((point) => point.date));
-        const guides = ticks.map(({ index, priority }) =>
-          `<line x1="${x(index)}" x2="${x(index)}" y1="${top}" y2="${height - bottom}" class="chart-date-tick${priority >= 2 ? " is-key-month" : ""}"/>`).join("");
-        const compact = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 2 });
-        const gridValues = min === max ? [min] : [min, (min + max) / 2, max];
-        if (hasProfit && !gridValues.includes(0)) gridValues.push(0);
-        const grid = gridValues.filter((amount) => !hasProfit || amount === 0 || Math.abs(y(amount) - y(0)) >= 13).map((amount) =>
-          `<line x1="${left}" x2="${width - right}" y1="${y(amount)}" y2="${y(amount)}" class="${hasProfit && amount === 0 ? "performance-zero" : "chart-gridline"}"/>
-           <text x="${left - 7}" y="${y(amount) + 3}" text-anchor="end" class="chart-label">${compact.format(amount)}</text>`).join("");
-        const lines = [accountMetrics[1], accountMetrics[0], accountMetrics[2]].map((metric) =>
-          `<path class="nav-series" data-series="${metric.key}" d="${accountSeriesPath(points, metric, x, y)}"/>`).join("");
-        const markers = accountMetrics.map(({ key }) => `<circle r="4" class="nav-marker" data-series="${key}"/>`).join("");
-        chart.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="本金、账户净值和扣除本金盈亏">
-          ${grid}${guides}${lines}<line class="nav-selection-guide" y1="${top}" y2="${height - bottom}"/>${markers}
-          ${chartDateLabels(ticks, x, width, height - 5)}</svg>`;
-        const picker = $("#nav-point");
-        const selection = chart.querySelector(".nav-selection-guide");
-        const selectDrawdown = renderDrawdownChart(points, visibleDaily, drawdowns, { x, width, left, right }, amount, selectPoint);
-        function selectPoint(index) {
-          const point = points[index];
-          selectedNAVDate = point.date;
-          selectDrawdown(index);
-          const labels = accountMetrics.map(({ key, label, id }) => {
-            const value = point[key];
-            const present = Number.isFinite(value);
-            const metric = $(id);
-            metric.textContent = present ? amount.format(value) : "—";
-            if (key === "profit") {
-              metric.classList.toggle("positive", value > 0);
-              metric.classList.toggle("negative", value < 0);
-            }
-            const marker = chart.querySelector(`.nav-marker[data-series="${key}"]`);
-            marker.setAttribute("visibility", present ? "visible" : "hidden");
-            if (present) {
-              marker.setAttribute("cx", x(index));
-              marker.setAttribute("cy", y(value));
-            }
-            return `${label} ${metric.textContent}`;
-          });
-          selection.setAttribute("x1", x(index));
-          selection.setAttribute("x2", x(index));
-          const funding = $("#nav-funding-summary");
-          funding.hidden = !Number.isFinite(point.principal);
-          if (!funding.hidden) {
-            funding.textContent = `基线后累计入金 ${amount.format(point.deposits)} · 累计出金 ${amount.format(point.withdrawals)} · 净入金 ${amount.format(point.deposits - point.withdrawals)}`;
-          }
-          picker.value = String(index);
-          picker.setAttribute("aria-valuetext", [point.date, ...labels].join(" · "));
-          $("#nav-value").textContent = `${point.date}${funding.hidden ? " · 本金和盈亏未核算" : ""}`;
-          const drill = $("#nav-drill");
-          const bucket = navBucket(point.date, periodGranularity);
-          drill.hidden = granularity === "day";
-          drill.textContent = periodGranularity === "week" ? "查看本周逐日" : "查看本月逐日";
-          drill.onclick = () => {
-            navDrilldown = bucket;
-            renderNAV();
-          };
-          $("#nav-return-period").hidden = !navDrilldown;
+        const pending = { loading: "—", failed: "读取失败" }[history.status] || "待核对";
+        setAmount("#nav-period-profit", to.periodProfit, true, pending);
+        setAmount("#nav-end-profit", to.profit, true, pending);
+        setAmount("#drawdown-current", range.current, false, pending);
+        setAmount("#drawdown-maximum", range.maximum, false, pending);
+        $("#drawdown-maximum-label").textContent = range.partial && range.confirmedFrom
+          ? "区间最大回撤（仅已核对日）" : "区间最大回撤";
+        for (const button of $("#nav-views").querySelectorAll("button")) {
+          const isProfit = button.dataset.navView === "profit";
+          button.disabled = isProfit && !canCompare;
+          button.setAttribute("aria-pressed", String(isProfit === profit));
         }
+        $("#nav-capital-key").hidden = profit;
+        $("#nav-capital-key [data-series=principal]").hidden = !range.confirmedFrom;
+        $("#nav-extremes").hidden = !profit;
+        const basis = $("#nav-basis");
+        const reference = opening.date === opening.baseline ? `零线与资金基线均以 ${opening.date} 为准`
+          : `零线为 ${opening.date} 的累计盈亏 · 资金基线 ${opening.baseline}`;
+        basis.textContent = profit
+          ? reference + (opening.date === from.date ? "（首末快照）" : "")
+          : range.baseline ? `本金 = ${range.baseline} 净值 + 此后累计净入金` : "";
+        basis.hidden = !basis.textContent;
+        const extremes = $("#nav-extremes");
+        extremes.replaceChildren();
+        if (profit) {
+          for (const [label, point] of range.extremes) {
+            const item = document.createElement("span");
+            const value = document.createElement("strong");
+            value.textContent = signed.format(point.periodProfit);
+            value.className = point.periodProfit > 0 ? "positive" : point.periodProfit < 0 ? "negative" : "";
+            item.append(label + " " + point.date, value);
+            extremes.append(item);
+          }
+        }
+
+        const confirmed = Number.isFinite(range.maximum);
+        $("#drawdown-history").hidden = $("#drawdown-chart").hidden = !confirmed;
+        $("#drawdown-selection").hidden = !confirmed;
+        const sample = range.partial ? ` · 区间最大回撤仅按 ${range.confirmedFrom} 至 ${range.confirmedTo} 已核对报表日计算` : "";
+        $("#drawdown-status").textContent = confirmed
+          ? "按扣除本金后的累计盈亏历史高点计算" + sample
+          : "所选区间暂无已核对的回撤数据。";
+        if (confirmed) {
+          renderDrawdownHistory(history.episodes.filter(item => item.peak <= to.date && item.end >= from.date), amount);
+        } else {
+          $("#drawdown-list").replaceChildren();
+          $("#drawdown-chart").replaceChildren();
+        }
+
+        const drill = $("#nav-drill");
+        drill.hidden = granularity === "day";
+        drill.textContent = granularity === "week" ? "查看本周逐日" : "查看本月逐日";
+        $("#nav-return-period").hidden = !navSelection.parent;
+        const picker = $("#nav-point");
         picker.max = String(points.length - 1);
         picker.hidden = points.length === 1;
         picker.oninput = () => selectPoint(Number(picker.value));
-        chart.querySelector("svg").addEventListener("click", (event) => {
-          const position = event.clientX - chart.getBoundingClientRect().left;
-          const nearest = points.reduce((best, _, index) =>
-            Math.abs(x(index) - position) < Math.abs(x(best) - position) ? index : best, 0);
-          selectPoint(nearest);
-        });
-        const previous = points.findIndex(({ date }) => date === selectedNAVDate);
-        selectPoint(previous === -1 ? points.length - 1 : previous);
+        const mark = drawNAVCharts($("#nav-chart"), $("#drawdown-chart"), range, profit, selectPoint);
+
+        function selectPoint(index) {
+          const point = points[index];
+          navSelection.date = point.date;
+          mark(index);
+          picker.value = String(index);
+          const labels = [
+            "期初至所选日盈亏 " + setAmount("#nav-selected-profit", point.periodProfit, true),
+            "累计盈亏 " + setAmount("#nav-profit", point.profit, true),
+            "净值 " + setAmount("#nav-amount", point.nav),
+            "本金 " + setAmount("#nav-principal", point.principal),
+            "回撤 " + setAmount("#drawdown-selected", point.drawdown)
+          ];
+          $("#nav-value").textContent = point.date;
+          const funding = $("#nav-funding-summary");
+          funding.textContent = Number.isFinite(point.principal)
+            ? `基线后累计入金 ${amount.format(point.deposits)} · 累计出金 ${amount.format(point.withdrawals)} · 净入金 ${amount.format(point.deposits - point.withdrawals)}`
+            : "该日仅有净值，本金、盈亏和回撤未核算。";
+          const peak = !point.peak ? "回撤未核算" : point.drawdown > 0
+            ? `距 ${point.peak} 高点 ${amount.format(point.drawdown)}` : "位于累计盈亏高点";
+          $("#drawdown-selection").textContent = `${point.date} · ${peak}`;
+          picker.setAttribute("aria-valuetext", [point.date, ...labels, peak].join(" · "));
+        }
+        selectPoint(points.findIndex(row => row.date === navSelection.date));
       }
 
       function navSyncScope() {
@@ -1936,33 +1811,37 @@
         navigateView("import", "overview", {kind, scope: navSyncScope()});
       });
       $("#nav-account").addEventListener("change", () => {
-        drawdownDetailEpisode = undefined;
-        selectedNAVDate = "";
-        navDrilldown = undefined;
+        resetNAVSelection();
         loadAdjustedNAV();
       });
       $("#nav-periods").addEventListener("click", (event) => {
         const button = event.target.closest("[data-nav-period]");
         if (!button) return;
-        navPeriod = button.dataset.navPeriod;
-        selectedNAVDate = "";
-        navDrilldown = undefined;
-        $("#nav-periods").querySelectorAll("[data-nav-period]").forEach((item) => {
+        navSelection.reset(button.dataset.navPeriod);
+        $("#nav-periods").querySelectorAll("[data-nav-period]").forEach(item => {
           item.setAttribute("aria-pressed", String(item === button));
         });
         renderNAV();
       });
+      $("#nav-views").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-nav-view]");
+        if (!button || button.disabled) return;
+        navSelection.view = button.dataset.navView;
+        renderNAV();
+      });
+      $("#nav-drill").addEventListener("click", () => {
+        navSelection.drill();
+        renderNAV();
+      });
       $("#nav-return-period").addEventListener("click", () => {
-        navDrilldown = undefined;
+        navSelection.back();
         renderNAV();
       });
       let navChartWidth = 0;
       new ResizeObserver(([entry]) => {
         const width = Math.round(entry.contentRect.width);
-        if (width && width !== navChartWidth && navSeries.size) {
-          navChartWidth = width;
-          renderNAV();
-        }
+        if (width && width !== navChartWidth && overviewHistory) renderNAV();
+        navChartWidth = width;
       }).observe($("#nav-chart"));
 
       const backfillButton = $("#nav-backfill-start");
@@ -2131,6 +2010,8 @@
       const workbenchSummary = $("#ibkr-workbench-summary");
       function endWorkspace() {
         sessionEnded = true;
+        navLoadVersion++;
+        drawdownDetailVersion++;
         clearTimeout(refreshTimer);
         clearTimeout(backfillPoll);
         clearTimeout(tradeBackfillPoll);
@@ -3247,13 +3128,19 @@
           if (!account) return;
           navigateView("overview");
           const key = JSON.stringify([account.id, account.currency]);
-          if (!navSeries.has(key)) await loadNAV();
+          if (!navSeries.has(key) || navSeries.get(key).at(-1).date !== account.navDate) await loadNAV();
           if (!navSeries.has(key) || currentView !== "overview") return;
+          // Risk links refer to the latest report, even if the same account
+          // was previously drilled into a historical week or month.
+          resetNAVSelection();
           if ($("#nav-account").value !== key) {
             $("#nav-account").value = key;
             await loadAdjustedNAV();
           }
-          if (currentView === "overview") $("#drawdown-panel").scrollIntoView({ block: "start" });
+          if (currentView !== "overview" || $("#nav-account").value !== key) return;
+          navSelection.date = overviewHistory?.latest?.date || "";
+          renderNAV();
+          $("#drawdown-panel").scrollIntoView({ block: "start" });
         }
       });
 

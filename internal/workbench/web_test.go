@@ -12,6 +12,11 @@ func TestEmbeddedPageAndAssets(t *testing.T) {
 	t.Setenv("HUIKAN_PMCC", "1")
 	page := httptest.NewRecorder()
 	serveApp(page, httptest.NewRequest(http.MethodGet, "/", nil))
+	html := page.Body.String()
+	if strings.Index(html, "/assets/charts.js") >= strings.Index(html, "/assets/overview.js") ||
+		strings.Index(html, "/assets/overview.js") >= strings.Index(html, "/assets/app.js") {
+		t.Fatal("load charts.js, overview.js and app.js in dependency order")
+	}
 	for _, asset := range []struct {
 		path string
 		mime string
@@ -27,6 +32,7 @@ func TestEmbeddedPageAndAssets(t *testing.T) {
 		{"/assets/signal-paths.js", "text/javascript"},
 		{"/assets/pmcc.css", "text/css"},
 		{"/assets/charts.js", "text/javascript"},
+		{"/assets/overview.js", "text/javascript"},
 		{"/assets/page.js", "text/javascript"},
 		{"/assets/pmcc.js", "text/javascript"},
 		{"/assets/pmcc-scenario.js", "text/javascript"},
