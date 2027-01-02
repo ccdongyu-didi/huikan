@@ -29,7 +29,7 @@ func scheduleRegressionClient(t *testing.T) (*authServer, flexClient) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { admin.Close() })
-	h, stop, err := ScheduledHandler(memberFixture(t, flexOrigin).origin, auth, admin, nil, store.Workspace, store.ExistingWorkspace, flexSample, "")
+	h, stop, err := ScheduledHandler(memberFixture(t, flexOrigin).origin, auth, admin, nil, nil, store.Workspace, store.ExistingWorkspace, flexSample, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -810,10 +810,10 @@
 .member-name { max-width: 10em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .guest-login { text-decoration: none; white-space: nowrap; }
 html[data-guest="true"] :is(#nav-open-import, #risk-budget-edit, #risk-sync-gaps button,
-  #risk-positions, #risk-history, #leaps-open-import, #leaps-refresh),
+  #risk-positions, #risk-history, #leaps-settings, #leaps-refresh),
 html[data-demo="true"] :is(.ibkr-status-bar, .import-hero .ibkr-import-actions, #import-pane-status, #import-pane-history),
 html[data-demo="true"] :is([data-edit], [data-delete], #ibkr-import-tabs,
-  #import-pane-history-sync, #leaps-import-settings, #pos-sync, #open-ibkr-sync, #risk-import) {
+  #import-pane-history-sync, #pos-sync, #open-ibkr-sync, #risk-import) {
   display: none !important;
 }
 

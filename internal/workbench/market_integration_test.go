@@ -407,7 +407,11 @@ func TestMarketCrossEntry(t *testing.T) {
 			datedBook(t, s, d, target, false, 11000)
 			onlyClose := strings.HasSuffix(order, "-close")
 			var n, y, c, v atomic.Int32
+			var requests sync.Map
 			mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if _, duplicate := requests.LoadOrStore(r.URL.String(), true); duplicate {
+					t.Errorf("duplicated public request: %s", r.URL)
+				}
 				switch r.URL.Host {
 				case "api.nasdaq.com":
 					n.Add(1)
@@ -474,8 +478,15 @@ func TestMarketCrossEntry(t *testing.T) {
 				}
 			}
 			t.Logf("Nasdaq=%d Yahoo=%d Cboe=%d VIX=%d", n.Load(), y.Load(), c.Load(), v.Load())
-			if n.Load() != 1 || y.Load() != 1 || c.Load() != 1 || v.Load() != 1 {
-				t.Fatal("duplicated request")
+			// The public study now asks for 2000 onward. Chart and valuation
+			// share their short request. Only the full-file feeds and a 429
+			// cooldown are independent of the study's longer request range.
+			wantYahoo := int32(1)
+			if onlyClose {
+				wantYahoo = 2
+			}
+			if n.Load() != 4 || y.Load() != wantYahoo || c.Load() != 1 || v.Load() != 1 {
+				t.Fatal("unexpected public request ranges")
 			}
 		})
 	}
@@ -564,10 +575,11 @@ func TestMarketSignalMiddleGapAndModes(t *testing.T) {
 		case "query1.finance.yahoo.com":
 			return &http.Response{StatusCode: 429, Body: http.NoBody}, nil
 		default:
-			return dailyResponse("SPY", "Cboe", "2026-12-29", 102, r)
+			return marketResponse(`{"symbol":"SPY","data":[{"date":"2025-12-31","open":96,"high":96,"low":96,"close":96},{"date":"2026-12-29","open":102,"high":102,"low":102,"close":102}]}`), nil
 		}
 	})})
 	quotes.Clock = func() time.Time { return quoteTime(target) }
+	s.history = market.NewHistory(quotes, memberFixture(t, "http://localhost").db)
 	marketSQL(t, s, "INSERT INTO leaps_daily(date,close,vix) VALUES ('2025-12-31',95,NULL),('2026-12-28',101,NULL),('2026-12-29',NULL,21)")
 	read := func(body string) leapsReport {
 		var a leapsReport
@@ -575,7 +587,7 @@ func TestMarketSignalMiddleGapAndModes(t *testing.T) {
 		return a
 	}
 	a := read(`{"mode":"reference"}`)
-	if spy.Load() != 0 || vol.Load() != 1 || a.ReferenceData.CloseCount != 1 || !a.PublicVIX || a.Current == nil || a.Current.Date != "2025-12-31" {
+	if spy.Load() == 0 || vol.Load() != 1 || a.ReferenceData.CloseCount != 1 || !a.PublicVIX || a.Current == nil || a.Current.Date != "2025-12-31" || *a.Current.Close != 96 {
 		t.Fatal(spy.Load(), vol.Load(), a.ReferenceData, a.Current)
 	}
 	for _, body := range []string{`{"mode":"latest"}`, `{"mode":"custom","from":"2026-12-28","to":"2026-12-30"}`, `{"mode":"twoYears"}`} {
@@ -585,17 +597,13 @@ func TestMarketSignalMiddleGapAndModes(t *testing.T) {
 			t.Fatal(a.Current, a.ReferenceData)
 		}
 		middle := a.Series[n-2]
-		if middle.Source != "Cboe" || middle.VIXSource != "本地 CSV" || *middle.Close != 102 || a.Series[n-3].Source != "本地 CSV" || *a.Series[n-3].Close != 101 || a.Series[n-4].Close != nil {
+		if middle.Source != "Cboe" || middle.VIXSource != "Cboe VIX" || *middle.Close != 102 || a.Series[n-3].Source != "" || a.Series[n-3].Close != nil || a.Series[n-4].Close != nil {
 			t.Fatal(a.Series[n-4:])
 		}
 	}
 	n, m := spy.Load(), vol.Load()
-	a = read(`{"mode":"latest","localOnly":true}`)
-	if a.Current == nil || a.Current.Date != "2026-12-28" || a.BuiltinThrough != "" || a.CurrentSource != "本地 CSV" {
-		t.Fatal(a.Current)
-	}
 	a = read(`{"mode":"twoYears","offline":true}`)
-	if a.Current == nil || a.Current.Date != "2026-12-28" || a.BuiltinThrough == "" || spy.Load() != n || vol.Load() != m {
+	if a.Current == nil || a.Current.Date != target || a.BuiltinThrough == "" || spy.Load() != n || vol.Load() != m {
 		t.Fatal(a.Current)
 	}
 	countCloses(t, s, 0)

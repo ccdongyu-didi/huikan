@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -31,7 +32,6 @@ type leapsRequest struct {
 	From          string              `json:"from"`
 	To            string              `json:"to"`
 	Settings      *leaps.Settings     `json:"settings"`
-	LocalOnly     bool                `json:"localOnly"`
 	Options       *leaps.OptionInputs `json:"options"`
 	Quotes        []leaps.Quote       `json:"quotes"`
 	CoverageGroup string              `json:"coverageGroup"`
@@ -70,7 +70,19 @@ type signalCoverage struct {
 	Through string      `json:"through,omitempty"`
 	Gaps    []signalGap `json:"gaps"`
 }
+type signalSync struct {
+	From           string `json:"from"`
+	Target         string `json:"target"`
+	Sessions       int    `json:"sessions"`
+	SPYCount       int    `json:"spyCount"`
+	VIXCount       int    `json:"vixCount"`
+	Pending        bool   `json:"pending"`
+	Warning        string `json:"warning,omitempty"`
+	RefreshSeconds int    `json:"refreshSeconds"`
+}
+
 type leapsReport struct {
+	PublicHistory  *signalSync          `json:"publicHistory,omitempty"`
 	SPYCoverage    signalCoverage       `json:"spyCoverage"`
 	VIXCoverage    signalCoverage       `json:"vixCoverage"`
 	BuiltinThrough string               `json:"builtinThrough,omitempty"`
@@ -92,29 +104,6 @@ type leapsReport struct {
 	PublicVIX      bool                 `json:"publicVix"`
 	CoverageGroup  string               `json:"coverageGroup"`
 	Options        []leaps.OptionResult `json:"options"`
-}
-
-func (s *service) importLEAPSDays(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		methodNotAllowed(w, http.MethodPost)
-		return
-	}
-	if r.Header.Get("X-LEAPS-Import") != "1" {
-		writeError(w, http.StatusBadRequest, "缺少 LEAPS 导入请求标记")
-		return
-	}
-	ctx := r.Context()
-	days, err := market.ReadCompletedCSV(http.MaxBytesReader(w, r.Body, 4<<20), time.Now())
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.marketStore().SaveDays(ctx, days); err != nil {
-		log.Printf("save LEAPS daily data: %v", err)
-		writeError(w, http.StatusInternalServerError, "保存行情失败")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]int{"rows": len(days)})
 }
 
 func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
@@ -148,9 +137,6 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if report.Mode == "" && request.LocalOnly {
-		report.Mode = "reference"
-	}
 	switch report.Mode {
 	case "reference":
 		report.Mode, report.From, report.To = "reference", leaps.SignalStart, leaps.SignalEnd
@@ -182,7 +168,7 @@ func (s *service) handleLEAPSResearch(w http.ResponseWriter, r *http.Request) {
 	report, err := s.buildLEAPSReport(r, request, report, now)
 	if err != nil {
 		log.Printf("read LEAPS daily data: %v", err)
-		writeError(w, http.StatusInternalServerError, "读取本地行情失败")
+		writeError(w, http.StatusInternalServerError, "读取交易信号行情失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, report)
@@ -193,43 +179,55 @@ func (s *service) buildLEAPSReport(r *http.Request, request leapsRequest, report
 	if report.Mode == "reference" {
 		cutoff = min(cutoff, leaps.ReferenceEnd)
 	}
-	days, err := market.ReadDays(r.Context(), s.db, cutoff)
-	if err != nil {
-		return report, err
-	}
-
-	// Reference SPY closes come only from the imported research dataset.
-	latestSource := make(map[string]string)
-	vixSource := make(map[string]string)
-	for date, day := range days {
-		if day.VIX != nil {
-			vixSource[date] = "本地 CSV"
+	// Guests only see the bundled series. Neither the legacy workspace
+	// table nor profile-specific settings are inputs to the public sync.
+	days := map[string]leaps.Day{}
+	latestSource, vixSource := map[string]string{}, map[string]string{}
+	var snapshot market.HistorySnapshot
+	if !guestRequest(r) {
+		history := s.history
+		if history == nil {
+			history = market.NewHistory(quotes, nil)
 		}
-		if day.Close != nil {
-			latestSource[date] = "本地 CSV"
+		ctx, cancel := context.WithTimeout(r.Context(), 11*time.Second)
+		defer cancel()
+		snapshot = history.Read(ctx, now, !request.Offline && !s.demo)
+		progress := &signalSync{
+			From: market.HistoryStart, Target: cutoff,
+			Sessions:       len(calendar.Sessions(market.HistoryStart, cutoff)),
+			Pending:        snapshot.Pending || snapshot.Through < report.LatestSession,
+			Warning:        snapshot.Warning,
+			RefreshSeconds: max(5, int(snapshot.Next.Sub(now).Seconds())+2),
 		}
-	}
-	var prices, vol market.Series
-	if !request.LocalOnly && !request.Offline {
-		prices, vol = quotes.Research(r.Context(), now, days, report.Mode == "reference")
-		report.RecentStale, report.VIXStale = prices.Stale, vol.Stale
-		for _, reading := range vol.Candles {
-			day := days[reading.Date]
-			if day.VIX == nil {
-				day.Date, day.VIX = reading.Date, &reading.Close
-				days[day.Date] = day
-				vixSource[day.Date] = vol.Coverage.ByDate[day.Date].Source
-				if day.Date >= leaps.ReferenceStart && day.Date <= leaps.ReferenceEnd {
-					report.PublicVIX = true
-				}
+		if progress.Pending {
+			progress.RefreshSeconds = 5
+		}
+		report.PublicHistory = progress
+		for date, day := range snapshot.Days {
+			if date > cutoff {
+				continue
+			}
+			days[date] = day
+			if day.Close != nil {
+				o := snapshot.SPY.ByDate[date]
+				latestSource[date] = o.Source
+				report.RecentStale = report.RecentStale || o.Stale
+				progress.SPYCount++
+			}
+			if day.VIX != nil {
+				o := snapshot.VIX.ByDate[date]
+				vixSource[date] = o.Source
+				report.PublicVIX = true
+				report.VIXStale = report.VIXStale || o.Stale
+				progress.VIXCount++
 			}
 		}
 	}
 	reference := leaps.Align(days, leaps.ReferenceStart, leaps.ReferenceEnd)
 	report.ReferenceData = leapsDataCoverage(reference)
-	mergeLEAPSCloses(days, latestSource, prices, report.LatestSession)
-	// Imported and refreshed values take precedence. Never write the bundled data to a workspace.
-	if !request.LocalOnly && report.Mode != "reference" {
+	// The reference dataset uses only verified public prices. A local
+	// fallback in the other modes must never suppress the next public retry.
+	if report.Mode != "reference" {
 		history, err := signalHistory()
 		if err != nil {
 			return report, err
@@ -239,6 +237,9 @@ func (s *service) buildLEAPSReport(r *http.Request, request leapsRequest, report
 				continue
 			}
 			day := days[sample.Date]
+			if day.Close != nil && day.VIX != nil {
+				continue
+			}
 			day.Date = sample.Date
 			if day.Close == nil && sample.Close != nil {
 				day.Close = sample.Close
@@ -284,7 +285,7 @@ func (s *service) buildLEAPSReport(r *http.Request, request leapsRequest, report
 		report.Conditions = leaps.Evaluate(*report.Current, report.Settings)
 	}
 	for _, day := range observed {
-		point := leapsPoint{Source: latestSource[day.Date], VIXSource: vixSource[day.Date], Stale: prices.Coverage.ByDate[day.Date].Stale, VIXStale: vol.Coverage.ByDate[day.Date].Stale, Date: day.Date, Close: day.Close, Trend: day.Trend}
+		point := leapsPoint{Source: latestSource[day.Date], VIXSource: vixSource[day.Date], Stale: snapshot.SPY.ByDate[day.Date].Stale, VIXStale: snapshot.VIX.ByDate[day.Date].Stale, Date: day.Date, Close: day.Close, Trend: day.Trend}
 		above := false
 		for _, condition := range leaps.Evaluate(day, report.Settings) {
 			if condition.Met != nil && *condition.Met {
@@ -322,8 +323,8 @@ func (s *service) buildLEAPSReport(r *http.Request, request leapsRequest, report
 	case "twoYears", "latest":
 		end = report.LatestSession
 	}
-	report.SPYCoverage = signalSeriesCoverage(start, end, latestSource, prices)
-	report.VIXCoverage = signalSeriesCoverage(start, end, vixSource, vol)
+	report.SPYCoverage = signalSeriesCoverage(start, end, latestSource, snapshot.SPY)
+	report.VIXCoverage = signalSeriesCoverage(start, end, vixSource, snapshot.VIX)
 	report.CoverageGroup = "drawdownAbove"
 	samples := report.Groups[1].Samples
 	for _, group := range report.Groups {
@@ -338,20 +339,6 @@ func (s *service) buildLEAPSReport(r *http.Request, request leapsRequest, report
 		}
 	}
 	return report, nil
-}
-
-func mergeLEAPSCloses(days map[string]leaps.Day, sources map[string]string, prices market.Series, latest string) {
-	for _, candle := range prices.Candles {
-		if candle.Date > latest || !finite(candle.Close) || candle.Close <= 0 || !calendar.IsSession(candle.Date) {
-			continue
-		}
-		day := days[candle.Date]
-		if day.Close == nil {
-			day.Date, day.Close = candle.Date, &candle.Close
-			days[day.Date] = day
-			sources[day.Date] = prices.Coverage.ByDate[day.Date].Source
-		}
-	}
 }
 
 func leapsDataCoverage(days []leaps.Day) leapsCoverage {
@@ -376,11 +363,11 @@ func leapsDataCoverage(days []leaps.Day) leapsCoverage {
 }
 
 // Compact consecutive missing trading sessions without treating weekends,
-// prefetch dates or imported fields as public failures.
-func signalSeriesCoverage(from, to string, sources map[string]string, public market.Series) signalCoverage {
+// prefetch dates or bundled fields as public failures.
+func signalSeriesCoverage(from, to string, sources map[string]string, public market.Coverage) signalCoverage {
 	out := signalCoverage{From: from, To: to, Gaps: []signalGap{}}
 	missing := map[string]market.Gap{}
-	for _, g := range public.Coverage.Gaps {
+	for _, g := range public.Gaps {
 		missing[g.Date] = g
 	}
 	open := false

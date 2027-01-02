@@ -7,18 +7,19 @@ import (
 	"strings"
 
 	"huikan/internal/ingestion"
+	"huikan/internal/market"
 	"huikan/internal/workspace"
 )
 
 type memberStore = workspace.Store[service]
 
 func newMemberStore(connect func(string) (*sql.DB, error)) *memberStore {
-	return memberServices(connect, nil)
+	return memberServices(connect, nil, nil)
 }
 
-func memberServices(connect func(string) (*sql.DB, error), fetch ingestion.FlexReportFetcher) *memberStore {
+func memberServices(connect func(string) (*sql.DB, error), fetch ingestion.FlexReportFetcher, history *market.History) *memberStore {
 	return workspace.New(connect, func(db *sql.DB, demo bool, folder string) (*service, error) {
-		s := &service{db: db, member: true, demo: demo}
+		s := &service{db: db, member: true, demo: demo, history: history}
 		if !demo {
 			s.intake = ingestion.NewPersonal(db, folder)
 			s.intake.FetchReport = fetch
@@ -108,7 +109,7 @@ func memberAllowed(path string, method string, demo bool) bool {
 		"/api/market/candles", "/api/market/spy", "/api/leaps/research",
 		"/api/ibkr/nav", "/api/ibkr/nav/adjusted", "/api/ibkr/drawdown/trades":
 		return true
-	case "/api/import/ibkr", "/api/pmcc/positions/import", "/api/ibkr/nav/import", "/api/ibkr/cash-flow/import", "/api/leaps/import":
+	case "/api/import/ibkr", "/api/pmcc/positions/import", "/api/ibkr/nav/import", "/api/ibkr/cash-flow/import":
 		return !demo
 	}
 	return !demo && strings.HasPrefix(path, "/api/trades/")

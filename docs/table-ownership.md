@@ -2,7 +2,7 @@
 
 2026-12-26 · 第二轮后端改造第 7 批（第 4 批暂缓） · 对应 [实施路线](backend-modularization-v2.md)
 
-本地图覆盖 **41 个 MySQL 表定义**。系统库 5 张，工作空间业务库 36 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
+本地图覆盖 **47 个 MySQL 表定义**。系统库 8 张，工作空间业务库 39 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
 
 **当前写入**记录直接执行 SQL 的代码位置，包含新增、修改、删除和冲突更新。**目标责任方**是自动化写入检查使用的责任登记，负责表结构演进、业务约束、写入 API 和兼容测试。调用方仍可发起用例和协调事务。表中读取仅列关键消费者，离线代码与注册路由分开标注。路径省略 `internal/` 和 `.go`，`wb` 代表 [workbench](../internal/workbench/)。
 
@@ -12,9 +12,9 @@
 
 | 当前状态 | 表数 | 范围 |
 | --- | ---: | --- |
-| 已由目标领域直接写入 | 33 | Identity 4、Workspace 1、Agent 5、Market 2、Review 3、Ingestion 10、Ledger 3、Account 3、Positions 1、Risk 1 |
+| 已由目标领域直接写入 | 39 | Identity 5、GuestAnalytics 2、Workspace 1、Agent 5、Market 2、Review 3、Ingestion 13、Ledger 3、Account 3、Positions 1、Risk 1 |
 | 活跃或按开关启用的写入仍在 workbench | 2 | Strategy/PMCC 2 |
-| 仅发现结构定义与通用迁移路径 | 5 | review_preferences、review_rules、review_sessions、leaps_rebound_records、leaps_rebound_vetoes |
+| 仅保留旧数据或迁移路径 | 6 | leaps_daily、review_preferences、review_rules、review_sessions、leaps_rebound_records、leaps_rebound_vetoes |
 
 第 1 批将评级与标签的 6 处 SQL 调用从 workbench 收拢至 Review 的 4 处。常规归属表从 14 增至 16，工作台直接写入的活跃表从 16 降至 14。第 2 批将两张行情表的读写迁入 [Market](../internal/market/store.go)，归属表增至 18，工作台直接写入的活跃表降至 12。第 3 批只调整读取与估值编排，写入数量不变。第 4 批暂缓。第 5 批迁入 Agent 的 5 张表，移除 7 处写入例外及 1 处动态查询登记。第 6 批移除 18 处写入例外和管理列表的动态查询登记，示例初始化涉及的 3 张业务表也全部归属。第 7 批迁移 DDL 和离线拷贝的执行位置，表结构、写入责任与例外数量保持不变。
 
@@ -41,6 +41,7 @@
 | `workspaces` | owner | Identity | identity/store | 认证与选库。owner 引用 users，folder 唯一，demo 决定当前空间 |
 | `guest_events` | visit_key,seq | GuestAnalytics | guestanalytics/store | 单日访问内按序号去重。无用户或交易关联，仅管理端查询，过期分批清理 |
 | `guest_visit_visitors` | visit_key | GuestAnalytics | guestanalytics/store | 每次访问首次写入时固定浏览器派生编号或未知，与事件同事务。按访问日保留 30 个北京时间自然日，不关联账号或交易 |
+| `signal_daily` | symbol,session | Market | market/history_store | 所有登录空间共享的已确认 SPY 与 VIX 收盘、来源与采集时间。独立连接池，只存公开值，不从旧库复制 |
 
 ## 三、业务库
 
@@ -85,7 +86,7 @@
 | 表 | 主键 | 目标责任方 | 当前写入 | 主要读取与不变量 |
 | --- | --- | --- | --- | --- |
 | `market_closes` | symbol, session | Market | market/store | 本空间真实估值独占写入，只保存采集时已收盘的新鲜批次。按 Nasdaq、Yahoo Finance、Cboe、已核实的 SPY 昨收保护同日金额和来源。表无采集时刻，旧行不补造 |
-| `leaps_daily` | date | Market | market/store | LEAPS、Agent 的 VIX 核对、PMCC 行情读取。保留 SPY 日线及 VIX 各字段缺失语义 |
+| `leaps_daily` | date | Market | 仅保留旧数据 | 估值和 Agent 仍可读本空间旧收盘价与 VIX，交易信号不再读写此表 |
 | `pmcc_strategies` | id | Strategy/PMCC | wb/pmcc | 策略档案、滚仓和情景。档案与腿归属同事务 |
 | `pmcc_strategy_legs` | open_id | Strategy/PMCC | wb/pmcc | 策略归属及 query/risk 未报送账户提示。一次开仓只有一个归属 |
 | `leaps_rebound_records` | lot_id | Strategy/LEAPS | 未发现常规写入 | 旧记录与修订号，保留兼容 |

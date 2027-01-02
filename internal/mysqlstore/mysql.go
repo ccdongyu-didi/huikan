@@ -96,6 +96,10 @@ func (s *Store) prepare(suffix, ddl string) (*sql.DB, error) {
 }
 func (s *Store) System() (*sql.DB, error) { return s.prepare("system", systemDDL) }
 
+// PublicMarket keeps backfill transactions off the authentication pool.
+// System installs the schema first, also for existing deployments.
+func (s *Store) PublicMarket() (*sql.DB, error) { return s.connect(s.prefix + "system") }
+
 // Analytics uses a separate, bounded pool after System has installed its schema.
 func (s *Store) Analytics() (*sql.DB, error) {
 	db, err := s.connect(s.prefix + "system")

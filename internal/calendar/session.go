@@ -149,3 +149,12 @@ func PreviousSession(date time.Time) time.Time {
 		}
 	}
 }
+
+// NextClose uses the same New York session boundaries as CompletedSession.
+func NextClose(now time.Time) time.Time {
+	for d := now.In(newYork); ; d = d.AddDate(0, 0, 1) {
+		if _, close, ok := RegularHours(d); ok && now.Before(close) {
+			return close
+		}
+	}
+}

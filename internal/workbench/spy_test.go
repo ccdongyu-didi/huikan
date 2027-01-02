@@ -238,9 +238,6 @@ func checkMarketStore(t *testing.T, s *service) {
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM market_closes").Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
-	if err := demo.SaveDays(ctx, []market.Day{{Date: date}}); err == nil {
-		t.Fatal("demo import accepted")
-	}
 	store := s.marketStore()
 	for _, tc := range []struct {
 		source      string
@@ -293,14 +290,9 @@ func checkMarketStore(t *testing.T, s *service) {
 			t.Fatal(tc, price, source, err)
 		}
 	}
-	for _, line := range []string{"110,.", " ,29", "111,"} {
-		days, err := market.ReadCompletedCSV(strings.NewReader("date,close,vix\n"+date+","+line), time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := store.SaveDays(ctx, days); err != nil {
-			t.Fatal(err)
-		}
+	// Existing pre-upgrade workspace prices remain private valuation inputs.
+	if _, err := s.db.Exec("INSERT INTO leaps_daily(date,close,vix) VALUES(?,111,29)", date); err != nil {
+		t.Fatal(err)
 	}
 	price, source, err := store.SessionClose(ctx, ctx, "SPY", date)
 	if err != nil || price != 111 || source != "本地 CSV" {

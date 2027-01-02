@@ -22,7 +22,6 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
   const signalStorageKey = "huikan.leaps.selectedSignal" + (document.documentElement.dataset.member === "true" ? "." + document.documentElement.dataset.workspace : "");
   let report;
   let applied = { mode: "twoYears" };
-  let busy = false;
   let chartEnd = "";
   let page = 0;
   let filter = "";
@@ -88,13 +87,14 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       else settings[key] = ratio ? value / 100 : value;
     }
     return {
-      ...applied, settings, mode: el("mode").value, localOnly: el("local-only").checked,
+      ...applied, settings, mode: el("mode").value,
       from: el("from").value, to: el("to").value
     };
   }
 
   function renderOverview() {
-    const { current, settings, latestSession } = report;
+    const { current, settings, publicHistory } = report;
+    const latestSession = publicHistory?.target || report.latestSession;
     const source = el("market-source");
     if (current) {
       const notes = [current.date + "（美东收盘）", report.currentSource];
@@ -104,7 +104,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       else if (report.vixStale) notes.push("VIX 来源含缓存");
       source.textContent = notes.join(" · ");
     } else {
-      source.textContent = `尚无已确认收盘行情。最近应有交易日为 ${latestSession}（美东），可导入 CSV。`;
+      source.textContent = `尚无已确认的 SPY 收盘价，目标交易日为 ${latestSession}（美东）。`;
     }
     for (const [name, coverage] of [["SPY", report.spyCoverage], ["VIX", report.vixCoverage]]) {
       if (!coverage) continue;
@@ -248,15 +248,23 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     el("scope").textContent = `${mode === "twoYears" ? "近 2 年" : "信号区间"} ${from} 至 ${to}${eligible} · 独立条件跳过后续 ${settings.cooldown} 个交易日`;
     const missing = data.sessions - data.closeCount;
     const warnings = [];
-    if (report.builtinThrough) warnings.push(`内置 SPY 与 VIX 日线至 ${report.builtinThrough}`);
-    if (mode === "reference") warnings.push("文档参考区间使用本地 SPY 日线，三个窗口共用具备完整 252 日行情的样本");
+    if (report.builtinThrough) warnings.push(`内置 SPY 与 VIX 日线补缺至 ${report.builtinThrough}`);
+    if (mode === "reference") warnings.push("参考区间采用公开日线，三个窗口均要求入场后有完整 252 个交易日");
     else if (data.lastClose) warnings.push(`行情截至 ${data.lastClose} · 只计入已走完 ${h} 个交易日的样本`);
-    if (data.sessions) warnings.push(`${data.from} 至 ${data.to} · SPY ${data.closeCount}/${data.sessions} 日 · VIX ${data.vixCount}/${data.sessions} 日`);
+    if (data.sessions && mode !== "reference" && (missing || data.sessions !== data.vixCount || report.builtinThrough)) warnings.push(`${data.from} 至 ${data.to} · SPY ${data.closeCount}/${data.sessions} 日 · VIX ${data.vixCount}/${data.sessions} 日`);
     if (missing) warnings.push(`缺 ${missing} 个交易日的 SPY 收盘价，跨缺口的窗口不入样`);
     const missingLatest = (mode === "latest" || mode === "twoYears") && data.lastClose < report.latestSession;
     if (missingLatest) warnings.push(`尚缺截至 ${report.latestSession} 的最新收盘行情`);
-    el("open-import").hidden = missing === 0 && data.closeCount > 0 && !missingLatest;
-    if (report.publicVix) warnings.push("VIX 缺项可由 Cboe 补齐");
+    const history = report.publicHistory;
+    const sync = el("sync");
+    sync.hidden = !history;
+    if (history) {
+      const { from, target, sessions, spyCount, vixCount, warning, pending } = history;
+      const complete = spyCount === sessions && vixCount === sessions;
+      const state = report.recentStale || report.vixStale ? "含过期行情，将自动重试" : complete ? "已更新" : "缺失日期将自动重试";
+      const status = warning || (pending ? "正在自动补齐" : state);
+      sync.textContent = `公开行情 ${from} 至 ${target} · SPY ${spyCount}/${sessions} 日 · VIX ${vixCount}/${sessions} 日 · ${status}`;
+    }
     el("data").textContent = warnings.join(" · ");
     const coverage = h === 252 ? settings.coverage : [];
     const head = ["条件", "样本数", "上涨频率", "收益均值", "收益中位数", "再跌 ≥ " + percent(settings.adverse),
@@ -368,6 +376,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
 
   function displayReport(next, initial) {
     report = next;
+    if (initial || next.mode !== applied.mode) chartEnd = "";
     if (initial) {
       configureInputs(report.settings);
       el("to").value = report.latestSession;
@@ -389,46 +398,57 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     renderHistory();
   }
 
-  const research = request => apiRequest("/api/leaps/research", guest ? {} : { method: "POST", body: JSON.stringify(request) });
-  let generation = 0;
-  async function load(request = applied, feedback = el("status")) {
-    if (busy) return;
-    const version = ++generation;
+  let controller, timer;
+  let refreshAt = 0;
+  let ended = false;
+  function schedule(seconds) {
+    clearTimeout(timer);
+    if (guest || ended) return;
+    refreshAt = Date.now() + seconds * 1000;
+    timer = setTimeout(() => {
+      if (!el("view").hidden && !document.hidden) load(applied, el("status"), true);
+    }, seconds * 1000);
+  }
+
+  async function load(request = applied, feedback = el("status"), background = false) {
+    if (ended) return;
+    clearTimeout(timer);
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
     const initial = !report;
-    busy = true;
-    feedback.textContent = "正在读取行情并计算…";
+    const research = body => apiRequest("/api/leaps/research", guest ? { signal } :
+      { signal, method: "POST", body: JSON.stringify(body) });
+    el("status").textContent = "";
+    el("settings-status").textContent = "";
+    if (!background) feedback.textContent = "正在读取行情并计算…";
     try {
       const next = await research(initial ? { ...request, offline: true } : request);
-      applied = request;
+      if (signal.aborted) return;
       displayReport(next, initial);
+      applied = request;
       feedback.textContent = "";
-    } catch (error) {
-      feedback.textContent = error.message;
-      return;
-    } finally {
-      busy = false;
-    }
-    // Keep the embedded report usable while public quotes refresh.
-    if (initial && !guest && document.documentElement.dataset.demo !== "true" && !request.localOnly) {
-      try {
+      // Show saved rows immediately. If the startup sync is still running,
+      // wait for its result without disabling the study controls.
+      if (initial && !guest && document.documentElement.dataset.demo !== "true" && next.publicHistory?.pending) {
         const updated = await research(request);
-        if (version === generation) displayReport(updated, false);
-      } catch (error) {
-        if (version === generation) feedback.textContent = "行情刷新失败，保留已加载的历史数据。";
+        if (signal.aborted) return;
+        displayReport(updated, false);
       }
+      schedule(report.publicHistory?.refreshSeconds || 60);
+    } catch (error) {
+      if (signal.aborted) return;
+      feedback.textContent = background || (initial && report) ? "行情刷新失败，保留已加载的历史数据，稍后自动重试。" : error.message;
+      schedule(60);
     }
   }
 
   el("refresh").addEventListener("click", () => load());
-  el("open-import").addEventListener("click", () => {
-    el("import-settings").open = true;
-    el("csv").focus();
-  });
   el("mode").addEventListener("change", () => { el("custom-range").hidden = el("mode").value !== "custom"; });
   el("settings-form").addEventListener("submit", (event) => {
     event.preventDefault();
     page = 0;
-    load(configuration(), el("import-status"));
+    load(configuration(), el("settings-status"));
   });
   el("reset").addEventListener("click", () => {
     if (!report) return;
@@ -436,28 +456,7 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     el("mode").value = "reference";
     el("custom-range").hidden = true;
     page = 0;
-    load(configuration(), el("import-status"));
-  });
-  el("import-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (busy) return;
-    const status = el("import-status");
-    generation++;
-    busy = true;
-    status.textContent = "正在导入行情…";
-    try {
-      const result = await apiRequest("/api/leaps/import", {
-        method: "POST", body: el("csv").files[0], headers: { "Content-Type": "text/csv", "X-LEAPS-Import": "1" }
-      });
-      el("csv").value = "";
-      busy = false;
-      await load();
-      status.textContent = `已写入 ${result.rows} 日行情。`;
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      busy = false;
-    }
+    load(configuration(), el("settings-status"));
   });
   el("chart-end").addEventListener("change", () => { chartEnd = el("chart-end").value; renderPrice(); });
   el("chart-range").addEventListener("change", renderPrice);
@@ -496,5 +495,19 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       }
     }).observe(el("price-plot").parentElement);
   }
-  return () => { if (!report) load(); else study.redraw(); };
+  function open() {
+    if (ended || el("view").hidden) return;
+    if (report) study.redraw();
+    if (!report || (!guest && Date.now() >= refreshAt)) load(applied, el("status"), !!report);
+    else schedule((refreshAt - Date.now()) / 1000);
+  }
+  open.close = () => {
+    clearTimeout(timer);
+    controller?.abort();
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !el("view").hidden && Date.now() >= refreshAt && !guest) open();
+  });
+  window.addEventListener("huikan-session-ended", () => { ended = true; open.close(); });
+  return open;
 }

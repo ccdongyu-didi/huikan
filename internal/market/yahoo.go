@@ -48,7 +48,7 @@ func fetchYahoo(ctx context.Context, client *http.Client, key Range) ([]Candle, 
 	if response.StatusCode != http.StatusOK {
 		return nil, httpFailure(response)
 	}
-	candles, err := ReadYahooFallbackCloses(io.LimitReader(response.Body, 1<<20), key)
+	candles, err := ReadYahooFallbackCloses(io.LimitReader(response.Body, 4<<20), key)
 	if err != nil {
 		return nil, err
 	}

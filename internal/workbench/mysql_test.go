@@ -139,6 +139,10 @@ func TestMySQLMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	personal := filepath.Join(dir, "personal.db")
+	// Even rows that look like public prices cannot be trusted on migration.
+	if _, err = auth.Exec("INSERT INTO signal_daily VALUES('SPY','2000-01-03',999,'Yahoo Finance',?)", quoteTime("2000-01-03").UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
 	// Legacy system databases have visits but no browser attribution.
 	if _, err = auth.Exec("DROP TABLE guest_visit_visitors"); err != nil {
 		t.Fatal(err)
@@ -203,6 +207,7 @@ func TestMySQLMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer auth.Close()
+	checkRowCount(t, auth, "signal_daily", 0)
 	var events, visitors int
 	if err = auth.QueryRow("SELECT (SELECT COUNT(*) FROM guest_events), (SELECT COUNT(*) FROM guest_visit_visitors)").Scan(&events, &visitors); err != nil || events != 1 || visitors != 0 {
 		t.Fatal("unexpected migrated visits", events, visitors, err)

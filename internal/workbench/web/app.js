@@ -3323,6 +3323,7 @@
         else openRisk.close();
         $("#leaps-view").hidden = !leaps;
         if (leaps) openLEAPS();
+        else openLEAPS.close();
         if (pmcc) pmccPage.open();
         else pmccPage?.close();
         $("#ibkr-import-page").hidden = !importing;

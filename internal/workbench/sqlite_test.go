@@ -387,6 +387,11 @@ const ibkrCloseAccountSchema = `CREATE TABLE IF NOT EXISTS ibkr_close_accounts (
 )`
 
 const memberSchema = `
+CREATE TABLE IF NOT EXISTS signal_daily (
+ symbol TEXT NOT NULL CHECK (symbol IN ('SPY','VIX')), session TEXT NOT NULL,
+ close REAL NOT NULL CHECK (close>0), source TEXT NOT NULL, acquired_ms INTEGER NOT NULL,
+ PRIMARY KEY(symbol,session)
+);
 CREATE TABLE IF NOT EXISTS guest_events (
  visit_key TEXT NOT NULL, seq INTEGER NOT NULL, occurred_ms INTEGER NOT NULL, received_ms INTEGER NOT NULL,
  active_ms INTEGER NOT NULL, action_code TEXT NOT NULL, source_code TEXT NOT NULL, device TEXT NOT NULL,

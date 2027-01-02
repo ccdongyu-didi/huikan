@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"huikan/internal/ingestion"
+	"huikan/internal/market"
 )
 
 func newAdminService(db *sql.DB) *service { return &service{db: db, intake: ingestion.NewAdmin(db)} }
@@ -20,9 +21,9 @@ func NewHandler(origin *url.URL, authDB, db, analyticsDB *sql.DB, connect func(s
 }
 
 func newHandler(origin *url.URL, authDB, db, analyticsDB *sql.DB, connect func(string) (*sql.DB, error), fetch ingestion.FlexReportFetcher) (http.Handler, func(), error) {
-	return ScheduledHandler(origin, authDB, db, analyticsDB, connect, nil, fetch, "")
+	return ScheduledHandler(origin, authDB, db, analyticsDB, nil, connect, nil, fetch, "")
 }
-func ScheduledHandler(origin *url.URL, authDB, db, analyticsDB *sql.DB, connect, existing func(string) (*sql.DB, error), fetch ingestion.FlexReportFetcher, epoch string) (http.Handler, func(), error) {
+func ScheduledHandler(origin *url.URL, authDB, db, analyticsDB, marketDB *sql.DB, connect, existing func(string) (*sql.DB, error), fetch ingestion.FlexReportFetcher, epoch string) (http.Handler, func(), error) {
 	app := newAdminService(db)
 	app.ingest().FetchReport = fetch
 	if err := app.ingest().Recover(); err != nil {
@@ -32,7 +33,8 @@ func ScheduledHandler(origin *url.URL, authDB, db, analyticsDB *sql.DB, connect,
 	mux.HandleFunc("/api/", app.handleAPI)
 	mux.HandleFunc("/", serveApp)
 
-	members := memberServices(connect, fetch)
+	app.history = market.NewHistory(quotes, marketDB)
+	members := memberServices(connect, fetch, app.history)
 	usage := newUsage(analyticsDB)
 	ctx, cancel := context.WithCancel(context.Background())
 	if usage != nil {
@@ -52,5 +54,14 @@ func ScheduledHandler(origin *url.URL, authDB, db, analyticsDB *sql.DB, connect,
 		close(done)
 	}
 	go server.guestAgents.maintain(ctx)
-	return server, func() { cancel(); <-done; members.Close() }, nil
+	marketDone := make(chan struct{})
+	if marketDB != nil {
+		go func() {
+			defer close(marketDone)
+			app.history.Maintain(ctx)
+		}()
+	} else {
+		close(marketDone)
+	}
+	return server, func() { cancel(); <-marketDone; <-done; members.Close() }, nil
 }

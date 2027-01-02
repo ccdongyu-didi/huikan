@@ -315,7 +315,7 @@ func TestMySQLScheduledSync(t *testing.T) {
 		return flexSample(ctx, c, f, to)
 	}
 	start := func() (*authServer, func()) {
-		h, stop, err := ScheduledHandler(base.origin, sys, admin, nil, store.Workspace, store.ExistingWorkspace, fetch, "")
+		h, stop, err := ScheduledHandler(base.origin, sys, admin, nil, nil, store.Workspace, store.ExistingWorkspace, fetch, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -794,7 +794,7 @@ func TestScheduleUnavailableWorkspace(t *testing.T) {
 		sent <- cred.Token
 		return flexSample(ctx, cred, f, to)
 	}
-	h, stop, e = ScheduledHandler(base.origin, base.db, admin, nil, open, existing, broker, "")
+	h, stop, e = ScheduledHandler(base.origin, base.db, admin, nil, nil, open, existing, broker, "")
 	if e != nil {
 		t.Fatal(e)
 	}

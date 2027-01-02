@@ -32,6 +32,7 @@ func legacyWrites() map[string]bool {
 // method and argument expression. Reusing an exception fails the test.
 func dynamicSites() map[string]int {
 	return map[string]int{
+		`market/history_store.go:save ExecContext insert+strings.Repeat(",(?,?,?,?,?)", n-1)+upsert`:                                                                  1,
 		"account/store.go:ReadAdjustedNAVTx QueryContext read.query":                                                                                                  1,
 		"ingestion/evidence.go:ReadIBKRCoverage QueryContext source.query":                                                                                            1,
 		"query/closings.go:readClosings QueryContext columns+source+order":                                                                                            1,

@@ -179,47 +179,7 @@ source=CASE WHEN `+replace+` THEN incoming.source ELSE market_closes.source END`
 	return saved, tx.Commit()
 }
 
-func ReadDays(ctx context.Context, db *sql.DB, latest string) (map[string]Day, error) {
-	rows, err := db.QueryContext(ctx, "SELECT date, close, vix FROM leaps_daily WHERE date <= ?", latest)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	days := make(map[string]Day)
-	for rows.Next() {
-		var day Day
-		if err := rows.Scan(&day.Date, &day.Close, &day.VIX); err != nil {
-			return nil, err
-		}
-		days[day.Date] = day
-	}
-	return days, rows.Err()
-}
-
-func (s Store) SaveDays(ctx context.Context, days []Day) error {
-	if s.ReadOnly {
-		return errors.New("示例空间不允许导入行情")
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	statement, err := tx.PrepareContext(ctx, `INSERT INTO leaps_daily(date, close, vix) VALUES(?, ?, ?)
-		AS incoming ON DUPLICATE KEY UPDATE close = COALESCE(incoming.close, leaps_daily.close),
-			vix = COALESCE(incoming.vix, leaps_daily.vix)`)
-	if err != nil {
-		return err
-	}
-	defer statement.Close()
-	for _, day := range days {
-		if _, err := statement.ExecContext(ctx, day.Date, day.Close, day.VIX); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
+// Legacy workspace observations are read only by their original consumers.
 func ReadVIX(ctx context.Context, db *sql.DB, to string) (map[string]float64, error) {
 	quotes := make(map[string]float64)
 	rows, e := db.QueryContext(ctx, "SELECT date,vix FROM leaps_daily WHERE date<=? AND vix IS NOT NULL", to)

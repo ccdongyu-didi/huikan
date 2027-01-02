@@ -63,3 +63,12 @@ CREATE TABLE IF NOT EXISTS ibkr_schedule_index (
     INDEX ibkr_due(due_at, space_key),
     FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS signal_daily (
+    symbol VARCHAR(3) NOT NULL CHECK (symbol IN ('SPY','VIX')),
+    session CHAR(10) NOT NULL,
+    close DOUBLE NOT NULL CHECK (close > 0),
+    source VARCHAR(32) NOT NULL,
+    acquired_ms BIGINT NOT NULL,
+    PRIMARY KEY (symbol, session)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

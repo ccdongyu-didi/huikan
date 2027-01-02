@@ -81,21 +81,7 @@ func ReadCSV(source io.Reader) ([]Day, error) {
 		}
 	}
 	if len(days) == 0 {
-		return nil, errors.New("CSV 没有可导入的价格或 VIX")
-	}
-	return days, nil
-}
-
-func ReadCompletedCSV(source io.Reader, now time.Time) ([]Day, error) {
-	days, err := ReadCSV(source)
-	if err != nil {
-		return nil, err
-	}
-	latest := calendar.CompletedSession(now)
-	for _, day := range days {
-		if day.Date > latest {
-			return nil, errors.New("CSV 含尚未收盘的日期 " + day.Date)
-		}
+		return nil, errors.New("CSV 缺少有效的收盘价或 VIX")
 	}
 	return days, nil
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -81,31 +82,90 @@ func readVIX(source io.Reader) ([]VIXClose, error) {
 	return history, nil
 }
 
-// Research runs independent public requests. Local values only remove dates
-// from the caller's needs and never enter the shared transport or cache.
-func (c *Client) Research(parent context.Context, now time.Time, local map[string]Day, reference bool) (Series, Series) {
+const HistoryStart = "2000-01-03"
+
+// Research asks only for missing public observations. A stored SPY close
+// never counts as evidence for VIX, or vice versa. The Cboe VIX feed is a
+// single file, even when only one date needs updating.
+func (c *Client) Research(parent context.Context, now time.Time, confirmed map[string]Day, reference bool) (Series, Series) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	spy := RecentSPY(now)
-	vx := Range{"VIX", "2000-01-03", spy.To}
+	end := calendar.CompletedSession(now)
 	if reference {
-		vx.To = min(vx.To, "2025-12-31")
+		end = min(end, "2025-12-31")
 	}
-	missing := func(key Range) []string {
-		var dates []string
-		for _, d := range calendar.Sessions(key.From, key.To) {
-			day := local[d]
-			if (key.Symbol == "SPY" && day.Close == nil) || (key.Symbol == "VIX" && day.VIX == nil) {
-				dates = append(dates, d)
-			}
+	var vixDates []string
+	var runs [][]string
+	contiguous := false
+	for _, d := range calendar.Sessions(HistoryStart, end) {
+		day := confirmed[d]
+		if day.VIX == nil {
+			vixDates = append(vixDates, d)
 		}
-		return dates
+		if day.Close == nil {
+			if !contiguous {
+				runs = append(runs, nil)
+			}
+			i := len(runs) - 1
+			runs[i] = append(runs[i], d)
+		}
+		contiguous = day.Close == nil
 	}
 	ch := make(chan Series, 1)
-	go func() { ch <- c.resolve(ctx, volatility, vx, missing(vx), now).Series }()
+	go func() {
+		ch <- c.resolve(ctx, volatility, Range{"VIX", HistoryStart, end}, vixDates, now).Series
+	}()
+	// Bound traffic on a badly fragmented database. Coalesce ranges, but
+	// never replace a confirmed row that happens to lie inside the request.
+	const maxRequests = 8
+	for len(runs) > maxRequests {
+		var merged [][]string
+		for i := 0; i < len(runs); i += 2 {
+			dates := runs[i]
+			if i+1 < len(runs) {
+				dates = append(dates, runs[i+1]...)
+			}
+			merged = append(merged, dates)
+		}
+		runs = merged
+	}
+	// Fetch newer gaps first, then report both prices and gaps in date order.
+	parts := make([]Series, len(runs))
+	for i := len(runs) - 1; i >= 0; i-- {
+		dates := runs[i]
+		key := Range{"SPY", dates[0], dates[len(dates)-1]}
+		parts[i] = c.resolve(ctx, study, key, dates, now).Series
+	}
+	if len(parts) == 1 {
+		return parts[0], <-ch
+	}
 	var prices Series
-	if !reference {
-		prices = c.resolve(ctx, study, spy, missing(spy), now).Series
+	origins, missing := make(map[string]Origin), make(map[string]Gap)
+	var retry time.Time
+	for _, part := range parts {
+		prices.Candles = append(prices.Candles, part.Candles...)
+		maps.Copy(origins, part.Coverage.ByDate)
+		for _, gap := range part.Coverage.Gaps {
+			missing[gap.Date] = gap
+		}
+		if at, err := time.Parse(time.RFC3339, part.Coverage.RetryAt); err == nil && (retry.IsZero() || at.Before(retry)) {
+			retry = at
+		}
+		if len(part.Candles) > 0 {
+			if prices.Source == "" {
+				prices.Source = part.Source
+			} else if prices.Source != part.Source {
+				prices.Source = "多来源"
+			}
+		}
+		if prices.Failure == "" || part.Failure == "rate_limited" {
+			prices.Failure = part.Failure
+		}
+		prices.Stale = prices.Stale || part.Stale
+	}
+	prices.Coverage = Summarize(slices.Concat(runs...), origins, missing)
+	if !retry.IsZero() {
+		prices.Coverage.RetryAt = retry.Format(time.RFC3339)
 	}
 	return prices, <-ch
 }

@@ -220,7 +220,12 @@ flowchart TB
         API -.->|HUIKAN_PMCC=1| PMCC["PMCC 持仓工作台 · 默认关闭"]
         Workbench --> Market["market · 日线存取、公开行情缓存、SPY 与 VIX"]
         Market --> HTTPX
-        LEAPS["交易信号 · 仅支持 SPY / 内置近两年历史表现"]
+        LEAPS["交易信号 · SPY 指标、信号与历史表现"]
+        Workbench -->|启动、收盘后、缺口重试| History["market.History · 按交易日核对 SPY 与 VIX"]
+        History -->|仅查询缺项| Market
+        History <-->|已确认收盘、来源、采集时间| SignalDB[("MySQL 系统库 · signal_daily")]
+        History -->|共享公开行情快照| LEAPS
+        Builtin["内置近期行情"] -->|游客和非参考模式缺项| LEAPS
         API --> Agent["全局 Agent · 功能说明 / 动作校验 / 个人记忆"]
         API --> Trades & Risk & Market & LEAPS
         Risk -->|定位来源缺口| Sync
@@ -285,7 +290,7 @@ flowchart TB
     Market -->|获取日 K 与 VIX 收盘序列| Feeds["公开行情源"]
     Market -->|补取美股和 ETF 买卖点日 K| Yahoo
     Market -->|买卖点前两源均不可用| Cboe["Cboe 美股与 ETF 日线"]
-    LEAPS -->|导入日线、读取 SPY 收盘与 VIX| Market
+    LEAPS -->|区间及策略参数| StrategyDomain
 ```
 
 ## 运行
@@ -364,7 +369,7 @@ Compose 读取 `data/huikan.env`，首次创建容器身份库前单独填写初
 | IBKR 批量导入 | `POST /api/import/ibkr` |
 | 买卖点交易链路 | `GET /api/trade-chain?lotId=批次ID&event=open` 或 `event=close`，同源会话与当前空间头，只读 |
 | 买卖点与日志日线 | `GET /api/market/candles`，日志附加 `sessions=1` 取得请求区间内已完成的交易日 |
-| 交易信号研究与导入 | `GET /api/leaps/research`、`POST /api/leaps/research`、`POST /api/leaps/import` |
+| 交易信号与历史表现 | `GET /api/leaps/research`、`POST /api/leaps/research` |
 | 全局 Agent | 登录用户使用 `POST /api/agent`。游客使用 `POST /guest/api/agent`，须带 `X-Workspace: guest`，首次 `start` 后携带本页的 `X-Guest-Agent`，离页时发 `end` |
 
 迁移时缺失的期权字段使用默认值。旧版通用交易因缺少期权细节，不会计入期权盈亏统计；可在页面点击“补全”填写信息。仅管理员页面中符合期权字段格式的旧版 localStorage 记录会在同一浏览器来源下迁入 MySQL，迁移成功后才清除旧数据。浏览器会隔离 `file://` 与 `http://127.0.0.1` 的存储来源，因此从旧版 `file://` 页面写入的数据不会被新服务自动读取。
@@ -620,31 +625,45 @@ Docker Compose 使用服务器 `data/huikan.env` 中的 `DEEPSEEK_API_KEY`。修
 - 首屏选取信号条件与 20、63、252 日观察期。「历史路径」以信号次日收盘为起点，按交易日对齐。选择信号日、点线条或展开样本列表可以切换路径。每组最多同时绘制 36 条，统计使用整个合格样本集。逐日数据或回测终点无法核对时保留统计并提示。
 - 「最近行情」可切换 63、126、252 个交易日，查看收盘价、长期均线与满足条件的日期。鼠标、触屏和方向键可以逐日核对。「指标与信号明细」保留全部条件，点击后回到对应历史路径。
 - 「SPY 历史表现」默认使用截至最新可用收盘日的近两个自然年，比较全部合格交易日、主回撤达标且在长期均线上方、主回撤达标且在均线下方或相等。可选择 20、63、252 个交易日，每个窗口只纳入已走完对应天数的样本。点击上涨或再跌频率查看计数和样本，明细按信号日期从新到旧排列。
-- 「行情数据与研究设置」可更改信号区间、指标窗口、阈值、去重日数和一年期对照门槛。把去重日数设为 20 即可做敏感性检验，点击「恢复参考设置」可回到文档默认值。
+- 「研究设置」可更改信号区间、指标窗口、阈值、去重日数和一年期对照门槛。把去重日数设为 20 即可做敏感性检验，点击「恢复参考设置」可回到文档默认值。
 
-首次打开时先读取本地和内置行情，个人空间及管理员默认再后台刷新。内置文件 `internal/workbench/spy_vix_daily.csv` 包含 2023-11-01 至 2026-12-21 的 Yahoo Finance SPY 未复权收盘价和 Cboe VIX 收盘值。统计区间之前的行情用于指标预热。内置数据只在内存中补缺，不覆盖导入或刷新得到的值。「仅读取本地 CSV」不使用内置或在线行情。
+### 历史行情自动同步
 
-「文档参考区间」使用 **2000-01-03 至 2025-12-31** 的收盘数据，信号日期为 **2001 至 2024 年**，三个窗口共用具有完整 252 日后续行情的样本。参考模式的 SPY 历史收盘价来自 CSV，缺项 VIX 可使用同日 Cboe 数据。最新和自定义区间优先使用本地 CSV，然后补入近期 Nasdaq 日线。如果两者都缺少最近一个已收盘交易日，系统会用 Yahoo Finance 的 SPY 日收盘价补充近期缺项。启用「仅读取本地 CSV」可固定数据来源。CSV 示例仅用于说明格式。
+服务启动后自动补齐 **2000-01-03 至最近已收盘交易日** 的 SPY 未复权收盘价和 VIX 收盘值。无需上传文件、连接 IBKR 或保持页面打开。首次运行需要能访问公开行情源。重启时先读系统库，已齐全的日期无需重新下载。
 
-```csv
-date,close,vix
-2000-01-03,145.44,
+```mermaid
+flowchart TD
+    Clock["服务启动 · 美东收盘 · 缺口重试"] --> Check["按交易日分别检查 SPY 与 VIX"]
+    Store[("系统库 signal_daily")] -->|读取已确认行情| Check
+    Check -->|SPY 缺失区间| SPY["Yahoo Finance 未复权收盘<br/>Nasdaq、Cboe 补缺"]
+    Check -->|VIX 缺日| VIX["Cboe VIX 历史文件"]
+    SPY & VIX --> Verify["核对交易日、采集时间、价格和来源"]
+    Verify -->|只保存已核实的缺项| Store
+    Check -->|已有数据| Public["共享公开行情快照"]
+    Verify -->|补入本次可用数据| Public
+    Public --> Report["按区间计算指标、信号与回测样本"]
+    Builtin["内置近期行情"] -.->|游客与非参考区间补缺| Report
+    Report --> UI["交易信号 · 历史表现 · 覆盖提示"]
 ```
 
-`close`、`vix` 支持分别导入。空值和 `.` 不会覆盖已有值，相同日期的非空字段会更新。接口接收 `text/csv`，大小上限为 4 MiB，需要请求头 `X-LEAPS-Import: 1`。交易日历包含规则假日与历史临时休市，缺收盘价的交易日保留为空，跨缺口的指标和回测窗口跳过计算。[NYSE 交易时间与假日](https://www.nyse.com/trade/hours-calendars?os=0)、[NYSE 2025-01-09 休市公告](https://ir.theice.com/press/news-details/2024/The-New-York-Stock-Exchange-Will-Close-Markets-on-January-9-to-Honor-the-Passing-of-Former-President-Jimmy-Carter-on-National-Day-of-Mourning/default.aspx)。
+- SPY 优先向 Yahoo Finance 请求缺失区间，缺日再核对 Nasdaq 和 Cboe。VIX 单独下载 Cboe 的历史文件，只合并缺少的日期。两个序列分开计数。
+- 美东收盘后自动增量同步，按交易日历处理节假日、提前收市和夏令时。上游未更新、限流或保存失败时，继续显示可用数据并自动重试。页面显示各自覆盖、缺口与来源。
+- 管理员和成员共用系统库的公开行情。示例空间只读共享快照，游客只读内置行情。旧工作空间的 `leaps_daily` 记录原样保留，交易信号不再读取这些记录。
+- 「文档参考区间」只用 **2000-01-03 至 2025-12-31** 的公开行情，统计 **2001 至 2024 年** 的信号。三个观察期共用具有完整 252 个交易日后续行情的样本。近两年、最新和自定义模式可用内置近期行情临时补缺，内置值不写入公共行情库。指标先预热再截取区间，缺日保留空位，跨缺口的指标与回测窗口跳过计算。
 
 ### 模块与数据模型
 
 | 模块 | 输入与输出 |
 | --- | --- |
-| [market/daily.go](internal/market/daily.go) 与 [market/store.go](internal/market/store.go) | 解析 CSV，读写日线。MySQL 表 `leaps_daily` 以美东日期为主键，收盘价和 VIX 可为空。 |
+| [market/history.go](internal/market/history.go) 与 [market/snapshot.go](internal/market/snapshot.go) | 维护共享快照，按交易日分别补齐 SPY 与 VIX，合并并发请求。 |
+| [market/history_store.go](internal/market/history_store.go) | 系统库 `signal_daily` 按标的、美东交易日存储公开收盘价、来源和采集时间。 |
 | `internal/strategy/leaps/indicators.go` | `[]Day` 与 `Settings` 生成每日 `Indicators`。 |
 | `internal/strategy/leaps/signals.go` | 每日指标生成各自独立的 `Condition`，返回实际值、阈值和是否满足。 |
 | `internal/strategy/leaps/backtest.go` | 指标、参数与日期范围生成事件 `Sample`、各窗口 `Outcome` 和分组统计。 |
 | `internal/strategy/leaps/option.go` | 同一时点输入、单张合约报价与所选组样本生成 `OptionResult`。 |
-| `internal/workbench/leaps.go` | 聚合 Market 日线、内嵌数据与近期行情，向中文页面返回研究结果。研究配置和手填报价随请求传入。 |
+| `internal/workbench/leaps.go` | 按模式裁剪共享行情并补充允许的内置值，向中文页面返回研究结果。研究配置和手填报价随请求传入。 |
 
-执行 `go test ./...` 运行验证。用例覆盖文档中的信号、均线边界、跨组去重、次日入场、下行阈值、缺数据和到期成本。完整交易日历用合成价格验证 6,034 个合格信号日及最后日期。参考收益分布需导入与文档同口径的真实价格才能核对。
+执行 `go test ./...` 运行验证。用例覆盖文档中的信号、均线边界、跨组去重、次日入场、下行阈值、缺数据和到期成本。完整交易日历用合成价格验证 6,034 个合格信号日及最后日期。参考收益分布按实际取得的公开行情计算。
 
 ## 从 GHCR 更新已部署的工作台
 

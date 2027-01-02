@@ -160,8 +160,9 @@ func (src legacySource) copyTo(tx *sql.Tx, name string) (int, error) {
 			continue
 		}
 		delete(found, table)
-		// Offline copies cannot grant permission to run a broker query.
-		if table == "ibkr_schedule_index" {
+		// Rebuild public prices from their providers, never from a legacy installation.
+		// Offline copies also cannot grant permission to run a broker query.
+		if table == "ibkr_schedule_index" || table == "signal_daily" {
 			continue
 		}
 		n, err := copyRows(db, tx, table, dst)

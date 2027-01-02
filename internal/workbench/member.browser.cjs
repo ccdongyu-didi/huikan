@@ -87,6 +87,8 @@ const assert = require("node:assert/strict");
       assert.equal(await page.locator("#leaps-option-title, #leaps-option-form, #leaps-option-results").count(), 0);
       assert.match(await page.innerText("#leaps-market-title"), /仅支持 SPY/);
       assert.match(await page.innerText("#leaps-scope"), /近 2 年/);
+      assert.equal(await page.locator("#leaps-view input[type=file],#leaps-local-only,#leaps-open-import").count(),0);
+      assert.match(await page.innerText("#leaps-sync"), /公开行情.*SPY.*VIX/);
       assert.match(await page.innerText("#leaps-data"), /内置 SPY 与 VIX/);
       for (const horizon of ["20", "63", "252"]) {
         await page.selectOption("#leaps-horizon", horizon);

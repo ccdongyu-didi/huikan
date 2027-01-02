@@ -327,7 +327,7 @@ func TestFlexMemberRecovery(t *testing.T) {
 	}, func(ctx context.Context, c ingestion.FlexCredentials, from, to time.Time) ([]byte, error) {
 		calls = append(calls, c.QueryID)
 		return flexSample(ctx, c, from, to)
-	})
+	}, nil)
 	defer a.members.Close()
 	t.Setenv("HUIKAN_FLEX_KEY_FILE", "")
 	c.check(t, 503, "GET", refreshPath, "", "")

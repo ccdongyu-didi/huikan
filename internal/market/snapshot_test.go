@@ -2,13 +2,50 @@ package market
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestResearchDisjointGaps(t *testing.T) {
+	now := time.Date(2000, 1, 7, 22, 0, 0, 0, time.UTC)
+	close, vol := 100., 18.
+	saved := map[string]Day{
+		"2000-01-03": {VIX: &vol},
+		"2000-01-04": {VIX: &vol, Close: &close},
+		"2000-01-05": {VIX: &vol},
+		"2000-01-06": {VIX: &vol, Close: &close},
+		"2000-01-07": {VIX: &vol},
+	}
+	var requested []int
+	c := fixture(t, &now, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "query1.finance.yahoo.com" {
+			return reply(503, ""), nil
+		}
+		start, _ := strconv.ParseInt(r.URL.Query().Get("period1"), 10, 64)
+		day := time.Unix(start, 0).UTC().Day()
+		requested = append(requested, day)
+		if day == 3 {
+			return reply(429, ""), nil
+		}
+		return reply(200, fmt.Sprintf(`{"chart":{"result":[{"meta":{"symbol":"SPY","currency":"USD","dataGranularity":"1d"},"timestamp":[%d],"indicators":{"quote":[{"close":[101]}]}}]}}`, start+15*3600)), nil
+	})
+	spy, vix := c.Research(context.Background(), now, saved, false)
+	if !slices.Equal(requested, []int{7, 5, 3}) || vix.Coverage.Status != "no_sessions" {
+		t.Fatal(requested, vix)
+	}
+	if len(spy.Candles) != 2 || spy.Candles[0].Date != "2000-01-05" || spy.Candles[1].Date != "2000-01-07" ||
+		spy.Source != yahoo || spy.Coverage.Status != "partial" || spy.Coverage.Through != "2000-01-07" ||
+		len(spy.Coverage.Gaps) != 1 || spy.Coverage.Gaps[0].Date != "2000-01-03" ||
+		spy.Coverage.RetryAt == "" || spy.Failure != "rate_limited" {
+		t.Fatal(spy)
+	}
+}
 
 type vixFeed struct{ calls int }
 

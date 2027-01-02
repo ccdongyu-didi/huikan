@@ -68,7 +68,7 @@ function setupSignalPaths({
     el("close").textContent = dollars(current?.close);
     el("change").textContent = pct(current?.dailyReturn);
     el("change").className = "num " + tone(current?.dailyReturn);
-    const lag = current?.date !== latestSession;
+    const lag = current?.date !== (report.publicHistory?.target || latestSession);
     el("asof").textContent = current
       ? `${current.date} · 美东收盘${lag ? " · 行情滞后" : report.recentStale ? " · 缓存" : ""}`
       : "暂无已确认收盘";

@@ -50,7 +50,12 @@ func Run() error {
 	} else {
 		defer analytics.Close()
 	}
-	handler, closeMembers, err := workbench.ScheduledHandler(origin, authDB, db, analytics, store.Workspace, store.ExistingWorkspace, nil, epoch)
+	marketDB, err := store.PublicMarket()
+	if err != nil {
+		return fmt.Errorf("open public market database: %w", err)
+	}
+	defer marketDB.Close()
+	handler, closeMembers, err := workbench.ScheduledHandler(origin, authDB, db, analytics, marketDB, store.Workspace, store.ExistingWorkspace, nil, epoch)
 	if err != nil {
 		return err
 	}

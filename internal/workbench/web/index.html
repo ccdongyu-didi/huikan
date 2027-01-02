@@ -856,22 +856,17 @@
             </label>
           </div>
           <p class="panel-subtitle" id="leaps-data"></p>
-          <button class="leaps-link" id="leaps-open-import" type="button" hidden>导入历史日线</button>
-          <details class="leaps-details" id="leaps-import-settings">
-            <summary>行情数据与研究设置</summary>
-            <form class="review-form leaps-form" id="leaps-import-form">
-              <label>历史行情 CSV<input id="leaps-csv" type="file" accept=".csv,text/csv" required></label>
-              <button class="button-secondary" type="submit">导入行情</button>
-            </form>
-            <p class="panel-subtitle">表头可用 <code>date,close,vix</code>，日期格式为 YYYY-MM-DD。收盘价使用未复权日线。close、vix 可分别导入，空值保留原记录。</p>
-            <p class="review-feedback" id="leaps-import-status" role="status"></p>
+          <p class="panel-subtitle" id="leaps-sync" role="status" hidden></p>
+          <details class="leaps-details" id="leaps-settings">
+            <summary>研究设置</summary>
+            <p class="panel-subtitle">系统自动更新 SPY 未复权收盘价与 VIX。参考区间使用 2000 至 2025 年的公开日线，统计 2001 至 2024 年的信号。</p>
+            <p class="review-feedback" id="leaps-settings-status" role="status"></p>
             <form class="review-form leaps-form" id="leaps-settings-form">
               <label>信号区间<select class="period-select" id="leaps-mode"><option value="twoYears">近 2 年</option><option value="latest">截至最新收盘</option><option value="reference">文档参考区间</option><option value="custom">自定义日期</option></select></label>
               <div class="leaps-custom-range" id="leaps-custom-range" hidden>
                 <label>开始日期<input class="period-select" id="leaps-from" type="date" value="2001-01-01"></label>
                 <label>结束日期<input class="period-select" id="leaps-to" type="date" value="2024-12-31"></label>
               </div>
-              <label class="review-checkbox"><input id="leaps-local-only" type="checkbox">仅读取本地 CSV</label>
               <div class="leaps-config" id="leaps-config"></div>
               <button class="button-primary" type="submit">应用并重算</button>
               <button class="button-secondary" id="leaps-reset" type="button">恢复参考设置</button>

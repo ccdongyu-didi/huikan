@@ -16,6 +16,7 @@ import (
 	"huikan/internal/httpx"
 	"huikan/internal/ingestion"
 	"huikan/internal/ledger"
+	"huikan/internal/market"
 	"huikan/internal/query"
 	"huikan/internal/review"
 	"huikan/internal/tradeapp"
@@ -29,6 +30,7 @@ type ratedTrade = query.RatedTrade
 func (s *service) queries() query.Service { return query.New(s.db) }
 
 type service struct {
+	history    *market.History
 	demo       bool
 	member     bool
 	db         *sql.DB
@@ -44,12 +46,8 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.agentAPI(w, r)
 		return
 	}
-	switch r.URL.Path {
-	case "/api/leaps/research":
+	if r.URL.Path == "/api/leaps/research" {
 		s.handleLEAPSResearch(w, r)
-		return
-	case "/api/leaps/import":
-		s.importLEAPSDays(w, r)
 		return
 	}
 	if r.URL.Path == "/api/market/candles" {

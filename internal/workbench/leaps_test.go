@@ -2,12 +2,15 @@ package workbench
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,27 +34,77 @@ func TestLEAPSFallbackUsesRawClosesForMissingCompletedSessions(t *testing.T) {
 	if err != nil || len(candles) != 2 {
 		t.Fatalf("expected two usable daily quotes, got %v, %v", candles, err)
 	}
-	local := 99.0
-	days := map[string]leaps.Day{key.From: {Date: key.From, Close: &local}}
-	sources := map[string]string{key.From: "本地 CSV"}
-	origins := map[string]market.Origin{}
-	for _, row := range candles {
-		origins[row.Date] = market.Origin{Source: "Yahoo Finance"}
-	}
-	mergeLEAPSCloses(days, sources, market.Series{Candles: candles, Coverage: market.Coverage{ByDate: origins}}, key.To)
-	if *days[key.From].Close != local || sources[key.From] != "本地 CSV" ||
-		*days["2026-01-05"].Close != 102 || sources["2026-01-05"] != "Yahoo Finance" || len(days) != 2 {
-		t.Fatalf("backup source must only fill gaps with raw completed prices: %v, %v", days, sources)
+	if candles[0].Close != 100 || candles[1].Date != "2026-01-05" || candles[1].Close != 102 {
+		t.Fatal(candles)
 	}
 }
 
-func TestLEAPSImportAndResearchAPI(t *testing.T) {
-	db, err := openDatabase(filepath.Join(t.TempDir(), "test.db"))
+func TestLEAPSPublicHistory(t *testing.T) {
+	checkLEAPSPublicHistory(t, memberFixture(t, "http://localhost").db)
+}
+
+func TestMySQLSignalHistory(t *testing.T) {
+	store := disposableMySQL(t)
+	for range 2 {
+		auth, err := store.System()
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth.Close()
+	}
+	db, err := store.PublicMarket()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	app := &service{db: db}
+	checkLEAPSPublicHistory(t, db)
+}
+
+func checkLEAPSPublicHistory(t *testing.T, db *sql.DB) {
+	t.Helper()
+	days := leaps.Align(nil, leaps.ReferenceStart, leaps.ReferenceEnd)
+	var stamps []int64
+	var prices []float64
+	var csv strings.Builder
+	csv.WriteString("DATE,OPEN,HIGH,LOW,CLOSE\n")
+	for i, day := range days {
+		price := 100.0
+		if i >= 253 {
+			price = 95 + float64((i-253)%30)/5
+		}
+		dt, _ := time.Parse(time.DateOnly, day.Date)
+		stamps = append(stamps, dt.Add(15*time.Hour).Unix())
+		prices = append(prices, price)
+		fmt.Fprintf(&csv, "%s,30,31,29,30\n", dt.Format("01/02/2006"))
+	}
+	times, _ := json.Marshal(stamps)
+	raw, _ := json.Marshal(prices)
+	payload := fmt.Sprintf(`{"chart":{"result":[{"meta":{"symbol":"SPY","currency":"USD","dataGranularity":"1d"},"timestamp":%s,"indicators":{"quote":[{"close":%s}]}}]}}`, times, raw)
+	var calls atomic.Int32
+	now := quoteTime(leaps.ReferenceEnd)
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		if r.URL.Host == "cdn-api.cboe.com" {
+			return marketResponse(csv.String() + "01/02/2026,22,23,21,22\n"), nil
+		}
+		if r.URL.Host != "query1.finance.yahoo.com" {
+			t.Errorf("unexpected fallback %s", r.URL.Host)
+			return nil, http.ErrNotSupported
+		}
+		from, _ := strconv.ParseInt(r.URL.Query().Get("period1"), 10, 64)
+		if now.Equal(quoteTime(leaps.ReferenceEnd)) {
+			if time.Unix(from, 0).UTC().Format(time.DateOnly) != leaps.ReferenceStart {
+				t.Error("partial initial window", r.URL)
+			}
+			return marketResponse(payload), nil
+		}
+		if time.Unix(from, 0).UTC().Format(time.DateOnly) != "2026-01-02" {
+			t.Error("unexpected incremental range", r.URL)
+		}
+		return dailyResponse("SPY", "Yahoo Finance", "2026-01-02", 102, r)
+	})})
+	quotes.Clock = func() time.Time { return now }
+	app := &service{history: market.NewHistory(quotes, db)}
 	send := func(path, body string, importCSV bool) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		if importCSV {
@@ -75,37 +128,19 @@ func TestLEAPSImportAndResearchAPI(t *testing.T) {
 		}
 		return result
 	}
-	empty := read(`{"localOnly":true}`)
-	if empty.Current != nil || len(empty.Groups[0].Samples) != 0 || empty.Groups[0].Stats[0].Median != nil {
-		t.Fatal("empty research must not contain fabricated prices or statistics")
+	empty := read(`{"mode":"reference","offline":true}`)
+	if empty.Current != nil || empty.Groups[0].Stats[0].Median != nil || calls.Load() != 0 {
+		t.Fatal("empty offline reference must not acquire or invent data")
 	}
-	if response := send(importPath, "date,close\n2000-01-03,101\n2000-01-15,100\n", true); response.Code != http.StatusBadRequest {
-		t.Fatalf("accepted malformed file: %d", response.Code)
+	if send(importPath, "date,close\n2000-01-03,101\n", true).Code != 404 || memberAllowed(importPath, "POST", false) || memberAllowed(importPath, "POST", true) {
+		t.Fatal("manual import still registered")
 	}
-	if result := read(`{"localOnly":true}`); result.Data.CloseCount != 0 {
-		t.Fatal("partially imported a rejected file")
+	if send(researchPath, `{"localOnly":true}`, false).Code != 400 {
+		t.Fatal("obsolete option accepted")
 	}
-	var csv strings.Builder
-	csv.WriteString("date,close,vix\n")
-	days := leaps.Align(nil, leaps.ReferenceStart, leaps.ReferenceEnd)
-	for i, day := range days {
-		price := 100.0
-		if i >= 253 {
-			price = 95 + float64((i-253)%30)/5
-		}
-		fmt.Fprintf(&csv, "%s,%.2f,\n", day.Date, price)
-	}
-	if response := send(importPath, csv.String(), true); response.Code != http.StatusOK {
-		t.Fatalf("import status: %d %s", response.Code, response.Body.String())
-	}
-	for range 2 {
-		if response := send(importPath, "date,vix\n2025-12-31,30\n", true); response.Code != http.StatusOK {
-			t.Fatalf("VIX import status: %d %s", response.Code, response.Body.String())
-		}
-	}
-	result := read(`{"localOnly":true,"coverageGroup":"all","options":{"spot":600,"asOf":"2025-12-31T22:00:00Z","mode":"ask","expirySpot":648},
+	result := read(`{"mode":"reference","coverageGroup":"all","options":{"spot":600,"asOf":"2025-12-31T22:00:00Z","mode":"ask","expirySpot":648},
 	  "quotes":[{"strike":540,"expiration":"2027-01-15","multiplier":100,"bid":106,"ask":108}]}`)
-	if result.Data.CloseCount != len(days) || result.Data.VIXCount != 1 ||
+	if result.Data.CloseCount != len(days) || result.Data.VIXCount != len(days) || result.BuiltinThrough != "" || result.CurrentSource != "Yahoo Finance" ||
 		result.Current == nil || result.Current.Date != "2025-12-31" || result.Current.Close == nil || *result.Current.VIX != 30 ||
 		result.Groups[0].Stats[2].Count != 6034 || result.Groups[0].Samples[6033].Date != "2024-12-26" {
 		t.Fatal("reference calculation did not use persisted source data and coverage")
@@ -114,15 +149,47 @@ func TestLEAPSImportAndResearchAPI(t *testing.T) {
 		result.Options[0].Count != result.Groups[0].Stats[2].Count || result.Options[0].Overlap != 0 {
 		t.Fatalf("option comparison did not use selected year scenarios: %+v", result.Options)
 	}
-	custom := read(`{"localOnly":true,"mode":"custom","from":"2001-01-02","to":"2001-01-05"}`)
+	custom := read(`{"mode":"custom","from":"2001-01-02","to":"2001-01-05"}`)
 	if custom.Groups[0].Stats[0].Count != 4 || custom.Groups[0].Samples[0].Date != "2001-01-02" ||
 		custom.Groups[0].Samples[0].EntryDate != "2001-01-03" {
 		t.Fatalf("custom signal range was not applied: %+v", custom.Groups[0].Samples)
 	}
 	result.Settings.Cooldown = -1
-	body, _ := json.Marshal(leapsRequest{LocalOnly: true, Settings: &result.Settings})
+	body, _ := json.Marshal(leapsRequest{Settings: &result.Settings})
 	if response := send(researchPath, string(body), false); response.Code != http.StatusBadRequest {
 		t.Fatalf("invalid threshold accepted: %d", response.Code)
+	}
+	count := func(want int) {
+		t.Helper()
+		var n int
+		if err := db.QueryRow("SELECT COUNT(*) FROM signal_daily").Scan(&n); err != nil || n != want {
+			t.Fatal("persisted rows", n, want, err)
+		}
+	}
+	count(2 * len(days))
+	// Simulate a restart. Only the DB survives, not the network cache.
+	client := market.NewClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("complete history refetched on restart")
+		return nil, http.ErrNotSupported
+	})})
+	client.Clock = quotes.Clock
+	history := market.NewHistory(client, db)
+	cached := history.Read(context.Background(), now, true)
+	if len(cached.Days) != len(days) || cached.SPY.ByDate[leaps.ReferenceStart].Source != "Yahoo Finance" || cached.VIX.ByDate[leaps.ReferenceEnd].Source != "Cboe VIX" {
+		t.Fatal("public prices or sources lost")
+	}
+	if calls.Load() != 2 {
+		t.Fatal("duplicated backfill", calls.Load())
+	}
+	now = quoteTime("2026-01-02")
+	next := read(`{"mode":"twoYears"}`)
+	if next.Current == nil || next.Current.Date != "2026-01-02" || *next.Current.Close != 102 || *next.Current.VIX != 22 || calls.Load() != 4 {
+		t.Fatal(next.Current, calls.Load())
+	}
+	count(2*len(days) + 2)
+	ref := read(`{"mode":"reference"}`)
+	if ref.Current.Date != leaps.ReferenceEnd || ref.PublicHistory.Target != leaps.ReferenceEnd || ref.PublicHistory.SPYCount != len(days) || ref.PublicHistory.VIXCount != len(days) || calls.Load() != 4 {
+		t.Fatal(ref.Current, ref.PublicHistory, calls.Load())
 	}
 }
 
@@ -153,14 +220,15 @@ func TestSignalHistoryTwoYearsOffline(t *testing.T) {
 			t.Fatalf("window %d got %d", stat.Days, stat.Count)
 		}
 	}
-	if rows, err := market.ReadDays(context.Background(), s.db, a.To); err != nil || len(rows) != 0 {
+	var stored int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM leaps_daily").Scan(&stored); err != nil || stored != 0 {
 		t.Fatal("bundled data leaked into local CSV")
 	}
 	if _, err := db.Exec("INSERT INTO leaps_daily(date,close) VALUES(?,123.45)", a.To); err != nil {
 		t.Fatal(err)
 	}
 	b := read()
-	if b.CurrentSource != "本地 CSV" || *b.Current.Close != 123.45 || b.Current.VIX == nil {
-		t.Fatal("import priority or VIX fill failed")
+	if b.CurrentSource != "内置 SPY 日线" || *b.Current.Close != *a.Current.Close || b.Current.VIX == nil {
+		t.Fatal("legacy workspace price affected signals")
 	}
 }

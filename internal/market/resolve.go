@@ -12,8 +12,9 @@ import (
 )
 
 type Origin struct {
-	Source string `json:"source"`
-	Stale  bool   `json:"stale"`
+	Source    string `json:"source"`
+	Stale     bool   `json:"stale"`
+	collected time.Time
 }
 type Gap struct {
 	Date    string `json:"date"`
@@ -87,7 +88,7 @@ func (c *Client) fetch(ctx context.Context, use, feed string, key Range, need ma
 	if (feed == nasdaq || feed == yahoo) && use != chart {
 		timeout = 3 * time.Second
 	}
-	if feed == yahoo && use == chart {
+	if feed == yahoo && (use == chart || use == study) {
 		timeout = 5 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -126,7 +127,7 @@ func (c *Client) fetch(ctx context.Context, use, feed string, key Range, need ma
 	standard := RecentSPY(asOf)
 	standard.Symbol = key.Symbol
 	ranges := []Range{key}
-	if key != standard && key.To >= standard.From && key.To <= standard.To {
+	if use != study && key != standard && key.To >= standard.From && key.To <= standard.To {
 		ranges = append(ranges, standard)
 	}
 	var best response
@@ -162,6 +163,35 @@ func (c *Client) fetch(ctx context.Context, use, feed string, key Range, need ma
 	}
 	best.problem = failed
 	return best
+}
+
+// Nasdaq returns at most 350 sessions. Stop on failure or throttling, and
+// leave any remaining dates for the next feed or scheduled retry.
+func (c *Client) nasdaqHistory(ctx context.Context, span Range, need map[string]bool, asOf time.Time) response {
+	dates := calendar.Sessions(span.From, span.To)
+	var result response
+	for len(dates) > 0 {
+		n := max(0, len(dates)-350)
+		batch := dates[n:]
+		dates = dates[:n]
+		subset := make(map[string]bool)
+		for _, d := range batch {
+			if need[d] {
+				subset[d] = true
+			}
+		}
+		if len(subset) == 0 {
+			continue
+		}
+		key := Range{"SPY", batch[0], batch[len(batch)-1]}
+		part := c.fetch(ctx, study, nasdaq, key, subset, asOf)
+		result.rows = append(result.rows, part.rows...)
+		result.checked, result.problem = part.checked, part.problem
+		if part.reason != "" || len(part.rows) == 0 || ctx.Err() != nil {
+			break
+		}
+	}
+	return result
 }
 
 func reasonText(code string) string {
@@ -209,6 +239,14 @@ func (c *Client) resolve(ctx context.Context, use string, key Range, dates []str
 	if Source(key.Symbol) == cboe {
 		feeds = []string{cboe}
 	}
+	if use == study {
+		// Yahoo supplies the long raw-close series. Nasdaq limits a response
+		// to 350 rows. Prefer the full Cboe file before paging large gaps.
+		feeds = []string{yahoo, nasdaq, cboe}
+		if len(dates) > 350 {
+			feeds = []string{yahoo, cboe, nasdaq}
+		}
+	}
 	if use == volatility {
 		feeds = []string{vix}
 	}
@@ -242,7 +280,12 @@ func (c *Client) resolve(ctx context.Context, use string, key Range, dates []str
 			out.notes = append(out.notes, "请求超时")
 			break
 		}
-		r := c.fetch(ctx, use, feed, span, need, asOf)
+		var r response
+		if use == study && feed == nasdaq {
+			r = c.nasdaqHistory(ctx, span, need, asOf)
+		} else {
+			r = c.fetch(ctx, use, feed, span, need, asOf)
+		}
 		ttl := requestKey{feed: feed}.ttl()
 		if Source(key.Symbol) == cboe {
 			ttl = 30 * time.Minute
@@ -270,7 +313,7 @@ func (c *Client) resolve(ctx context.Context, use string, key Range, dates []str
 				}
 				continue
 			}
-			x := candidate{o, Origin{feed, now.Sub(o.acquired) >= ttl}, ttl}
+			x := candidate{o, Origin{Source: feed, Stale: now.Sub(o.acquired) >= ttl, collected: o.acquired}, ttl}
 			if use == valuation && !x.Stale && out.save[d].Source == "" {
 				out.save[d] = x
 			}

@@ -26,3 +26,17 @@ func TestCrossYear(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestNextClose(t *testing.T) {
+	for stamp, want := range map[string]string{
+		"2025-11-27T19:00:00Z": "2025-11-28T18:00:00Z",
+		"2025-11-28T18:00:00Z": "2025-12-01T21:00:00Z",
+		"2025-12-31T21:00:00Z": "2026-01-02T21:00:00Z",
+		"2026-03-06T21:00:00Z": "2026-03-09T20:00:00Z",
+	} {
+		now, _ := time.Parse(time.RFC3339, stamp)
+		if got := NextClose(now).UTC().Format(time.RFC3339); got != want {
+			t.Errorf("%s: got %s, want %s", stamp, got, want)
+		}
+	}
+}
