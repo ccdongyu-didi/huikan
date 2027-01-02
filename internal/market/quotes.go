@@ -22,6 +22,13 @@ type Range struct {
 	Symbol, From, To string
 }
 
+type quoteHTTPError struct {
+	feed   string
+	status int
+}
+
+func (e quoteHTTPError) Error() string { return fmt.Sprintf("%s HTTP %d", e.feed, e.status) }
+
 type cachedCandles struct {
 	candles []Candle
 	fetched time.Time
@@ -63,7 +70,7 @@ func (c *Client) ChartCandles(parent context.Context, key Range, now time.Time) 
 			return complete, "Yahoo Finance", false, nil
 		}
 		if len(complete) == 0 && len(candles) == 0 && parent.Err() == nil {
-			equities, cached, cboeErr := c.cboeChart(parent, key, now)
+			equities, cached, cboeErr := c.cboeEquityCandles(parent, key, now)
 			if cboeErr == nil {
 				return equities, "Cboe", cached, nil
 			}
@@ -177,7 +184,7 @@ func fetchMarketCandles(ctx context.Context, client *http.Client, key Range, ass
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Nasdaq HTTP %d", response.StatusCode)
+		return nil, quoteHTTPError{"Nasdaq", response.StatusCode}
 	}
 	return DecodeMarketCandles(io.LimitReader(response.Body, 1<<20), symbol)
 }
@@ -210,7 +217,7 @@ func fetchCboeCandles(ctx context.Context, client *http.Client, key Range) ([]Ca
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Cboe HTTP %d", response.StatusCode)
+		return nil, quoteHTTPError{"Cboe", response.StatusCode}
 	}
 	body := io.LimitReader(response.Body, 4<<20)
 	if Source(key.Symbol) == "Cboe" {
@@ -244,7 +251,9 @@ func completeCandle(c Candle) bool {
 	return c.Low > 0 && c.Low <= min(c.Open, c.Close) && c.High >= max(c.Open, c.Close)
 }
 
-func (c *Client) cboeChart(parent context.Context, key Range, now time.Time) ([]Candle, bool, error) {
+// Chart and valuation callers both cap the range at a completed session.
+// Keep this cache separate from Nasdaq so a retry cannot mislabel the feed.
+func (c *Client) cboeEquityCandles(parent context.Context, key Range, now time.Time) ([]Candle, bool, error) {
 	c.cboe.Lock()
 	entry, exists := c.cboe.entries[key]
 	c.cboe.Unlock()

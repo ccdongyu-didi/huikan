@@ -3,7 +3,9 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"math"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -244,6 +246,59 @@ func TestStressSelectsSnapshotUnderlyings(t *testing.T) {
 	}
 }
 
+func TestStressCboeSameSessionAfterTwoProviderFailures(t *testing.T) {
+	s, day := stressFixture(t)
+	for id := range day.Positions {
+		stressFill(t, s, "A", day.Date, id, id, "C", "100")
+	}
+	t.Setenv("NO_PROXY", "*")
+	var yahoo, cboe int
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "api.nasdaq.com":
+			return nil, io.ErrUnexpectedEOF
+		case "query1.finance.yahoo.com":
+			yahoo++
+			if deadline, ok := r.Context().Deadline(); !ok || time.Until(deadline) > 4*time.Second {
+				t.Error("Yahoo request did not reserve time for Cboe")
+			}
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+		case "cdn.cboe.com":
+			cboe++
+			if !strings.HasSuffix(r.URL.Path, "/SPY.json") {
+				t.Fatal(r.URL.Path)
+			}
+			const body = `{"symbol":"SPY","data":[
+				{"date":"2025-12-19","open":110,"high":120,"low":100,"close":115},
+				{"date":"2025-12-18","open":98,"high":104,"low":95,"close":100},
+				{"date":"2025-12-17","open":96,"high":103,"low":93,"close":99}
+			]}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}
+		t.Fatal("unexpected provider", r.URL.Host)
+		return nil, io.ErrUnexpectedEOF
+	})})
+	read := func() {
+		t.Helper()
+		w := serveAPI(t, s, "GET", "/api/risk/stress?account=A&view=heatmap&days=30&path=linear", "")
+		var a accountStress
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &a) != nil || a.Date != day.Date ||
+			a.Source != "Cboe" || a.Spot != 100 || a.Covered != 4 || len(a.Columns) == 0 || a.Columns[0].Date != day.Date {
+			t.Fatalf("status=%d date=%s source=%s spot=%v covered=%d message=%s", w.Code, a.Date, a.Source, a.Spot, a.Covered, a.Message)
+		}
+	}
+	read()
+	if yahoo != 1 || cboe != 1 {
+		t.Fatalf("Yahoo requests=%d Cboe requests=%d", yahoo, cboe)
+	}
+	var n int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM market_closes WHERE symbol='SPY' AND source='Cboe'").Scan(&n); err != nil || n != 2 {
+		t.Fatal("expected only completed candles within the requested range", n, err)
+	}
+	mockOfflineQuotes(t)
+	read()
+}
+
 func TestStressFallbackUsesPersistedSession(t *testing.T) {
 	s, d := stressFixture(t)
 	for id := range d.Positions {
@@ -258,7 +313,7 @@ func TestStressFallbackUsesPersistedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := market.NewRange("SPY", "2025-11-19", latest.Date)
-	mockQuotes(t, snapshotHTTP)
+	mockOfflineQuotes(t)
 	for _, cache := range []*market.CandleCache{&quotes.Primary, &quotes.Yahoo} {
 		cache.Store(key, []spyCandle{{Date: d.Date, Close: 100}}, time.Now())
 	}

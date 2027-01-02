@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net/http"
 	"regexp"
 	"time"
 
@@ -58,6 +59,13 @@ func (s Store) SessionClose(ctx, network context.Context, symbol, date string) (
 	cancel()
 	use := func(rows []Candle, feed string, fetchErr error) (float64, string) {
 		if fetchErr != nil {
+			var status quoteHTTPError
+			switch {
+			case errors.As(fetchErr, &status) && status.status == http.StatusTooManyRequests:
+				return 0, feed + " 请求受限（HTTP 429）"
+			case errors.Is(fetchErr, context.DeadlineExceeded):
+				return 0, feed + " 请求超时"
+			}
 			return 0, feed + " 请求失败"
 		}
 		// Store the whole completed range, even when the requested session is missing.
@@ -77,13 +85,24 @@ func (s Store) SessionClose(ctx, network context.Context, symbol, date string) (
 		return price, reason, nil
 	}
 	if Source(symbol) == "Nasdaq" {
-		candles, err := s.Client.YahooCandles(network, key)
-		price, backup := use(candles, "Yahoo Finance", err)
+		// Reserve up to four seconds of the shared ten-second valuation
+		// budget for Cboe, even if both earlier providers stall.
+		yahooCtx, stop := context.WithTimeout(network, 3*time.Second)
+		daily, yahooErr := s.Client.YahooCandles(yahooCtx, key)
+		stop()
+		price, backup := use(daily, "Yahoo Finance", yahooErr)
 		if price > 0 {
 			return price, backup, nil
 		}
 		reason += "，" + backup
-		if symbol == "SPY" && date == calendar.CompletedSession(now) {
+		equities, _, cboeErr := s.Client.cboeEquityCandles(network, key, now)
+		price, backup = use(equities, "Cboe", cboeErr)
+		if price > 0 {
+			return price, backup, nil
+		}
+		reason += "，" + backup
+		if symbol == "SPY" && date == calendar.CompletedSession(now) &&
+			!errors.Is(yahooErr, quoteHTTPError{"Yahoo Finance", http.StatusTooManyRequests}) {
 			if previous, err := s.Client.yahooSPYPreviousClose(network, date, time.Now()); err == nil {
 				price, source := use([]Candle{{Date: date, Close: previous}}, "Yahoo Finance 昨收", nil)
 				return price, source, nil
@@ -103,10 +122,15 @@ func (s Store) SaveCloses(ctx context.Context, key Range, rows []Candle, source 
 		return err
 	}
 	defer tx.Rollback()
+	// Saving a whole response must not downgrade a better close on another
+	// session. Apply the same decision to the price and its attribution.
+	const replace = `incoming.source='Nasdaq'
+ OR (incoming.source='Yahoo Finance' AND market_closes.source IN ('Yahoo Finance','Cboe','Yahoo Finance 昨收'))
+ OR (incoming.source='Cboe' AND market_closes.source IN ('Cboe','Yahoo Finance 昨收'))`
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO market_closes(symbol,session,close,source) VALUES(?,?,?,?)
 	AS incoming ON DUPLICATE KEY UPDATE
-close=CASE WHEN incoming.source!='Yahoo Finance 昨收' AND (market_closes.source IN ('Yahoo Finance','Yahoo Finance 昨收') OR incoming.source!='Yahoo Finance') THEN incoming.close ELSE market_closes.close END,
-source=CASE WHEN incoming.source!='Yahoo Finance 昨收' AND (market_closes.source IN ('Yahoo Finance','Yahoo Finance 昨收') OR incoming.source!='Yahoo Finance') THEN incoming.source ELSE market_closes.source END`)
+close=CASE WHEN `+replace+` THEN incoming.close ELSE market_closes.close END,
+source=CASE WHEN `+replace+` THEN incoming.source ELSE market_closes.source END`)
 	if err != nil {
 		return err
 	}

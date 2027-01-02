@@ -186,7 +186,7 @@ func pmccPositionFixture(t *testing.T) (*service, string, func(string, string) *
 }
 
 func TestPMCCPositionImportUpdatesExistingStrategy(t *testing.T) {
-	mockQuotes(t, snapshotHTTP)
+	mockOfflineQuotes(t)
 	app, snapshot, submit := pmccPositionFixture(t)
 	target := latestCompletedSession()
 	date, _ := time.Parse(time.DateOnly, target)

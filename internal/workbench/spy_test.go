@@ -195,9 +195,13 @@ func checkMarketStore(t *testing.T, s *service) {
 		wantSource  string
 	}{
 		{"Yahoo Finance 昨收", 100, 100, "Yahoo Finance 昨收"},
+		{"Cboe", 100.5, 100.5, "Cboe"},
+		{"Yahoo Finance 昨收", 99, 100.5, "Cboe"},
 		{"Yahoo Finance", 101, 101, "Yahoo Finance"},
+		{"Cboe", 99, 101, "Yahoo Finance"},
 		{"Yahoo Finance 昨收", 99, 101, "Yahoo Finance"},
 		{"Nasdaq", 102, 102, "Nasdaq"},
+		{"Cboe", 99, 102, "Nasdaq"},
 		{"Yahoo Finance", 103, 102, "Nasdaq"},
 	} {
 		rows := []market.Candle{{Date: date, Close: tc.price}, {Date: "2025-12-17", Close: 50}, {Date: "2025-12-19", Close: 0}, {Date: "2025-12-20", Close: 88}}
@@ -237,6 +241,78 @@ func mockQuotes(t *testing.T, client *http.Client) {
 	old := quotes
 	quotes = market.NewClient(client)
 	t.Cleanup(func() { quotes = old })
+}
+
+// Tests with deliberate gaps in both caches must not consult a live provider.
+func mockOfflineQuotes(t *testing.T) {
+	t.Helper()
+	t.Setenv("NO_PROXY", "*")
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, io.ErrUnexpectedEOF
+	})})
+}
+
+func TestSessionCloseCboeRequiresMatchingSession(t *testing.T) {
+	t.Setenv("NO_PROXY", "*")
+	ctx := context.Background()
+	const date = "2025-12-18"
+	for _, tc := range []struct {
+		name, body string
+		want       float64
+	}{
+		{"same day", `{"symbol":"MSFT","data":[{"date":"2025-12-18","open":101,"high":104,"low":99,"close":102}]}`, 102},
+		{"another symbol", `{"symbol":"SPY","data":[{"date":"2025-12-18","open":101,"high":104,"low":99,"close":102}]}`, 0},
+		{"partial candle", `{"symbol":"MSFT","data":[{"date":"2025-12-18","open":101,"high":104,"close":102}]}`, 0},
+		{"previous day", `{"symbol":"MSFT","data":[{"date":"2025-12-17","open":101,"high":104,"low":99,"close":102}]}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := stressFixture(t)
+			mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host != "cdn.cboe.com" || !strings.HasSuffix(r.URL.Path, "/MSFT.json") {
+					t.Fatal(r.URL)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})})
+			// Both providers returned valid ranges but neither covers this session.
+			key := market.NewRange("MSFT", "2025-11-18", date)
+			for _, cache := range []*market.CandleCache{&quotes.Primary, &quotes.Yahoo} {
+				cache.Store(key, []spyCandle{{Date: "2025-12-17", Close: 100}}, time.Now())
+			}
+			price, source, err := s.marketStore().SessionClose(ctx, ctx, "MSFT", date)
+			if price != tc.want || (err == nil) != (tc.want > 0) || (tc.want > 0 && source != "Cboe") {
+				t.Fatal(price, source, err)
+			}
+			var stored int
+			if err := s.db.QueryRow("SELECT COUNT(*) FROM market_closes WHERE symbol='MSFT' AND session=?", date).Scan(&stored); err != nil || (stored == 1) != (tc.want > 0) {
+				t.Fatal(stored, err)
+			}
+			if price, source, err := s.marketStore().SessionClose(ctx, ctx, "MSFT", "2025-12-17"); err != nil || price != 100 || source != "Nasdaq" {
+				t.Fatal("lower-priority range replaced a stored close", price, source, err)
+			}
+		})
+	}
+}
+
+func TestSessionCloseDoesNotRetryRateLimitedYahoo(t *testing.T) {
+	t.Setenv("NO_PROXY", "*")
+	s, _ := stressFixture(t)
+	yahoo := 0
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "query1.finance.yahoo.com":
+			yahoo++
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+		case "cdn.cboe.com":
+			return nil, context.DeadlineExceeded
+		}
+		return nil, io.ErrUnexpectedEOF
+	})})
+	ctx := context.Background()
+	price, _, err := s.marketStore().SessionClose(ctx, ctx, "SPY", latestCompletedSession())
+	if err == nil || price != 0 || yahoo != 1 || !strings.Contains(err.Error(), "Yahoo Finance 请求受限（HTTP 429）") ||
+		!strings.Contains(err.Error(), "Cboe 请求超时") || strings.Contains(err.Error(), "https://") {
+		t.Fatal(price, err, yahoo)
+	}
 }
 
 func TestChartCboeEquityFallback(t *testing.T) {

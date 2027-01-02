@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -63,7 +62,7 @@ func (c *Client) YahooCandles(ctx context.Context, key Range) ([]Candle, error) 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Yahoo Finance HTTP %d", response.StatusCode)
+		return nil, quoteHTTPError{"Yahoo Finance", response.StatusCode}
 	}
 	candles, err := ReadYahooFallbackCloses(io.LimitReader(response.Body, 1<<20), key)
 	if err != nil {
@@ -141,7 +140,7 @@ func (c *Client) yahooSPYPreviousClose(ctx context.Context, target string, now t
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("Yahoo Finance HTTP %d", resp.StatusCode)
+		return 0, quoteHTTPError{"Yahoo Finance", resp.StatusCode}
 	}
 	return ReadSPYPreviousClose(io.LimitReader(resp.Body, 1<<20), target, now)
 }
