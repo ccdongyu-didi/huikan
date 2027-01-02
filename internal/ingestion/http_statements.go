@@ -20,7 +20,7 @@ func (s *Service) SyncIBKRNAV(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		if err := s.commitDirect(r.Context(), "nav", navProof(points), func(tx *sql.Tx) error { return accounts.WriteNAV(r.Context(), tx, points) }); err != nil {
+		if err := s.commitDirect(r.Context(), "nav", navProof(points), func(tx *sql.Tx, _ *TradeChanges) error { return accounts.WriteNAV(r.Context(), tx, points) }); err != nil {
 			log.Printf("save IBKR NAV: %v", err)
 			httpx.WriteError(w, http.StatusInternalServerError, "净值保存失败，请重试")
 			return
@@ -77,7 +77,7 @@ func (s *Service) SyncIBKRCashFlow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var days int
-		err = s.commitDirect(r.Context(), "cash", cashProof(periods), func(tx *sql.Tx) error {
+		err = s.commitDirect(r.Context(), "cash", cashProof(periods), func(tx *sql.Tx, _ *TradeChanges) error {
 			var e error
 			days, e = accounts.WriteCashFlow(r.Context(), tx, periods)
 			return e

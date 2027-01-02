@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"os"
@@ -92,6 +93,9 @@ func TestMySQL(t *testing.T) {
 	if err = accounts.SaveNAV(context.Background(), app.db, []accounts.NAVPoint{{Account: "test", Currency: "USD", Date: "2026-01-01", NAV: 100}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := initializeReview(db); err != nil {
+		t.Fatal(err)
+	}
 	checkIBKRBatchImport(t, db)
 	for _, path := range []string{"/api/ibkr/sources", "/api/ibkr/runs", "/api/ibkr/coverage", "/api/risk", "/api/risk/budget?account=DEMO&currency=USD"} {
 		r := serveAPI(t, demo, "GET", path, "")
@@ -134,15 +138,30 @@ func TestMySQLMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = a.Switch(user); err != nil {
+		t.Fatal(err)
+	}
+	user, err = a.Resolve(key)
+	if err != nil || user.Demo {
+		t.Fatal("expected personal space", err)
+	}
+	schedule, err := a.ScheduleFor(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.ChangeSchedule(context.Background(), schedule, "old-grant", 1); err != nil {
+		t.Fatal(err)
+	}
+	checkRowCount(t, auth, "ibkr_schedule_index", 1)
+	// Even rows that look like public prices cannot be trusted on migration.
+	if _, err = auth.Exec("INSERT INTO signal_daily VALUES('SPY','2000-01-03',999,'Yahoo Finance',?)", quoteTime("2000-01-03").UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(filepath.Dir(path), "workspaces", user.MemberFolder())
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	personal := filepath.Join(dir, "personal.db")
-	// Even rows that look like public prices cannot be trusted on migration.
-	if _, err = auth.Exec("INSERT INTO signal_daily VALUES('SPY','2000-01-03',999,'Yahoo Finance',?)", quoteTime("2000-01-03").UnixMilli()); err != nil {
-		t.Fatal(err)
-	}
 	// Legacy system databases have visits but no browser attribution.
 	if _, err = auth.Exec("DROP TABLE guest_visit_visitors"); err != nil {
 		t.Fatal(err)
@@ -173,6 +192,15 @@ func TestMySQLMigration(t *testing.T) {
 	if _, err = db.Exec("DROP TABLE ibkr_flex_config"); err != nil {
 		t.Fatal(err)
 	} // legacy SQLite predates Flex storage
+	// No review lock may be seeded by DDL before the original five-column archive is copied.
+	for _, table := range []string{"ibkr_trade_execution_refs", "review_group_members", "review_groups", "review_group_pending", "review_group_state"} {
+		if _, err = db.Exec("DROP TABLE " + table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(`INSERT INTO ibkr_trade_executions VALUES ('legacy','A','1','2025-01-01','{}')`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = db.Exec("DROP TABLE closing_notes"); err != nil {
 		t.Fatal(err)
 	}
@@ -195,6 +223,7 @@ func TestMySQLMigration(t *testing.T) {
 	if _, err = source.Exec("DROP TABLE unknown_legacy"); err != nil {
 		t.Fatal(err)
 	}
+	before := seedLegacyPersonalReview(t, source)
 	source.Close()
 	if err = migration.Copy(s, path, system); err != nil {
 		t.Fatal(err)
@@ -227,8 +256,13 @@ func TestMySQLMigration(t *testing.T) {
 		}
 		var n int
 		err = target.QueryRow("SELECT COUNT(*) FROM trades").Scan(&n)
+		if !demo {
+			checkRowCount(t, target, "review_group_state", 0)
+			checkRowCount(t, target, "ibkr_trade_execution_refs", 0)
+			interruptReviewIndex(t, target)
+		}
 		target.Close()
-		if err != nil || demo && n != 12 || !demo && n != 0 {
+		if err != nil || demo && n != 12 || !demo && n != 4 {
 			t.Fatal(name, n, err)
 		}
 	}
@@ -238,6 +272,16 @@ func TestMySQLMigration(t *testing.T) {
 	}
 	defer dest.Close()
 	var n int
+	checkRowCount(t, dest, "review_group_state", 0)
+	checkRowCount(t, dest, "ibkr_trade_execution_refs", 0)
+	checkRowCount(t, auth, "ibkr_schedule_index", 0)
+	for restart := 0; restart < 2; restart++ {
+		checkMigratedPersonalReview(t, s, auth, dest, key, before)
+		checkRowCount(t, dest, "review_group_state WHERE scope_key='lock'", 1)
+		checkRowCount(t, dest, "ibkr_trade_execution_refs", 1)
+		checkRowCount(t, dest, "review_groups", 0)
+		checkRowCount(t, dest, "trades", 12)
+	}
 	if err = dest.QueryRow("SELECT COUNT(*) FROM ibkr_flex_config").Scan(&n); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
@@ -262,6 +306,9 @@ func TestMySQLIngestion(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer gap.Close()
+			if err := initializeReview(gap); err != nil {
+				t.Fatal(err)
+			}
 			checkTradeBackfill(t, db, gap)
 		}},
 		{"resume", checkRefreshHistory},
@@ -274,6 +321,9 @@ func TestMySQLIngestion(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
+			if err := initializeReview(db); err != nil {
+				t.Fatal(err)
+			}
 			tc.check(t, db)
 		})
 	}
@@ -343,5 +393,131 @@ func TestMySQLScheduleUpgrade(t *testing.T) {
 		checkRowCount(t, db, "ibkr_sync_attempts", 1)
 		db.Close()
 		sys.Close()
+	}
+}
+
+func TestMySQLReviewIndexes(t *testing.T) {
+	store := disposableMySQL(t)
+	db, err := store.Workspace("reviewidx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	check := func() {
+		t.Helper()
+		for name, want := range map[string]string{"trades_review_date": "trade_date,ibkr_close_id", "trades_review_closing": "ibkr_close_id"} {
+			var got string
+			if err := db.QueryRow("SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='trades' AND INDEX_NAME=?", name).Scan(&got); err != nil || got != want {
+				t.Fatal(got, err)
+			}
+		}
+	}
+	check()
+	s := &service{db: db}
+	putReviewLot(t, s, "lot", "close", "A", reviewDay)
+	reviewExec(t, s, "ALTER TABLE trades DROP INDEX trades_review_date, DROP INDEX trades_review_closing")
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			other, err := store.Workspace("reviewidx")
+			if err == nil {
+				err = other.Close()
+			}
+			done <- err
+		}()
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check()
+	again, err := store.Workspace("reviewidx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	checkRowCount(t, again, "trades WHERE id='lot'", 1)
+	checkRowCount(t, again, "review_group_state", 0)
+	check()
+}
+
+// A local Compose install has CREATE and REFERENCES, but no ALTER or INDEX.
+// Exercise an old table with the runtime privileges instead of the test owner.
+func TestMySQLReviewIndexPermissions(t *testing.T) {
+	store := disposableMySQL(t)
+	if os.Getenv("MYSQL_USER") != "root" {
+		t.Skip("requires a disposable MySQL test owner to provision a restricted user")
+	}
+	const suffix = "reviewlimited"
+	db, err := store.Workspace(suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	admin := &service{db: db}
+	reviewExec(t, admin, "ALTER TABLE trades DROP INDEX trades_review_date, DROP INDEX trades_review_closing")
+	reviewExec(t, admin, "DROP TABLE review_group_pending")
+	name, err := store.DatabaseName(suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := os.Getenv("MYSQL_PREFIX") + "_limited"
+	var secret [24]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		t.Fatal(err)
+	}
+	password := fmt.Sprintf("%x", secret)
+	login := "'" + user + "'@'%'"
+	if _, err = db.Exec("CREATE USER " + login + " IDENTIFIED BY '" + password + "'"); err != nil {
+		t.Fatal(err)
+	}
+	defer reviewExec(t, admin, "DROP USER "+login)
+	scope := "`" + strings.ReplaceAll(name, "_", "\\_") + "`.*"
+	reviewExec(t, admin, "GRANT CREATE, SELECT, INSERT, UPDATE, DELETE, REFERENCES ON "+scope+" TO "+login)
+	t.Setenv("MYSQL_USER", user)
+	t.Setenv("MYSQL_PASSWORD", password)
+	limited, err := mysqlstore.New(os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() *service {
+		t.Helper()
+		conn, err := limited.Workspace(suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = initializeReview(conn); err != nil {
+			conn.Close()
+			t.Fatal(err)
+		}
+		return &service{db: conn}
+	}
+	s := open()
+	defer s.db.Close()
+	d := seedManualDay(t, s, "a", "b")
+	groupCall(t, s, "PUT", adjustment(d, d.Singles), 200)
+	const indexes = "information_schema.statistics WHERE table_schema=DATABASE() AND table_name='trades' AND index_name IN ('trades_review_date','trades_review_closing')"
+	reopen := func() {
+		t.Helper()
+		again := open()
+		defer again.db.Close()
+		if got := getReviewDay(t, again, reviewDay); len(got.Groups) != 1 || len(got.Groups[0].Members) != 2 {
+			t.Fatal("reopening the workspace changed the saved group")
+		}
+	}
+	reopen()
+	checkRowCount(t, db, indexes, 0)
+
+	// An installer with just INDEX in addition can finish the upgrade later.
+	reviewExec(t, admin, "GRANT INDEX ON "+scope+" TO "+login)
+	reopen()
+	checkRowCount(t, db, indexes, 3)
+	reviewExec(t, admin, "ALTER TABLE trades DROP INDEX trades_review_date, ADD INDEX trades_review_date (ibkr_close_id)")
+	if bad, err := limited.Workspace(suffix); err == nil {
+		bad.Close()
+		t.Fatal("accepted a mismatched index definition")
+	} else if !strings.Contains(err.Error(), "trades_review_date") {
+		t.Fatal(err)
 	}
 }

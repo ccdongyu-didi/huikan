@@ -96,6 +96,17 @@ func TestMemberIsolation(t *testing.T) {
 	patchNote := func(user, scope string, want int) {
 		t.Helper()
 		r := httptest.NewRequest("PATCH", base+trades+"/identical", strings.NewReader(`{"note":"个人笔记"}`))
+		if want == 204 {
+			var rows []ratedTrade
+			if err := json.Unmarshal(call(user, scope, trades, "", 200).Body.Bytes(), &rows); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range rows {
+				if row.ID == "identical" {
+					r.Header.Set("X-Trade-Target", row.TradeTarget)
+				}
+			}
+		}
 		r.Header.Set("Origin", base)
 		r.Header.Set("X-Workspace", scope)
 		r.AddCookie(&http.Cookie{Name: a.cookieName(), Value: user})
@@ -182,10 +193,20 @@ func TestMemberIsolation(t *testing.T) {
 		call(user, "", "/api/import/ibkr/sync", "{}", 403)
 		call(user, "", "/api/admin/invites", "{}", 403)
 	}
+	const groupDay = groupsPath + "?date=2025-01-06"
+	call("", "", groupDay, "", 401)
+	call(one, "", groupDay, "", 403)
+	call(one, "2-false", groupDay, "{}", 405)
+	if w := call(one, "3-false", groupDay, "", 409); w.Header().Get("X-Workspace-Changed") != "1" {
+		t.Fatal("missing workspace signal")
+	}
 	patchNote(one, "2-true", 409)
 	patchNote(one, "2-false", 204)
 	for user, asset := range map[string]string{one: "ONE", two: "TWO"} {
 		scope := map[string]string{one: "2-false", two: "3-false"}[user]
+		if got := call(user, scope, groupDay, "", 200).Body.String(); !strings.Contains(got, `"asset":"`+asset+`"`) || strings.Count(got, `"ref":"trade:identical"`) != 1 {
+			t.Fatal(got)
+		}
 		if got := call(user, scope, trades, "", 200).Body.String(); strings.Contains(got, "个人笔记") != (user == one) {
 			t.Fatal("review note outside its workspace")
 		}
@@ -200,6 +221,8 @@ func TestMemberIsolation(t *testing.T) {
 	}
 	a.members.Close()
 	call(one, "2-false", sw, "{}", 204)
+	call(one, "2-true", groupDay, "", 403)
+	call(one, "2-false", groupDay, "", 409)
 	checkDemo()
 	call(one, "2-true", sw, "{}", 204)
 	if got := call(one, "", trades, "", 200).Body.String(); !strings.Contains(got, "ONE") || strings.Contains(got, "TWO") {
@@ -208,6 +231,7 @@ func TestMemberIsolation(t *testing.T) {
 }
 
 func TestMemberBrowser(t *testing.T) {
+	t.Setenv("HUIKAN_REVIEW_GROUPS", "1")
 	mockSharedAgent(t)
 	runMemberBrowser(t, "member.browser.cjs")
 }

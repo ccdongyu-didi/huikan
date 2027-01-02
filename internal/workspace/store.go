@@ -102,7 +102,10 @@ func (m *Store[T]) open(name string, demo bool, folder, guestDate string, schedu
 		return s.service, nil
 	}
 	connect := m.connect
-	if scheduled && m.Existing != nil {
+	if scheduled {
+		if m.Existing == nil {
+			return nil, errors.New("缺少已有个人空间连接器")
+		}
 		connect = m.Existing
 	}
 	db, err := connect(name)

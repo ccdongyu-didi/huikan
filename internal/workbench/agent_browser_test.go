@@ -71,7 +71,7 @@ func chartBrowserServer(s *service, extraAPIs ...string) *httptest.Server {
 		case "/assets/session.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			w.Write(sessionJS)
-		case "/api/health", "/api/trades", "/api/trade-chain", "/api/agent":
+		case tradeViewPath, "/api/health", "/api/trades", "/api/trade-chain", "/api/agent":
 			s.handleAPI(w, r.WithContext(context.WithValue(r.Context(), sessionUserKey{}, int64(1))))
 		default:
 			if strings.HasPrefix(r.URL.Path, "/api/trades/") || slices.Contains(extraAPIs, r.URL.Path) {

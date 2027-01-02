@@ -56,6 +56,17 @@ func (t Trade) ClosingLot() Lot {
 	return item
 }
 
+// WithDates supplies timing details only to analytical consumers.
+func (lot Lot) WithDates() Lot {
+	if n, ok := calendarDays(lot.OpenDate, lot.Date); ok {
+		lot.HoldingDays = &n
+	}
+	if n, ok := calendarDays(lot.OpenDate, lot.Expiration); ok {
+		lot.OpenDTE = &n
+	}
+	return lot
+}
+
 func (lot Lot) Key() string {
 	if lot.CloseID != "" {
 		return "close:" + lot.CloseID
@@ -82,13 +93,7 @@ func GroupClosings(lots []Lot) ([]Closing, map[string]string) {
 		closing := &closings[index]
 		closing.Quantity += lot.Quantity
 		closing.NetPnL += lot.NetPnL
-		if days, ok := calendarDays(lot.OpenDate, lot.Date); ok {
-			lot.HoldingDays = &days
-		}
-		if days, ok := calendarDays(lot.OpenDate, lot.Expiration); ok {
-			lot.OpenDTE = &days
-		}
-		closing.Lots = append(closing.Lots, lot)
+		closing.Lots = append(closing.Lots, lot.WithDates())
 	}
 	for i := range closings {
 		closing := &closings[i]

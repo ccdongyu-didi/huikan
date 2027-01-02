@@ -127,6 +127,7 @@ function journalDrafts({ saveJournalNote, reviewTradeKey, showToast, onChange, o
 }
 
 function setupJournal({
+  statistics,
   $,
   apiRequest,
   escapeHTML: esc,
@@ -140,6 +141,7 @@ function setupJournal({
   saveRating,
   ratingOptions,
   savingRatings,
+  ratingDraft,
   openTagEditor,
   demo,
   openModal,
@@ -147,8 +149,9 @@ function setupJournal({
   showToast,
   spySymbolPattern,
   getState,
-  groupClosedTrades,
+  transactionRows,
   showChart,
+  groups,
 }) {
   const root = $("#log-view"),
     archive = $("#calendar-view"),
@@ -166,7 +169,7 @@ function setupJournal({
           ),
         ].join("\n")
       : trade.note || "");
-  const contract = (t) =>
+  const contract = (t) => t.group ? t.members.length + " 次平仓" :
     hasOptionDetails(t) ? `${t.strike} ${t.optionType === "put" ? "Put" : "Call"}` : "旧版记录";
   const pnlText = (value) =>
     value == null ? "—" : (value >= 0.005 ? "+" : "") + money(Math.abs(value) < 0.005 ? 0 : value);
@@ -176,24 +179,27 @@ function setupJournal({
   let page = "",
     rows = [],
     key = "",
+    showMember = false, parent,
     current,
     onlyUnrated = false,
     revealed = false;
   let replay, statusTimer, focusSearch = false;
+  const draftKey = t => t && JSON.stringify([keyOf(t), t.tradeTarget || ""]);
   const drafts = journalDrafts({
     saveJournalNote,
-    reviewTradeKey: keyOf,
+    reviewTradeKey: draftKey,
     showToast,
     onChange: paintSaveStatus,
     onError: (id, trade) => {
-      if (id !== key || page !== "journal") showToast(`${trade.asset} 笔记未保存，请在日志中重试。`);
+      if (id !== draftKey(current) || page !== "journal") showToast(`${trade.asset} 笔记未保存，请在日志中重试。`);
     },
   });
   const calendar = createReviewCalendar({
+    statistics,
     archive,
     rows: () => rows,
     esc,
-    note: (trade) => drafts.get(keyOf(trade))?.value ?? noteOf(trade),
+    note: (trade) => drafts.get(draftKey(trade))?.value ?? noteOf(trade),
     keyOf,
     contract,
     pnlText,
@@ -203,6 +209,7 @@ function setupJournal({
     calcPnl,
     localDateString,
     demo,
+    groups,
     open: (tradeKey) => {
       select(tradeKey);
       navigateView("journal");
@@ -210,19 +217,25 @@ function setupJournal({
   });
 
   function readRows() {
-    rows = groupClosedTrades(getState().trades).sort((a, b) => b.date.localeCompare(a.date));
-    current = rows.find((t) => keyOf(t) === key) || rows[0];
+    rows = transactionRows().sort((a, b) => b.date.localeCompare(a.date));
+    const find = ref => rows.find(t => keyOf(t) === ref || t.group?.members.includes(ref));
+    const row = find(key) || (current?.group && find(current.group.members[0])) || rows[0];
+    parent = showMember && row?.group?.members.includes(key) ? row : null;
+    if (parent) rows = [parent.members.find(m => keyOf(m) === key)];
+    current = parent ? rows[0] : row;
     key = current ? keyOf(current) : "";
   }
-  function select(next) {
+  function select(next, single = false) {
+    showMember = single;
     key = next;
     onlyUnrated = false;
   }
   function enter(next) {
-    if (page === "journal") drafts.flush(key);
+    if (page === "journal") drafts.flush(draftKey(current));
     replay?.destroy();
     replay = undefined;
     page = next;
+    if (page !== "journal") showMember = false;
     if (page !== "calendar") focusSearch = false;
     if (page !== "journal") root.replaceChildren();
     if (page !== "calendar") archive.replaceChildren();
@@ -267,10 +280,10 @@ function setupJournal({
     if (page !== "journal" || !$("#note-status")) return;
     const failed = drafts.failed();
     const recover = $("#journal-recover");
-    recover.hidden = !failed || failed === key;
-    if (id !== key) return;
+    recover.hidden = !failed || failed === draftKey(current);
+    if (id !== draftKey(current)) return;
     const status = $("#note-status"),
-      draft = drafts.get(key);
+      draft = drafts.get(id);
     clearTimeout(statusTimer);
     status.textContent = draft?.error
       ? `未保存 · ${draft.error}`
@@ -299,7 +312,7 @@ function setupJournal({
   if (window.ResizeObserver) new ResizeObserver(fitNote).observe(root);
   function bindNote(t) {
     const field = $("#words"),
-      id = keyOf(t);
+      id = draftKey(t);
     field.value = drafts.get(id)?.value ?? noteOf(t);
     fitNote();
     if (demo) return;
@@ -333,10 +346,18 @@ function setupJournal({
       ratingOptions
         .slice(1)
         .map(([r, title]) => {
-          const selected = r === t.rating;
+          const selected = r === (ratingDraft(t)?.rating ?? t.rating);
           return `<button data-grade="${r}" aria-pressed="${selected}" title="${demo ? "示例只读" : selected ? "取消评级" : title}" ${busy || demo ? "disabled" : ""}><b>${r}</b><span>${title.split(" · ")[1]}</span></button>`;
         })
         .join("");
+    if (ratingDraft(t)) {
+      const warning = document.createElement("button");
+      warning.dataset.log = "retry-rating";
+      warning.className = "hot";
+      warning.textContent = "评级未保存 · 重试";
+      warning.disabled = busy;
+      $("#journal-rating").append(warning);
+    }
     if (focused && !busy) root.querySelector(`[data-grade="${focused}"]`)?.focus({ preventScroll: true });
     const tags = (t.tags || [])
       .map(
@@ -373,12 +394,17 @@ function setupJournal({
       days !== null ? `持有 ${days} 天` : t.lots && t.lots.every((l) => l.openDate) ? "分批开仓" : "缺开仓日";
     $("#outcome").innerHTML = revealed
       ? pnl === null
-        ? "期权资料不全 · 盈亏未知"
+        ? t.group && t.knownNetPnL != null ? `已知小计 ${pnlText(t.knownNetPnL)} · 另有 ${t.missingCount} 次未知` : "期权资料不全 · 盈亏未知"
         : `已实现净盈亏 <b class="num ${tone(pnl)}">${pnlText(pnl)}</b>`
       : `${held}<span class="tinysep"></span>盈亏已隐藏`;
     $("#log-fills").innerHTML = details(t);
   }
   function details(t) {
+    if (t.group) return t.members.map(m => `
+      <details class="unit-detail"><summary>${esc(m.asset)} ${esc(contract(m))} · ${m.side === "long" ? "买入" : "卖出"} ${m.quantity} 张
+        ${revealed ? " · " + pnlText(calcPnl(m)) : ""}</summary>
+        ${details(m)}
+      </details>`).join("");
     const valid = hasOptionDetails(t);
     const line = (date, label, count, value) =>
       `<div class="row fillrow"><time>${esc(date || "—")}</time><span>${label}</span><span>${count.toLocaleString("zh-CN")} 张</span><b class="num">${value}</b></div>`;
@@ -389,12 +415,12 @@ function setupJournal({
         return line(l.openDate, l.side === "long" ? "买入开仓" : "卖出开仓", l.quantity, price) + original;
       })
       .join("");
-    const fee = lots(t).reduce((n, l) => n + l.fees, 0);
+    const fee = t.feesUSD;
     const broker = lots(t).some((l) => Number.isFinite(l.ibkrRealized));
     return `<div class="row"><b>${esc(t.asset)} ${esc(contract(t))}</b><span>${valid ? `到期 ${esc(t.expiration)} · USD` : "期权资料不全"}</span></div>
       ${opens}${line(t.date, t.side === "long" ? "卖出平仓" : "买入平仓", t.quantity, !valid ? "—" : revealed ? money(t.exit) : "已隐藏")}
-      <div class="row"><span class="fees">${valid ? `每张乘数 ${t.multiplier} · 单位权利金 · ${fee < 0 ? "净返佣" : "手续费"} ${money(Math.abs(fee))}` : "币种未知，未计入统计"}${broker ? " · 盈亏按券商已实现值" : ""}</span>
-        ${spySymbolPattern.test(t.asset.toUpperCase()) ? `<button class="action" data-log="chart">买卖点 ${icon("arrow")}</button>` : ""}
+      <div class="row"><span class="fees">${valid ? `每张乘数 ${t.multiplier} · 单位权利金 · ${fee < 0 ? "净返佣" : "手续费"} ${fee == null ? "—" : money(Math.abs(fee))}` : "币种未知，未计入统计"}${broker ? " · 盈亏按券商已实现值" : ""}</span>
+        ${spySymbolPattern.test(t.asset.toUpperCase()) ? `<button class="action" data-log="chart" data-symbol="${esc(t.asset)}">买卖点 ${icon("arrow")}</button>` : ""}
       </div>`;
   }
   function display() {
@@ -409,7 +435,8 @@ function setupJournal({
           demo
             ? "<p>示例空间暂无交易。</p>"
             : `<p>记下第一笔交易，回看从开仓到平仓的每一步。</p>
-          <div class="flex"><button data-log="create" class="darkBtn">${icon("plus")}记录交易</button><button data-log="import" class="action">导入 IBKR 报表 ${icon("arrow")}</button></div>`
+          <div class="flex"><button data-log="create" class="darkBtn">${icon("plus")}记录交易</button><button data-log="import" class="action">导入 IBKR 报表 ${icon("arrow")}</button></div>
+          ${groups ? '<button data-log="groups" class="action">按组查看历史</button>' : ''}`
         }
       </div>`;
       return;
@@ -418,8 +445,11 @@ function setupJournal({
     const day = Number.isNaN(+date) ? "" : date.toLocaleDateString("zh-CN", { weekday: "short" });
     const pastYear = t.date.slice(0, 4) !== localDateString().slice(0, 4);
     root.innerHTML = `<article class="entry">
+      ${groups ? groups.switcher(t.date) : ""}
+      ${parent ? `<button class="action" data-log="parent">${icon("back")} 返回整组 · ${esc(parent.title)}</button>` : ""}
+      ${t.group ? `<div class="unit-heading"><span class="rg-symbol">组</span><h1>${esc(t.title)}</h1></div>` : ""}
       <div class="entryhead row">
-        <div class="identity flex"><h1 class="num">${esc(t.asset)}</h1><span class="contract num">${esc(contract(t))}</span><span class="tinysep"></span><span class="trDir">${t.side === "long" ? "买入" : "卖出"} ${t.quantity.toLocaleString("zh-CN")} 张</span></div>
+        <div class="identity flex"><${t.group ? "b" : "h1"} class="num">${esc(t.asset)}</${t.group ? "b" : "h1"}><span class="contract num">${esc(contract(t))}</span><span class="tinysep"></span><span class="trDir">${!t.side ? "多空组合" : t.side === "long" ? "买入" : "卖出"} ${t.quantity.toLocaleString("zh-CN")} 张</span></div>
         <button class="action whendate" data-log="date" aria-label="查看 ${esc(t.date)} 的平仓记录">${icon("calendar")}<span>${pastYear ? esc(t.date.slice(0, 4)) + " 年 " : ""}${dayLabel(t.date)} <span class="weekday">${day}</span></span>${icon("down")}</button>
       </div>
       <div class="noteblock">
@@ -437,6 +467,10 @@ function setupJournal({
         <div class="grades" id="journal-rating" role="group" aria-label="执行评级"></div>
         <div class="tagline" id="journal-tags"></div>
       </div>
+      ${t.group ? `<div class="unit-charts">
+        ${t.assets.length > 1 ? `<label>图表 <select id="journal-symbol">${t.assets.map(a => `<option>${esc(a)}</option>`).join("")}</select></label><span>按标的看图，整组复盘</span>` : ""}
+        <button type="button" class="action" data-log="chart">整组买卖点 ${icon("arrow")}</button>
+      </div>` : ""}
       <div id="log-replay"></div>
       <div class="row filmfoot">
         <button class="action" data-log="details" aria-expanded="false" aria-controls="log-fills">${icon("list")}成交明细${icon("down")}</button>
@@ -449,9 +483,19 @@ function setupJournal({
     bindNote(t);
     paintReview();
     paintOutcome();
+    const symbol = $("#journal-symbol");
+    if (symbol) symbol.onchange = () => {
+      replay?.destroy();
+      revealed = false;
+      paintOutcome();
+      playSymbol(t, symbol.value);
+    };
+    playSymbol(t, symbol?.value);
+  }
+  function playSymbol(t, asset) {
     replay = createJournalReplay({
       $,
-      trade: t,
+      trade: asset ? { ...t, asset, lots:t.lots.filter(l => l.asset === asset) } : t,
       apiRequest,
       esc,
       md,
@@ -464,38 +508,50 @@ function setupJournal({
       },
     });
   }
-  root.addEventListener("click", (event) => {
+  root.addEventListener("click", async (event) => {
     const btn = event.target.closest("button");
     if (!btn || btn.disabled) return;
     const action = btn.dataset.log;
+    if (action === "groups" && groups) {
+      const previous = key;
+      if (!await drafts.flush(draftKey(current)) || previous !== key || page !== "journal") return;
+      return groups.open(current?.date || groups.today(), { focus: key });
+    }
     if (action === "create") return openModal();
     if (action === "import") return navigateView("import", "journal");
     if (!current) return;
     if (btn.dataset.grade && !demo)
-      return saveRating(current, btn.dataset.grade === current.rating ? "" : btn.dataset.grade);
+      return saveRating(current, btn.dataset.grade === (ratingDraft(current)?.rating ?? current.rating) ? "" : btn.dataset.grade);
     switch (action) {
       case "write":
         $("#words").focus();
         break;
+      case "retry-rating":
+        if (ratingDraft(current)) saveRating(current, ratingDraft(current).rating);
+        break;
       case "retry":
-        drafts.flush(key, true);
+        drafts.flush(draftKey(current), true);
         break;
       case "discard":
-        if (window.confirm("放弃未保存的修改，恢复上次保存的笔记？") && drafts.discard(key)) {
+        if (window.confirm("放弃未保存的修改，恢复上次保存的笔记？") && drafts.discard(draftKey(current))) {
           readRows();
           bindNote(current);
         }
         break;
       case "recover":
-        drafts.flush(key);
-        select(drafts.failed());
-        refresh();
+        drafts.flush(draftKey(current));
+        recoverDraft();
         break;
       case "tags":
         if (!demo) openTagEditor(current);
         break;
+      case "parent":
+        drafts.flush(draftKey(current));
+        select(keyOf(parent));
+        refresh();
+        break;
       case "chart":
-        showChart(key);
+        showChart(key, btn.dataset.symbol || $("#journal-symbol")?.value);
         break;
       case "signal":
         navigateView("leaps");
@@ -528,7 +584,7 @@ function setupJournal({
           paintReview();
           return;
         }
-        drafts.flush(key);
+        drafts.flush(draftKey(current));
         current = next;
         key = keyOf(next);
         display();
@@ -545,8 +601,32 @@ function setupJournal({
     root.replaceChildren();
     archive.replaceChildren();
   });
+  function recoverDraft() {
+    const id = drafts.failed();
+    const matched = rows.find(t => draftKey(t) === id);
+    if (matched) {
+      select(keyOf(matched));
+      refresh();
+      return;
+    }
+    const original = drafts.get(id);
+    if (!original) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "stale-note";
+    dialog.innerHTML = `<h2>原交易已变化</h2><p>以下笔记只在当前页面保留，可手动复制。</p>
+      <textarea aria-label="未保存的原笔记" readonly></textarea>
+      <form method="dialog"><button value="discard">放弃修改</button><button value="close">关闭</button></form>`;
+    dialog.querySelector("textarea").value = original.value;
+    root.append(dialog);
+    dialog.onclose = () => {
+      if (dialog.returnValue === "discard" && confirm("放弃这份未保存的笔记？")) drafts.discard(id);
+      dialog.remove();
+      paintSaveStatus(draftKey(current));
+    };
+    dialog.showModal();
+  }
   async function beforeTradeChange(trade) {
-    const id = keyOf(trade);
+    const id = draftKey(rows.find(t => keyOf(t) === keyOf(trade)) || trade);
     if (await drafts.flush(id)) return true;
     showToast("这笔交易的复盘笔记尚未保存，请打开日志重试或放弃修改。");
     return false;
@@ -555,6 +635,7 @@ function setupJournal({
 }
 
 function createReviewCalendar({
+  statistics,
   archive,
   rows,
   esc,
@@ -568,6 +649,7 @@ function createReviewCalendar({
   calcPnl,
   localDateString,
   demo,
+  groups,
   open,
 }) {
   const icon = rewindIcon;
@@ -633,7 +715,7 @@ function createReviewCalendar({
           <div class="month-total" id="calendar-total" aria-live="polite" hidden></div>
         </div>
         <div class="jIndex">
-          <div class="qwrap flex">${icon("search")}<input type="search" id="journal-query" aria-label="搜索标的、笔记或标签" placeholder="搜索标的、笔记或标签" autocomplete="off" maxlength="100">
+          <div class="qwrap flex">${icon("search")}<input type="search" id="journal-query" aria-label="搜索标的、笔记或标签" placeholder="${groups ? "搜索组名、标的、笔记或标签" : "搜索标的、笔记或标签"}" autocomplete="off" maxlength="100">
           <button data-cal="scope" class="action"></button></div>
           <div id="matches" aria-live="polite"></div>
         </div>
@@ -648,14 +730,11 @@ function createReviewCalendar({
     };
     update();
   }
-  function sum(items) {
-    const amounts = items.map(calcPnl).filter(Number.isFinite);
-    return amounts.length ? amounts.reduce((a, b) => a + b, 0) : null;
-  }
-  function total(items, label) {
-    const amount = sum(items);
-    const missing = items.filter((t) => calcPnl(t) === null).length;
-    return `${label} <strong class="${tone(amount)}">${pnlText(amount)}</strong>${missing ? ` · ${missing} 笔资料不全` : ""}`;
+  function total(period, label) {
+    const summary = statistics(period);
+    const amount = summary?.knownNetPnLUSD ?? null;
+    const missing = summary?.missingTradeCount || 0;
+    return `${label}${missing ? "（已知小计）" : ""} <strong class="${tone(amount)}">${pnlText(amount)}</strong>${missing ? ` · ${missing} 笔资料不全` : ""}`;
   }
   function update() {
     const [year, m] = month.split("-").map(Number);
@@ -682,6 +761,8 @@ function createReviewCalendar({
     const matchesText = (t) => {
       if (!terms[0]) return true;
       const text = [
+        t.title,
+        ...(t.members || []).map(m => [m.asset,contract(m),m.expiration].join(" ")),
         t.asset,
         contract(t),
         t.date,
@@ -706,12 +787,11 @@ function createReviewCalendar({
         cells += `<span class="digit void" ${todayAttr}><span>${d}</span></span>`;
         continue;
       }
-      const pending = items.filter((t) => !t.rating).length,
-        value = sum(items);
+      const summary = statistics(when), pending = summary.unratedCount, value = summary.knownNetPnLUSD;
       const muted = items.some((t) => matchesGrade(t) && matchesText(t)) ? "" : " mutedday";
       const desc =
         `${dayLabel(when)}，${items.length} 笔，${pending} 笔未评` +
-        (showProfit ? `，净盈亏 ${pnlText(value)}` : "");
+        (showProfit ? `，${summary.missingTradeCount ? "已知小计" : "净盈亏"} ${pnlText(value)}` : "");
       cells += `<button class="calendar-day has-trades digit${muted}" data-day="${when}" ${todayAttr} aria-label="${desc}" title="${desc}" aria-pressed="${when === date}">
         <span>${d}</span><i class="di ${pending ? "pending" : "done"}"></i>
         ${showProfit ? `<small class="num ${tone(value)}">${gridAmount(value)}</small>` : ""}</button>`;
@@ -722,7 +802,7 @@ function createReviewCalendar({
     const totals = target("calendar-total");
     totals.hidden = !showProfit;
     totals.innerHTML = showProfit
-      ? `${total(monthly, "当月净盈亏")}${date ? "<br>" + total(byDate.get(date) || [], md(date)) : ""}<p>按平仓日统计 · 美元 · 含当日全部交易<br>日历显示约数，点日期查看完整金额</p>`
+      ? `${total(month, "当月净盈亏")}${date ? "<br>" + total(date, md(date)) : ""}<p>按平仓日统计 · 美元 · 含当日全部交易<br>日历显示约数，点日期查看完整金额</p>`
       : "";
     const records = (date ? byDate.get(date) || [] : acrossMonths ? data : monthly).filter(matchesText);
     const list = records.filter(matchesGrade);
@@ -733,6 +813,7 @@ function createReviewCalendar({
       )
       .join("");
     target("matches").innerHTML =
+      (groups && date ? `<div class="rg-calendar"><span>${esc(date)} · 美东 · ${byDate.get(date)?.length || 0} 笔</span><button data-cal="groups">整理分组 ${icon("arrow")}</button></div>` : "") +
       `<div class="archFilter row">
       <div class="tabList" role="group" aria-label="按执行评级筛选">${controls}</div>
       ${date ? `<button class="action" data-cal="clear" aria-label="清除所选日期">${dayLabel(date)}${icon("cross")}</button>` : `<small class="small">${list.length} 笔</small>`}
@@ -746,6 +827,7 @@ function createReviewCalendar({
               return `<button class="daymatch" data-open="${esc(keyOf(t))}">
         <time datetime="${esc(t.date)}">${acrossMonths ? esc(t.date) : esc(md(t.date))}</time>
         <span class="desc">
+          ${t.group ? `<span class="unit-name"><span class="rg-symbol">组</span> ${esc(t.title)}</span>` : ""}
           <span class="personal${text ? "" : " subtle"}">${text ? esc(text) : demo ? "暂无复盘笔记" : "写下这笔交易的想法…"}</span>
           <span class="symbol"><b>${esc(t.asset)} ${esc(contract(t))}</b>${t.tags?.length ? `<span># ${t.tags.map((tag) => esc(tag.name)).join("　# ")}</span>` : ""}</span>
         </span>
@@ -763,6 +845,7 @@ function createReviewCalendar({
     if (!btn || btn.disabled) return;
     const { day, cal, filter: grade, open: tradeKey } = btn.dataset;
     if (tradeKey) return open(tradeKey);
+    if (cal === "groups" && date && groups) return groups.open(date, { visible: [...archive.querySelectorAll("[data-open]")].map(el => el.dataset.open) });
     if (cal !== "more") limit = 40;
     if (day) {
       date = day === date ? "" : day;

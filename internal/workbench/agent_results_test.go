@@ -61,6 +61,16 @@ func TestTradeModelResults(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	const groupNote = "private-review-group-marker"
+	d := getReviewDay(t, s, "2026-11-01")
+	groupCall(t, s, "PUT", adjustment(d, d.Singles[:2]), 200)
+	d = getReviewDay(t, s, d.Date)
+	changeGroupNote(t, s, d, d.Groups[0].Group, groupNote, 200)
+	again, err := s.assistant(1).Ask(context.Background(), in)
+	if err != nil || len(again.Keys) != 10 || again.Keys[0] != "group:"+d.Groups[0].Group.ID || again.Charts[0].PnL != -402 || again.Matched != local.Matched-1 || strings.Contains(reviewJSON(t, again), groupNote) {
+		t.Fatal("incorrect group ranking or leaked review text", err, again.Keys)
+	}
+	local = again
 	saved, err := s.assistant(1).Append(context.Background(), agent.Input{Question: "风险概览", Answer: "private-snapshot-marker"})
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +87,7 @@ func TestTradeModelResults(t *testing.T) {
 			deepSeekClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				round++
 				body, err := io.ReadAll(r.Body)
-				if err != nil || strings.Contains(string(body), "private-snapshot-marker") {
+				if err != nil || strings.Contains(string(body), "private-snapshot-marker") || strings.Contains(string(body), groupNote) {
 					t.Fatal("local snapshot sent to model", err)
 				}
 				name, args := "search_trades", `{"sort":"largest_loss","from":"2026-12-01"}`

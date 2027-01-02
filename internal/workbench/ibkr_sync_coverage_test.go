@@ -17,6 +17,7 @@ import (
 )
 
 func TestIBKRCoverageSeparatesScopeAndEvidence(t *testing.T) {
+	t.Run("review upload and sync conflict", checkReviewPairConflicts)
 	db, err := openDatabase(filepath.Join(t.TempDir(), "coverage.db"))
 	if err != nil {
 		t.Fatal(err)

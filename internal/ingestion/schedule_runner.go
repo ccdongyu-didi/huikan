@@ -85,13 +85,17 @@ func (s *Service) RunSchedule(ctx context.Context, id string, now func() time.Ti
 	return r.next, nil
 }
 
-func (r *scheduleRunner) transact(kind string, w *scheduleWork, fn func(*sql.Tx) error) error {
+func (r *scheduleRunner) transact(kind string, w *scheduleWork, fn func(*sql.Tx, *TradeChanges) error) error {
 	return r.guard(func() error {
 		tx, err := r.s.db.BeginTx(r.ctx, nil)
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback()
+		changes, err := r.s.startReview(r.ctx, tx, kind)
+		if err != nil {
+			return err
+		}
 		if _, err = readPlan(r.ctx, tx, r.id, r.s.flex.binding); err != nil {
 			return err
 		}
@@ -102,10 +106,13 @@ func (r *scheduleRunner) transact(kind string, w *scheduleWork, fn func(*sql.Tx)
 		if cfg.revision != r.snap.revision || cfg.state != "connected" {
 			return errFlexScope
 		}
-		if err = fn(tx); err != nil {
+		if err = fn(tx, changes); err != nil {
 			return err
 		}
 		if err = saveWork(r.ctx, tx, r.id, kind, *w); err != nil {
+			return err
+		}
+		if err := finishReview(changes); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -174,7 +181,7 @@ func (r *scheduleRunner) process(kind string, scope reportProof, history bool) (
 	var dates calendar.Range
 	var ref RunRef
 	var run ScheduledRun
-	err = r.transact(kind, &w, func(tx *sql.Tx) error {
+	err = r.transact(kind, &w, func(tx *sql.Tx, changes *TradeChanges) error {
 		w.register(kind, scope, r.plan.Created, r.win)
 		if w.Running != "" {
 			// A running attempt left by a crash has already used a request slot.
@@ -260,7 +267,7 @@ func (r *scheduleRunner) process(kind string, scope reportProof, history bool) (
 		}
 	}
 	writeFailed := false
-	err = r.transact(kind, &w, func(tx *sql.Tx) error {
+	err = r.transact(kind, &w, func(tx *sql.Tx, changes *TradeChanges) error {
 		if reason == "" {
 			p, e := readProof(r.ctx, tx, kind)
 			if e != nil {
@@ -269,7 +276,7 @@ func (r *scheduleRunner) process(kind string, scope reportProof, history bool) (
 			if !compatible(scope, p) {
 				return errFlexScope
 			}
-			if e = batch.write(r.ctx, tx); e != nil {
+			if e = batch.write(r.ctx, tx, changes); e != nil {
 				writeFailed = true
 				return e
 			}
@@ -294,7 +301,7 @@ func (r *scheduleRunner) process(kind string, scope reportProof, history bool) (
 		}
 		w, err = readWork(r.ctx, r.s.db, r.id, kind)
 		if err == nil {
-			err = r.transact(kind, &w, func(tx *sql.Tx) error { return r.finish(tx, &w, run, ref, reason) })
+			err = r.transact(kind, &w, func(tx *sql.Tx, changes *TradeChanges) error { return r.finish(tx, &w, run, ref, reason) })
 		}
 	}
 	r.pending(w, history)

@@ -10,7 +10,12 @@ import (
 
 	"huikan/internal/ingestion"
 	"huikan/internal/market"
+	"huikan/internal/review"
 )
+
+func initializeReview(db *sql.DB) error {
+	return review.Initialize(context.Background(), db, ingestion.IndexReviewBatch)
+}
 
 func newAdminService(db *sql.DB) *service { return &service{db: db, intake: ingestion.NewAdmin(db)} }
 
@@ -24,6 +29,9 @@ func newHandler(origin *url.URL, authDB, db, analyticsDB *sql.DB, connect func(s
 	return ScheduledHandler(origin, authDB, db, analyticsDB, nil, connect, nil, fetch, "")
 }
 func ScheduledHandler(origin *url.URL, authDB, db, analyticsDB, marketDB *sql.DB, connect, existing func(string) (*sql.DB, error), fetch ingestion.FlexReportFetcher, epoch string) (http.Handler, func(), error) {
+	if err := initializeReview(db); err != nil {
+		return nil, nil, fmt.Errorf("初始化管理员复盘数据: %w", err)
+	}
 	app := newAdminService(db)
 	app.ingest().FetchReport = fetch
 	if err := app.ingest().Recover(); err != nil {

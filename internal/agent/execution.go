@@ -9,9 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"huikan/internal/ledger"
-	"huikan/internal/query"
 )
 
 // Only confirmed, unambiguous defaults can supply a tool parameter.
@@ -170,7 +167,16 @@ func (in Input) finish(p plan, out Reply) (Reply, error) {
 	case "selected":
 		d.tool("定位交易")
 	}
+	if len(out.Evidence) == 0 {
+		for _, c := range out.Charts {
+			out.Evidence = append(out.Evidence, c.Stamp)
+			if c.Unknown {
+				out.Missing++
+			}
+		}
+	}
 	if out.Scope != nil && len(out.Keys) > 0 && len(out.Keys) <= 12 {
+		out.Scope.Stamps = slices.Clone(out.Evidence)
 		out.Scope.Keys = slices.Clone(out.Keys)
 		if p.Index > 0 && in.Scope != nil {
 			out.Scope = in.Scope
@@ -218,19 +224,18 @@ func (s *Service) previousMatches(ctx context.Context, in Input) ([]match, error
 	if in.Account != "" && in.Account != r.Account {
 		return nil, errors.New("账户已切换，请重新查询")
 	}
-	data, err := s.queries.QueryClosingLots(ctx, query.ClosingQuery{From: r.From, To: r.To, Asset: r.Asset, Side: r.Side, OptionType: r.OptionType, Account: r.Account, Limit: -1})
+	rows, err := s.transactions(ctx, r, false)
 	if err != nil {
 		return nil, errors.New("无法核对历史交易")
 	}
-	rows, refs := ledger.GroupClosings(data.Trades)
-	byKey := map[string]ledger.Closing{}
+	byKey := map[string]Transaction{}
 	for _, t := range rows {
-		byKey[refs[t.Ref]] = t
+		byKey[t.Key] = t
 	}
 	matches := []match{}
 	for i, key := range r.Keys {
 		t, ok := byKey[key]
-		if !ok {
+		if !ok || len(r.Stamps) != len(r.Keys) || r.Stamps[i] == "" || r.Stamps[i] != t.Stamp {
 			return nil, fmt.Errorf("第 %d 笔交易已变化，请重新查询", i+1)
 		}
 		matches = append(matches, match{t, key, r})

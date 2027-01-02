@@ -116,7 +116,7 @@ func (stage RefreshStage) clone() RefreshStage {
 
 // A crash must never leave committed rows without the account receipts needed
 // to validate the next retry. Network and XML parsing finish before BeginTx.
-func (s *Service) commitRefreshBatch(ctx context.Context, job *Refresh, stage *RefreshStage, proof reportProof, write func(*sql.Tx) error) (err error) {
+func (s *Service) commitRefreshBatch(ctx context.Context, job *Refresh, stage *RefreshStage, proof reportProof, write func(*sql.Tx, *TradeChanges) error) (err error) {
 	before := stage.clone()
 	defer func() {
 		if err != nil {
@@ -130,13 +130,20 @@ func (s *Service) commitRefreshBatch(ctx context.Context, job *Refresh, stage *R
 		return err
 	}
 	defer tx.Rollback()
-	if err = write(tx); err != nil {
+	changes, err := s.startReview(ctx, tx, stage.Kind)
+	if err != nil {
+		return err
+	}
+	if err = write(tx, changes); err != nil {
 		return err
 	}
 	if err = saveProof(ctx, tx, stage.Kind, stage.scope, proof); err != nil {
 		return err
 	}
 	if err = saveRefreshTx(ctx, tx, job); err != nil {
+		return err
+	}
+	if err := finishReview(changes); err != nil {
 		return err
 	}
 	return tx.Commit()

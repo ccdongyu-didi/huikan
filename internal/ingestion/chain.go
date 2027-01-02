@@ -11,6 +11,20 @@ import (
 // ReadChainArchive never consults Flex credentials or starts a job. The selected
 // workspace's stored configuration and the caller's transaction bound every read.
 func ReadChainArchive(ctx context.Context, tx *sql.Tx, a ledger.ChainLot, target string) (ledger.ChainArchive, error) {
+	return readContractArchive(ctx, tx, a, target, "")
+}
+
+// ReadReviewArchive uses the execution identity that ReviewDates verified in
+// this same snapshot. A stale opening on one earlier closing is not the start
+// of every later cycle. The ledger checks each candidate's own FIFO evidence.
+func ReadReviewArchive(ctx context.Context, tx *sql.Tx, a ledger.ChainLot, target string, proof ReviewDate) (ledger.ChainArchive, error) {
+	if proof.Source != "broker_verified" || proof.Contract == "" || proof.ArchiveDate != a.Date {
+		return ledger.ChainArchive{Issue: "LEDGER_MISMATCH"}, nil
+	}
+	return readContractArchive(ctx, tx, a, target, proof.Contract)
+}
+
+func readContractArchive(ctx context.Context, tx *sql.Tx, a ledger.ChainLot, target, knownContract string) (ledger.ChainArchive, error) {
 	arc := ledger.ChainArchive{Issue: "NO_ARCHIVE"}
 	job, err := readBackfill(ctx, tx)
 	if err != nil || job == nil || job.ConfigKey == "" {
@@ -27,34 +41,37 @@ func ReadChainArchive(ctx context.Context, tx *sql.Tx, a ledger.ChainLot, target
 			break
 		}
 	}
-	if arc.From == "" || a.OpenDate != "" && a.OpenDate < arc.From {
+	if arc.From == "" || knownContract == "" && a.OpenDate != "" && a.OpenDate < arc.From {
 		return arc, nil
 	}
-	// Resolve the broker contract from the actual close, never from symbol alone.
-	rows, err := tx.QueryContext(ctx, `SELECT trade_id,payload FROM ibkr_trade_executions WHERE config_key=? AND account=? AND trade_date=?`, job.ConfigKey, a.Account, a.Date)
-	if err != nil {
-		return arc, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var data []byte
-		if err := rows.Scan(&id, &data); err != nil {
+	arc.Contract = knownContract
+	if knownContract == "" {
+		// Resolve the broker contract from the actual close, never from symbol alone.
+		rows, err := tx.QueryContext(ctx, `SELECT trade_id,payload FROM ibkr_trade_executions WHERE config_key=? AND account=? AND trade_date=?`, job.ConfigKey, a.Account, a.Date)
+		if err != nil {
 			return arc, err
 		}
-		if ledger.CloseKey(a.Account, id) != a.IBKRCloseID {
-			continue
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var data []byte
+			if err := rows.Scan(&id, &data); err != nil {
+				return arc, err
+			}
+			if ledger.CloseKey(a.Account, id) != a.IBKRCloseID {
+				continue
+			}
+			var x Execution
+			if err := json.Unmarshal(data, &x); err != nil {
+				return arc, err
+			}
+			if x.Account == a.Account && x.ID == id {
+				arc.Contract = x.Contract
+			}
 		}
-		var x Execution
-		if err := json.Unmarshal(data, &x); err != nil {
+		if err := rows.Err(); err != nil {
 			return arc, err
 		}
-		if x.Account == a.Account && x.ID == id {
-			arc.Contract = x.Contract
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return arc, err
 	}
 	arc.Issue = "LEDGER_MISMATCH"
 	if arc.Contract == "" {

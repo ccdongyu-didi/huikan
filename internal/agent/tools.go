@@ -12,17 +12,17 @@ import (
 	"strings"
 	"time"
 
-	"huikan/internal/ledger"
 	"huikan/internal/model"
-	"huikan/internal/query"
 )
 
 type Scope struct {
+	ClosingRefs                                                []string `json:",omitempty"`
+	Stamps                                                     []string `json:",omitempty"`
 	Keys                                                       []string
 	From, To, Account, Asset, Side, OptionType, Result, Search string
 }
 type match struct {
-	Trade ledger.Closing
+	Trade Transaction
 	Key   string
 	Scope Scope
 }
@@ -184,30 +184,27 @@ func (s *Service) agentMatches(ctx context.Context, in Input, p plan) ([]match, 
 			return nil, scope, errors.New("请先清除笔记搜索或使用全部历史")
 		}
 	}
-	data, err := s.queries.QueryClosingLots(ctx, query.ClosingQuery{From: scope.From, To: scope.To, Asset: scope.Asset, Side: scope.Side, OptionType: scope.OptionType, Account: scope.Account, Limit: -1})
+	rows, err := s.transactions(ctx, scope, false)
 	if err != nil {
 		return nil, scope, errors.New("加载平仓失败")
 	}
-	rows, keys := ledger.GroupClosings(data.Trades)
 	matches := make([]match, 0, len(rows))
 	for _, t := range rows {
-		if scope.Search != "" && !strings.Contains(strings.ToUpper(t.Asset), strings.ToUpper(scope.Search)) {
-			continue
-		}
-		if scope.Result == "win" && t.NetPnL <= 0 || scope.Result == "loss" && t.NetPnL >= 0 || scope.Result == "flat" && t.NetPnL != 0 {
-			continue
-		}
-		matches = append(matches, match{t, keys[t.Ref], scope})
+		matches = append(matches, match{t, t.Key, scope})
 	}
 	if p.Action == "group" {
 		in.decision.tool("按标的汇总")
 		totals := make(map[string]float64)
 		for _, m := range matches {
-			totals[m.Trade.Asset] += m.Trade.NetPnL
+			for asset, net := range m.Trade.ByAsset {
+				totals[asset] += net
+			}
 		}
 		matches = nil
 		for asset, pnl := range totals {
-			matches = append(matches, match{Trade: ledger.Closing{Asset: asset, NetPnL: pnl}, Scope: scope})
+			var t Transaction
+			t.Asset, t.NetPnL = asset, pnl
+			matches = append(matches, match{Trade: t, Scope: scope})
 		}
 	}
 	sort.Slice(matches, func(i, j int) bool {
@@ -219,7 +216,7 @@ func (s *Service) agentMatches(ctx context.Context, in Input, p plan) ([]match, 
 			if l.Asset != r.Asset {
 				return l.Asset < r.Asset
 			}
-			return l.Ref < r.Ref
+			return l.Key < r.Key
 		}
 		if p.Sort == "largest_gain" {
 			return l.NetPnL > r.NetPnL
@@ -261,8 +258,10 @@ func (r Scope) label() string {
 func agentTarget(m match, action string) Reply {
 	t := m.Trade
 	r := m.Scope
-	label := fmt.Sprintf("%s\n%s %s %s %.2f %s · %s 平仓 · 净盈亏 %.2f USD", r.label(), t.Asset, t.Side, t.OptionType, t.Strike, t.Expiration, t.Date, t.NetPnL)
-	r.Asset = t.Asset
+	label := fmt.Sprintf("%s\n%s · %s 平仓 · 净盈亏 %s", r.label(), t.description(), t.Date, t.amount())
+	if len(t.Assets) == 1 {
+		r.Asset = t.Asset
+	}
 	return Reply{Charts: []ChartItem{agentCard(m)}, Action: action, Keys: []string{m.Key}, Samples: []string{label}, Text: m.Scope.label(), Scope: &r, Asset: t.Asset, PnL: t.NetPnL}
 }
 
@@ -278,7 +277,7 @@ func agentTargets(rows []match, action string, requested int) Reply {
 	}
 	for i, m := range rows {
 		t := m.Trade
-		label := fmt.Sprintf("%d. %s %s %s %.2f 到期 %s · %s 平仓 · %.2f USD", i+1, t.Asset, t.Side, t.OptionType, t.Strike, t.Expiration, t.Date, t.NetPnL)
+		label := fmt.Sprintf("%d. %s · %s 平仓 · %s", i+1, t.description(), t.Date, t.amount())
 
 		out.Keys = append(out.Keys, m.Key)
 		out.Samples = append(out.Samples, label)
@@ -313,9 +312,9 @@ func (s *Service) resolveAgentTrade(ctx context.Context, in Input, p plan) (Repl
 		out := Reply{Action: "trades", From: r.From, To: r.To, Asset: r.Asset, Account: r.Account, Scope: &r}
 		for _, m := range rows {
 			out.Keys = append(out.Keys, m.Key)
-			out.PnL += m.Trade.NetPnL
+			out.record(m.Trade)
 			if len(out.Samples) < 12 {
-				out.Samples = append(out.Samples, fmt.Sprintf("%s %s · %.2f USD", m.Trade.Date, m.Trade.Asset, m.Trade.NetPnL))
+				out.Samples = append(out.Samples, fmt.Sprintf("%s %s · %s", m.Trade.Date, m.Trade.description(), m.Trade.amount()))
 			}
 		}
 		return out, nil
@@ -521,21 +520,23 @@ func (s *Service) runAgentTools(ctx context.Context, in Input, messages []model.
 				if e != nil {
 					return p, "", e
 				}
-				brief := []ledger.Closing{}
+				brief := []toolResult{}
 				for _, m := range rows[:min(12, len(rows))] {
 					if m.Key != "" {
+						m.Trade.Ref = fmt.Sprintf("T%d", len(refs)+1)
 						refs[m.Trade.Ref] = m
 					}
-					brief = append(brief, m.Trade)
+					brief = append(brief, m.Trade.public())
 				}
 				scope = &r
 				if call.Function.Name == "group_trades" && len(rows) > 0 {
 					r.Asset = rows[0].Trade.Asset
 				}
 				if call.Function.Name == "search_trades" {
-					r.Keys = nil
+					r.Keys, r.Stamps = nil, nil
 					for _, m := range rows[:min(12, len(rows))] {
 						r.Keys = append(r.Keys, m.Key)
+						r.Stamps = append(r.Stamps, m.Trade.Stamp)
 					}
 				}
 				resultID := ""

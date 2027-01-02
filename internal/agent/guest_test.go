@@ -11,7 +11,7 @@ import (
 func TestGuestHistoryBounds(t *testing.T) {
 	ctx := context.Background()
 	var conversation GuestConversation
-	s := conversation.Assistant(nil, nil, nil)
+	s := conversation.Assistant(nil, nil, nil, nil)
 	in := Input{Question: "首轮", Answer: "只在本页"}
 	first, err := s.Append(ctx, in)
 	if err != nil {

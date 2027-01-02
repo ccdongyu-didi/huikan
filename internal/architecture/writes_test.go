@@ -32,11 +32,15 @@ func legacyWrites() map[string]bool {
 // method and argument expression. Reusing an exception fails the test.
 func dynamicSites() map[string]int {
 	return map[string]int{
+		// Only the count of bound 5-column tuples varies, never a name or value.
 		`market/history_store.go:save ExecContext insert+strings.Repeat(",(?,?,?,?,?)", n-1)+upsert`:                                                                  1,
 		"account/store.go:ReadAdjustedNAVTx QueryContext read.query":                                                                                                  1,
+		`ingestion/review_dates.go:readReviewDates QueryContext prefix+strings.Repeat(",?", len(ids)-1)+")"`:                                                          1,
 		"ingestion/evidence.go:ReadIBKRCoverage QueryContext source.query":                                                                                            1,
+		`query/review.go:ReviewClosings QueryContext "SELECT id,ibkr_close_id FROM trades WHERE id IN "+placeholders(n)`:                                              1,
+		`query/review.go:readReviewLots QueryContext fields+key+placeholders(len(ids))+" ORDER BY t.id"`:                                                              1,
 		"query/closings.go:readClosings QueryContext columns+source+order":                                                                                            1,
-		"mysqlstore/mysql.go:prepare Exec statement":                                                                                                                  1,
+		"mysqlstore/mysql.go:install Exec statement":                                                                                                                  1,
 		"mysqlstore/mysql.go:prepare Exec \"CREATE DATABASE IF NOT EXISTS `\" + name + \"` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin\"":                          1,
 		`migration/migrate.go:copyTo QueryRow "SELECT COUNT(*) FROM " + dst`:                                                                                          2,
 		"migration/migrate.go:copyRows Query \"SELECT * FROM `\" + table + \"` ORDER BY rowid\"":                                                                      1,
@@ -173,6 +177,10 @@ func (p writePolicy) inspect(path string, src []byte) []string {
 				return true
 			}
 			if site == "migration/migrate.go:Copy" && sql == "SET SESSION sql_mode=CONCAT_WS(',',@@SESSION.sql_mode,'NO_AUTO_VALUE_ON_ZERO','STRICT_ALL_TABLES')" {
+				return true
+			}
+			// The two in-place index upgrades have no data-writing privileges.
+			if site == "mysqlstore/mysql.go:ensureTradeIndexes" && method == "Exec" && (sql == "CREATE INDEX trades_review_date ON trades (trade_date,ibkr_close_id)" || sql == "CREATE INDEX trades_review_closing ON trades (ibkr_close_id)") {
 				return true
 			}
 			op, table := writeTarget(sql)

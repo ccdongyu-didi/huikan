@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 
 	"huikan/internal/ledger"
@@ -15,20 +16,19 @@ type ClosingQuery struct {
 // PageTrade carries server-derived values for display and evidence matching.
 type PageTrade struct {
 	ledger.Trade
-	ClosingKey string   `json:"closingKey"`
-	NetPnL     *float64 `json:"netPnL,omitempty"`
+	ClosingKey   string   `json:"closingKey"`
+	TradeTarget  string   `json:"tradeTarget,omitempty"`
+	RowVersion   int64    `json:"-"`
+	WorkspaceKey string   `json:"-"`
+	NetPnL       *float64 `json:"netPnL,omitempty"`
 }
 
 func ForPage(t ledger.Trade) PageTrade {
-	lot := t.ClosingLot()
-	row := PageTrade{Trade: t, ClosingKey: lot.Key()}
-	if (t.OptionType == "call" || t.OptionType == "put") && t.Strike > 0 && t.Expiration != "" && t.Multiplier > 0 {
-		row.NetPnL = &lot.NetPnL
-	}
-	return row
+	return PageTrade{Trade: t, ClosingKey: t.ClosingLot().Key(), NetPnL: t.ReviewNet()}
 }
 
 type RatedTrade struct {
+	Account string `json:"-"`
 	PageTrade
 	ReviewNote *string         `json:"reviewNote,omitempty"`
 	Rating     string          `json:"rating"`
@@ -43,15 +43,28 @@ type LotSummary struct {
 
 // TradeList keeps the full editable list (including legacy rows) when unfiltered.
 func (s Service) TradeList(ctx context.Context, filter ClosingQuery) ([]RatedTrade, error) {
+	return tradeList(ctx, s.db, filter)
+}
+
+// TradeListTx keeps the page rows and group membership in one snapshot.
+func TradeListTx(ctx context.Context, tx *sql.Tx) ([]RatedTrade, error) {
+	return tradeList(ctx, tx, ClosingQuery{})
+}
+
+type closingReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func tradeList(ctx context.Context, db closingReader, filter ClosingQuery) ([]RatedTrade, error) {
 	trades := make([]RatedTrade, 0)
 	filter.Limit = -1
-	err := s.readClosings(ctx, filter, true, func(t RatedTrade) { trades = append(trades, t) })
+	err := readClosings(ctx, db, filter, true, func(t RatedTrade) { trades = append(trades, t) })
 	return trades, err
 }
 
 func (s Service) QueryClosingLots(ctx context.Context, filter ClosingQuery) (LotSummary, error) {
 	var data LotSummary
-	err := s.readClosings(ctx, filter, false, func(t RatedTrade) {
+	err := readClosings(ctx, s.db, filter, false, func(t RatedTrade) {
 		item := t.Trade.ClosingLot()
 		data.NetPnL += item.NetPnL
 		if item.NetPnL > 0 {
@@ -65,14 +78,18 @@ func (s Service) QueryClosingLots(ctx context.Context, filter ClosingQuery) (Lot
 }
 
 // Only the editable page needs private notes, ratings and tags.
-func (s Service) readClosings(ctx context.Context, f ClosingQuery, page bool, visit func(RatedTrade)) error {
+func readClosings(ctx context.Context, db closingReader, f ClosingQuery, page bool, visit func(RatedTrade)) error {
 	columns := `SELECT id, ibkr_close_id, open_date, asset, option_type, side, trade_date, expiration, strike,
     CASE WHEN ibkr_realized IS NULL THEN entry ELSE 0 END, ` + "`exit`" + `, quantity, multiplier, fees - fee_rebate, ibkr_realized`
 	source := " FROM trades"
 	order := " ORDER BY trade_date, id"
 	if page {
-		columns += `, market, note, opened_at, ibkr_open_id, COALESCE(rating,''), COALESCE(tags_json,'[]'), n.review_note`
-		source += ` LEFT JOIN trade_ratings r ON r.is_closing = (ibkr_close_id <> '')
+		columns += `, market, CASE WHEN EXISTS(SELECT 1 FROM review_group_pending p WHERE p.masked_row=trades.id AND p.masked_version=COALESCE(v.revision,0)) THEN '' ELSE note END,
+    opened_at,ibkr_open_id,COALESCE(rating,''), COALESCE(tags_json,'[]'),n.review_note,COALESCE(v.revision,0),COALESCE(l.detail,''),COALESCE(ac.account,'')`
+		source += ` LEFT JOIN ibkr_close_accounts ac ON ac.close_id=trades.ibkr_close_id AND trades.ibkr_close_id<>''
+ LEFT JOIN review_group_state v ON v.scope_key=CONCAT('row:',trades.id)
+    LEFT JOIN review_group_state l ON l.scope_key='lock'
+    LEFT JOIN trade_ratings r ON r.is_closing = (ibkr_close_id <> '')
     AND r.ref_id =    CASE WHEN ibkr_close_id = '' THEN id ELSE ibkr_close_id END
     LEFT JOIN closing_notes n ON n.ref_id=trades.ibkr_close_id AND trades.ibkr_close_id<>''
     LEFT JOIN trade_tags t ON t.is_closing = (ibkr_close_id <> '')
@@ -96,7 +113,7 @@ func (s Service) readClosings(ctx context.Context, f ClosingQuery, page bool, vi
 		order += " LIMIT ?"
 		args = append(args, f.Limit)
 	}
-	rows, err := s.db.QueryContext(ctx, columns+source+order, args...)
+	rows, err := db.QueryContext(ctx, columns+source+order, args...)
 	if err != nil {
 		return err
 	}
@@ -108,13 +125,15 @@ func (s Service) readClosings(ctx context.Context, f ClosingQuery, page bool, vi
 			&t.Multiplier, &t.Fees, &t.IBKRRealized}
 		var tags string
 		if page {
-			dest = append(dest, &t.Market, &t.Note, &t.OpenedAt, &t.IBKROpenID, &t.Rating, &tags, &t.ReviewNote)
+			dest = append(dest, &t.Market, &t.Note, &t.OpenedAt, &t.IBKROpenID, &t.Rating, &tags, &t.ReviewNote, &t.RowVersion, &t.WorkspaceKey, &t.Account)
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
 		if page {
+			v, key := t.RowVersion, t.WorkspaceKey
 			t.PageTrade = ForPage(t.Trade)
+			t.RowVersion, t.WorkspaceKey = v, key
 			t.Tags = json.RawMessage(tags)
 		}
 		visit(t)

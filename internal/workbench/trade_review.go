@@ -30,6 +30,9 @@ func tradeReviewAvailable() bool {
 var tradeReviewSlots = make(chan struct{}, 2)
 
 func runTradeReview(ctx context.Context, samples []agent.ReviewSample) (string, error) {
+	if len(samples) == 0 {
+		return "", errors.New("缺少已知复盘样本")
+	}
 	data, err := json.Marshal(samples)
 	if err != nil {
 		return "", err

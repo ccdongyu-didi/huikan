@@ -31,7 +31,10 @@ type ImportResult struct {
 
 // WriteMatches participates in the caller's import transaction. Automated
 // sync keeps conflicting groups intact, while uploads reject the entire batch.
-func WriteMatches(ctx context.Context, tx *sql.Tx, items []Match, result *ImportResult, automatic bool) error {
+func WriteMatches(ctx context.Context, tx *sql.Tx, items []Match, result *ImportResult, automatic bool, changes *ImportChanges) error {
+	if err := changes.Before(items); err != nil {
+		return err
+	}
 	for start := 0; start < len(items); {
 		end := start + 1
 		closeID := items[start].CloseID
@@ -73,18 +76,22 @@ func WriteMatches(ctx context.Context, tx *sql.Tx, items []Match, result *Import
 			result.Duplicates++
 			continue
 		case !fallback && stored == "realized":
-			var note string
-			err := tx.QueryRowContext(ctx, "SELECT note FROM trades WHERE id = ?", "ibkr-realized-"+closeID).Scan(&note)
+			var note, previous string
+			rowID := "ibkr-realized-" + closeID
+			err := tx.QueryRowContext(ctx, "SELECT note,ibkr_close_id FROM trades WHERE id = ?", rowID).Scan(&note, &previous)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM trades WHERE id = ?", "ibkr-realized-"+closeID); err != nil {
+			if err == nil {
+				changes.Record(rowID, (Lot{ID: rowID, CloseID: previous}).Key(), "close:"+closeID)
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM trades WHERE id = ?", rowID); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE ibkr_closings SET fingerprint = ? WHERE id = ?", fingerprint, closeID); err != nil {
 				return err
 			}
-			if note != "" && note != "IBKR 已实现盈亏 · 缺开仓明细" {
+			if previous == closeID && !changes.Masked[rowID] && note != "" && note != "IBKR 已实现盈亏 · 缺开仓明细" {
 				group[0].Note = note
 			}
 			result.Upgraded++
@@ -113,10 +120,20 @@ func WriteMatches(ctx context.Context, tx *sql.Tx, items []Match, result *Import
 				return err
 			}
 			if count == 0 {
-				if _, err := tx.ExecContext(ctx, `UPDATE trades SET ibkr_close_id = ?
-					WHERE id = ? AND ibkr_close_id = ''`, closeID, item.ID); err != nil {
+				updated, err := tx.ExecContext(ctx, `UPDATE trades SET ibkr_close_id = ?
+					WHERE id = ? AND ibkr_close_id = ''`, closeID, item.ID)
+				if err != nil {
 					return err
 				}
+				n, err := updated.RowsAffected()
+				if err != nil {
+					return err
+				}
+				if n > 0 {
+					changes.Record(item.ID, "trade:"+item.ID, "close:"+closeID)
+				}
+			} else {
+				changes.Record(item.ID, "", "close:"+closeID)
 			}
 			if count == 0 && item.OpenDate != "" {
 				if _, err := tx.ExecContext(ctx, `UPDATE trades SET open_date = ?

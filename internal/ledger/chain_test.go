@@ -83,6 +83,16 @@ func TestChainLinked(t *testing.T) {
 }
 
 func TestChainCycles(t *testing.T) {
+	t.Run("review cycle with multiple opening lots", func(t *testing.T) {
+		for _, short := range []bool{false, true} {
+			in := sampleChain(t, short, 3, 2, -2, -3)
+			a, b := in.Lots[0].ClosingLot().Key(), in.Lots[2].ClosingLot().Key()
+			cycles := ReviewCycles(in, []string{a, b})
+			if len(cycles) != 2 || cycles[a].Key == "" || cycles[a].Key != cycles[b].Key || cycles[a].Status != "closed" {
+				t.Fatal(cycles)
+			}
+		}
+	})
 	for _, short := range []bool{true, false} {
 		in := sampleChain(t, short, 3, 2, -3, -2, 1)
 		for _, l := range in.Lots {
@@ -119,6 +129,21 @@ func TestChainCycles(t *testing.T) {
 }
 
 func TestChainEvidence(t *testing.T) {
+	t.Run("review evidence for ongoing positions", func(t *testing.T) {
+		in := sampleChain(t, false, 7, -1, -1, -2)
+		ref := in.Lots[1].ClosingLot().Key()
+		if c := ReviewCycles(in, []string{ref})[ref]; c.Key != "" {
+			t.Fatal(c)
+		}
+		in.Snapshots = append(in.Snapshots, ChainSnapshot{"2026-03-31", 3})
+		if c := ReviewCycles(in, []string{ref})[ref]; c.Status != "open" || c.Through != "2026-03-31" || c.Key == "" {
+			t.Fatal(c)
+		}
+		in.Archive.Issue = "GAP"
+		if c := ReviewCycles(in, []string{ref})[ref]; c.Key != "" || c.Issue != "GAP" {
+			t.Fatal(c)
+		}
+	})
 	in := sampleChain(t, false, 10, -4)
 	if c := BuildChain(in); c.Status != "partial" {
 		t.Fatal(c)

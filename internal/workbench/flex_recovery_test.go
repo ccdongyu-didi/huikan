@@ -27,7 +27,7 @@ func TestFlexAdminRecovery(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			ctx := context.Background()
 			db := flexDB(t)
-			original := ingestion.NewAdmin(db)
+			original := newAdminService(db).ingest()
 			dates := calendar.Range{From: "2025-09-08", To: "2025-09-09"}
 			old := calendar.Range{From: "2025-09-05", To: "2025-09-05"}
 			tk := original.TradeArchiveKey(ctx)
@@ -72,7 +72,7 @@ func TestFlexAdminRecovery(t *testing.T) {
 			if variant == "changed" {
 				flexEditOK(t, original, "PUT", "1", `{"queryId":"77","navQueryId":"78","cashFlowQueryId":"79"}`)
 			}
-			s := ingestion.NewAdmin(db)
+			s := newAdminService(db).ingest()
 			seen := make(chan string, 10)
 			gate := make(chan struct{})
 			s.FetchReport = func(ctx context.Context, c ingestion.FlexCredentials, from, to time.Time) ([]byte, error) {

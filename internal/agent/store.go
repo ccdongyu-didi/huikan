@@ -18,6 +18,11 @@ var (
 	ErrMissingMemory = errors.New("记忆不存在")
 )
 
+type savedScope struct {
+	Version   int
+	Selection *Scope
+}
+
 type storedConversation struct {
 	db    *sql.DB
 	owner int64
@@ -39,6 +44,16 @@ func (s *storedConversation) SavedScope(ctx context.Context, thread int64) (*Sco
 	}
 	if raw == nil {
 		return nil, nil
+	}
+	var v savedScope
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, ErrScope
+	}
+	if v.Version == 2 && v.Selection != nil {
+		return v.Selection, nil
+	}
+	if v.Version != 0 {
+		return nil, ErrScope
 	}
 	var scope *Scope
 	if err := json.Unmarshal(raw, &scope); err != nil {
@@ -144,7 +159,7 @@ func (s *storedConversation) appendTurn(ctx context.Context, in Input) (SavedTur
 		return SavedTurn{}, err
 	}
 	if len(in.Charts) > 0 {
-		body, e := json.Marshal(savedAgentCards{Account: in.Scope.Account, Items: in.Charts})
+		body, e := json.Marshal(savedCardsFor(in))
 		if e != nil {
 			return SavedTurn{}, e
 		}
@@ -153,7 +168,7 @@ func (s *storedConversation) appendTurn(ctx context.Context, in Input) (SavedTur
 		}
 	}
 	if in.Scope != nil {
-		raw, err := json.Marshal(in.Scope)
+		raw, err := json.Marshal(savedScope{2, in.Scope})
 		if err != nil {
 			return SavedTurn{}, err
 		}
@@ -212,7 +227,7 @@ func (s *storedConversation) History(ctx context.Context, id int64, limit int) (
 		}
 		var cards savedAgentCards
 		if len(raw) > 0 && json.Unmarshal(raw, &cards) == nil {
-			t.Charts = cards.Items
+			t.Charts = cards.rows()
 		}
 		out = append(out, t)
 	}

@@ -14,9 +14,12 @@ type DrawdownTradeScope struct {
 }
 
 func (s Service) DrawdownTrades(ctx context.Context, account, from, to string) (DrawdownTradeScope, error) {
+	return DrawdownTrades(ctx, s.db, account, from, to)
+}
+func DrawdownTrades(ctx context.Context, db closingReader, account, from, to string) (DrawdownTradeScope, error) {
 	scope := DrawdownTradeScope{Matched: []string{}, Other: []string{}}
 	owners := make(map[string]string)
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := db.QueryContext(ctx, `
 		SELECT a.account, a.close_id, 0
 		FROM ibkr_close_accounts a JOIN trades t ON t.ibkr_close_id = a.close_id
 		WHERE t.trade_date BETWEEN ? AND ?

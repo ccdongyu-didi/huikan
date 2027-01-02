@@ -19,7 +19,59 @@ CREATE TABLE IF NOT EXISTS trades (
     ibkr_close_id VARCHAR(191) NOT NULL DEFAULT '',
     opened_at VARCHAR(191) NOT NULL DEFAULT '',
     ibkr_open_id VARCHAR(191) NOT NULL DEFAULT '',
-    fee_rebate DOUBLE NOT NULL DEFAULT 0
+    fee_rebate DOUBLE NOT NULL DEFAULT 0,
+    KEY trades_review_date (trade_date,ibkr_close_id),
+    KEY trades_review_closing (ibkr_close_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS review_group_state (
+    scope_key VARCHAR(255) PRIMARY KEY,
+    revision BIGINT NOT NULL DEFAULT 0,
+    detail LONGTEXT NOT NULL DEFAULT ('')
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS review_groups (
+    id VARCHAR(64) PRIMARY KEY,
+    trade_date VARCHAR(10) NOT NULL,
+    account VARCHAR(191) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    name VARCHAR(60) NOT NULL,
+    note LONGTEXT NOT NULL,
+    rating VARCHAR(1) NOT NULL,
+    tags_json LONGTEXT NOT NULL,
+    review_version BIGINT NOT NULL,
+    updated_at VARCHAR(40) NOT NULL,
+    closed_at VARCHAR(40) NOT NULL,
+    INDEX review_by_day(trade_date,status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS review_group_members (
+    is_closing INTEGER NOT NULL,
+    ref_id VARCHAR(191) NOT NULL,
+    trade_date VARCHAR(10) NOT NULL,
+    account VARCHAR(191) NOT NULL,
+    group_id VARCHAR(64),
+    PRIMARY KEY (is_closing,ref_id),
+    INDEX review_member_day(trade_date),
+    FOREIGN KEY (group_id) REFERENCES review_groups(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS review_group_pending (
+    id VARCHAR(64) PRIMARY KEY,
+    kind VARCHAR(32) NOT NULL,
+    original_date VARCHAR(10) NOT NULL,
+    target_date VARCHAR(10) NOT NULL,
+    original_ref VARCHAR(200) NOT NULL,
+    candidate_ref VARCHAR(200) NOT NULL,
+    group_id VARCHAR(64) NOT NULL,
+    phase VARCHAR(24) NOT NULL,
+    masked_row VARCHAR(191),
+    masked_version BIGINT,
+    details LONGTEXT NOT NULL,
+    INDEX review_pending_day(original_date),
+    INDEX review_pending_target(target_date),
+    INDEX review_pending_ref(candidate_ref,phase),
+    INDEX review_pending_mask(masked_row,masked_version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE IF NOT EXISTS trade_tags (
@@ -138,6 +190,17 @@ CREATE TABLE IF NOT EXISTS ibkr_trade_executions (
     payload LONGTEXT NOT NULL,
     PRIMARY KEY (config_key, account, trade_id),
     INDEX ibkr_trade_execution_dates(config_key, trade_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS ibkr_trade_execution_refs (
+    config_key VARCHAR(128) NOT NULL,
+    account VARCHAR(191) NOT NULL,
+    close_key VARCHAR(64) NOT NULL,
+    trade_id VARCHAR(384) NOT NULL,
+    PRIMARY KEY (config_key,account,close_key),
+    UNIQUE (config_key,account,trade_id),
+    FOREIGN KEY (config_key,account,trade_id)
+        REFERENCES ibkr_trade_executions(config_key,account,trade_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE IF NOT EXISTS ibkr_refresh (

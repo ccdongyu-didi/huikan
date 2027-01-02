@@ -7,13 +7,13 @@ import (
 	"math"
 	"slices"
 	"time"
-
-	"huikan/internal/ledger"
-	"huikan/internal/query"
 )
 
 // Saved with a specific answer, never reconstructed from the latest thread scope.
 type ChartItem struct {
+	Stamp                                          string
+	Assets                                         []string
+	Partial, Unknown, Mixed                        bool
 	Key, Asset, Date, Side, OptionType, Expiration string
 	OpenDates                                      []string
 	Strike, Quantity, PnL                          float64
@@ -21,7 +21,7 @@ type ChartItem struct {
 
 func agentCard(m match) ChartItem {
 	t := m.Trade
-	item := ChartItem{Key: m.Key, Asset: t.Asset, Date: t.Date, Side: t.Side, OptionType: t.OptionType, Expiration: t.Expiration, Strike: t.Strike, Quantity: t.Quantity, PnL: t.NetPnL}
+	item := ChartItem{Key: m.Key, Stamp: t.Stamp, Assets: t.Assets, Partial: t.Partial, Mixed: t.Mixed, Unknown: t.Unknown, Asset: t.Asset, Date: t.Date, Side: t.Side, OptionType: t.OptionType, Expiration: t.Expiration, Strike: t.Strike, Quantity: t.Quantity, PnL: t.NetPnL}
 	for _, lot := range t.Lots {
 		if lot.OpenDate != "" {
 			item.OpenDates = append(item.OpenDates, lot.OpenDate)
@@ -33,8 +33,24 @@ func agentCard(m match) ChartItem {
 }
 
 type savedAgentCards struct {
-	Account string
-	Items   []ChartItem
+	Version      int
+	Scope        *Scope
+	Transactions []ChartItem
+	Account      string      `json:",omitempty"`
+	Items        []ChartItem `json:",omitempty"`
+}
+
+func savedCardsFor(in Input) savedAgentCards {
+	return savedAgentCards{Version: 2, Scope: in.Scope, Transactions: in.Charts}
+}
+func (c savedAgentCards) rows() []ChartItem {
+	if c.Version == 2 && c.Scope != nil {
+		return c.Transactions
+	}
+	if c.Version == 0 {
+		return c.Items
+	}
+	return nil
 }
 
 func (s *storedConversation) savedCards(ctx context.Context, thread, turn int64) (savedAgentCards, string, error) {
@@ -52,24 +68,33 @@ func (s *storedConversation) savedCards(ctx context.Context, thread, turn int64)
 
 func (s *Service) OpenCard(ctx context.Context, in Input) (Reply, error) {
 	saved, question, err := s.savedCards(ctx, in.Thread, in.ID)
-	if err != nil || in.Position < 1 || in.Position > len(saved.Items) {
+	if err != nil || in.Position < 1 || in.Position > len(saved.rows()) {
 		return Reply{}, errors.New("当前会话中没有这张交易卡片")
 	}
 	if in.Target != "chart" && in.Target != "locate" {
 		return Reply{}, errors.New("不支持该卡片操作")
 	}
-	card := saved.Items[in.Position-1]
-	data, err := s.queries.QueryClosingLots(ctx, query.ClosingQuery{From: card.Date, To: card.Date, Asset: card.Asset, Account: saved.Account, Limit: -1})
+	card := saved.rows()[in.Position-1]
+	original := saved.Version == 0
+	scope := Scope{From: card.Date, To: card.Date, Asset: card.Asset, Account: saved.Account}
+	if !original {
+		if !ValidCards(Input{Scope: saved.Scope, Charts: saved.Transactions}) {
+			return Reply{}, ErrCards
+		}
+		scope = *saved.Scope
+	} else if card.Stamp != "" || card.Quantity <= 0 || card.Strike <= 0 || card.Expiration == "" || card.Side == "" || card.OptionType == "" || card.Asset == "" {
+		return Reply{}, errors.New("旧卡片信息不足，请重新查询")
+	}
+	rows, err := s.transactions(ctx, scope, original)
 	if err != nil {
 		return Reply{}, errors.New("无法核实交易，请稍后重试")
 	}
-	rows, refs := ledger.GroupClosings(data.Trades)
 	for _, t := range rows {
-		if refs[t.Ref] != card.Key {
+		if t.Key != card.Key {
 			continue
 		}
 		current := agentCard(match{Trade: t, Key: card.Key})
-		if current.Side != card.Side || current.Asset != card.Asset || current.Expiration != card.Expiration || current.OptionType != card.OptionType || current.Strike != card.Strike || current.Quantity != card.Quantity || math.Abs(current.PnL-card.PnL) >= 0.005 || !slices.Equal(current.OpenDates, card.OpenDates) {
+		if !original && (current.Stamp != card.Stamp || current.Partial != card.Partial || current.Mixed != card.Mixed || !slices.Equal(current.Assets, card.Assets)) || current.Unknown != card.Unknown || current.Date != card.Date || current.Side != card.Side || current.Asset != card.Asset || current.Expiration != card.Expiration || current.OptionType != card.OptionType || current.Strike != card.Strike || current.Quantity != card.Quantity || math.Abs(current.PnL-card.PnL) >= 0.005 || !slices.Equal(current.OpenDates, card.OpenDates) {
 			break
 		}
 		items, e := s.items(ctx, true)
@@ -78,7 +103,7 @@ func (s *Service) OpenCard(ctx context.Context, in Input) (Reply, error) {
 		}
 		in.Question = question
 		in.decision = newAgentDecision(items)
-		return in.finish(plan{}, Reply{Action: in.Target, Keys: []string{card.Key}, Asset: t.Asset, PnL: t.NetPnL, Charts: []ChartItem{current}})
+		return in.finish(plan{}, Reply{Original: original, Scope: &scope, Action: in.Target, Keys: []string{card.Key}, Asset: t.Asset, PnL: t.NetPnL, Charts: []ChartItem{current}})
 	}
 	return Reply{}, errors.New("这笔交易已删除或数据已变化，请重新查询。")
 }
@@ -90,8 +115,14 @@ func ValidCards(in Input) bool {
 	if len(in.Charts) > 12 || in.Scope == nil {
 		return false
 	}
+	prev := -1
 	for _, c := range in.Charts {
-		if _, e := time.Parse(time.DateOnly, c.Date); e != nil || c.Key == "" || c.Asset == "" || !slices.Contains(in.Scope.Keys, c.Key) {
+		i := slices.Index(in.Scope.Keys, c.Key)
+		if i <= prev || len(in.Scope.Stamps) != len(in.Scope.Keys) || c.Stamp == "" || c.Stamp != in.Scope.Stamps[i] {
+			return false
+		}
+		prev = i
+		if _, e := time.Parse(time.DateOnly, c.Date); e != nil || c.Key == "" || c.Asset == "" {
 			return false
 		}
 	}

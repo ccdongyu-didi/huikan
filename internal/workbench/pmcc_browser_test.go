@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,13 +22,15 @@ func TestPMCCBrowser(t *testing.T) {
 	}
 	mockDaily(t, "SPY", "Nasdaq", latestCompletedSession(), 658)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := identity{ID: 1, Admin: true, Available: true}
+		r = r.WithContext(context.WithValue(r.Context(), workspaceIdentity{}, u))
 		switch p := r.URL.Path; {
 		case p == "/api/me":
 			writeJSON(w, 200, map[string]bool{"workspaceAvailable": true})
 		case p == "/assets/session.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			w.Write(sessionJS)
-		case strings.HasPrefix(p, "/api/pmcc") || p == "/api/trades" || p == "/api/health":
+		case strings.HasPrefix(p, "/api/pmcc") || p == tradeViewPath || p == "/api/trades" || p == "/api/health":
 			app.handleAPI(w, r)
 		case strings.HasPrefix(p, "/api/"):
 			writeJSON(w, 200, []string{})

@@ -21,8 +21,11 @@ func memberServices(connect func(string) (*sql.DB, error), fetch ingestion.FlexR
 	return workspace.New(connect, func(db *sql.DB, demo bool, folder string) (*service, error) {
 		s := &service{db: db, member: true, demo: demo, history: history}
 		if !demo {
+			if err := initializeReview(db); err != nil {
+				return nil, err
+			}
 			s.intake = ingestion.NewPersonal(db, folder)
-			s.intake.FetchReport = fetch
+			s.ingest().FetchReport = fetch
 			if err := s.intake.CloseInterruptedMemberRuns(); err != nil {
 				return nil, err
 			}
@@ -61,7 +64,7 @@ func (a *authServer) serveGuest(w http.ResponseWriter, r *http.Request) {
 	case "/api/me":
 		writeJSON(w, 200, u)
 		return
-	case "/api/trades", "/api/trade-chain", "/api/positions", "/api/risk", "/api/risk/budget", "/api/risk/stress",
+	case tradeViewPath, "/api/trades", "/api/trade-chain", "/api/positions", "/api/risk", "/api/risk/budget", "/api/risk/stress",
 		"/api/ibkr/nav", "/api/ibkr/nav/adjusted", "/api/ibkr/drawdown/trades", "/api/market/candles", "/api/leaps/research":
 	default:
 		writeError(w, 403, "游客模式不支持此操作")
@@ -99,6 +102,10 @@ func memberAllowed(path string, method string, demo bool) bool {
 		return !demo && method == http.MethodGet
 	case "/api/ibkr/runs", "/api/ibkr/import-activity", "/api/import/ibkr/history", "/api/import/ibkr/sync/status":
 		return method == http.MethodGet
+	case tradeViewPath:
+		return method == http.MethodGet || !demo && method == http.MethodPost
+	case groupsPath:
+		return !demo && (method == http.MethodGet || method == http.MethodPut || method == http.MethodPatch)
 	case "/api/trade-chain":
 		return method == http.MethodGet
 	case "/api/trades":

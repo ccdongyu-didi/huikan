@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"huikan/internal/calendar"
+	"huikan/internal/ledger"
 )
 
 // Service owns the import locks and background jobs of one workspace.
 type Service struct {
+	BeginReview func(context.Context, *sql.Tx) (*TradeChanges, error)
 	// Optional broker adapter, set by the workspace factory before publication.
 	FetchReport          FlexReportFetcher
 	flex                 flexConnection
@@ -24,6 +26,26 @@ type Service struct {
 	refreshMu            sync.Mutex
 	refreshRunning       bool
 	ibkrReportRunning    sync.Map
+}
+
+type TradeChanges = ledger.ImportChanges
+
+// Trade and snapshot writers serialize with suggestion acceptance. A missing
+// binding must fail the batch, never acknowledge a partially reconciled import.
+func (s *Service) startReview(ctx context.Context, tx *sql.Tx, kind string) (*TradeChanges, error) {
+	if kind != "trades" && kind != "positions" {
+		return nil, nil
+	}
+	if s.BeginReview == nil {
+		return nil, errors.New("未装配交易复盘事务")
+	}
+	return s.BeginReview(ctx, tx)
+}
+func finishReview(batch *TradeChanges) error {
+	if batch == nil {
+		return nil
+	}
+	return batch.Finish()
 }
 
 func New(db *sql.DB) *Service { return &Service{db: db} }

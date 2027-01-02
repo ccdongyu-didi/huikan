@@ -18,6 +18,9 @@ import (
 )
 
 func TestIBKRBatchImport(t *testing.T) {
+	t.Run("review same closing", func(t *testing.T) { checkReviewLotUpgrade(t, 2, false) })
+	t.Run("review corrected date", func(t *testing.T) { checkReviewLotUpgrade(t, 2, true) })
+	t.Run("review retain group", func(t *testing.T) { checkReviewLotUpgrade(t, 3, true) })
 	db, err := openDatabase(filepath.Join(t.TempDir(), "trades.db"))
 	if err != nil {
 		t.Fatal(err)

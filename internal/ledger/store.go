@@ -24,7 +24,7 @@ func Insert(ctx context.Context, db interface {
 	)
 }
 
-func Upsert(ctx context.Context, tx *sql.Tx, item *Trade) error {
+func Upsert(ctx context.Context, tx *sql.Tx, item *Trade, preserveNote bool) error {
 	id := item.ID
 	var oldDate string
 	if _, err := Insert(ctx, tx, *item); err != nil {
@@ -38,10 +38,10 @@ func Upsert(ctx context.Context, tx *sql.Tx, item *Trade) error {
 		item.IBKROpenID = ""
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE trades SET asset=?,market=?,option_type=?,side=?,trade_date=?,strike=?,expiration=?,
- entry=?,`+"`exit`"+`=?,quantity=?,multiplier=?,fees=?,fee_rebate=?,note=?,open_date=?,opened_at=?,ibkr_open_id=? WHERE id=?`,
+ entry=?,`+"`exit`"+`=?,quantity=?,multiplier=?,fees=?,fee_rebate=?,note=CASE WHEN ? THEN note ELSE ? END,open_date=?,opened_at=?,ibkr_open_id=? WHERE id=?`,
 		item.Asset, item.Market, item.OptionType, item.Side, item.Date, item.Strike, item.Expiration,
 		item.Entry, item.Exit, item.Quantity, item.Multiplier, max(0, item.Fees), max(0, -item.Fees),
-		item.Note, item.OpenDate, item.OpenedAt, item.IBKROpenID, id)
+		preserveNote, item.Note, item.OpenDate, item.OpenedAt, item.IBKROpenID, id)
 	return err
 }
 

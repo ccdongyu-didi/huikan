@@ -1,4 +1,4 @@
-window.mountWorkbenchAgent = function(request, context, apply, locate) {
+window.mountWorkbenchAgent = function(request, context, apply) {
   const $ = id => document.getElementById("ag-" + id);
   const log = $("log"), panel = $("panel"), input = $("input"), list = $("list");
   const guest = document.documentElement.dataset.guest === "true";
@@ -130,10 +130,10 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
       const head = element(main,"span");
       head.className = "ag-head";
       element(head,"b",(i+1)+". "+item.Asset);
-      element(head,"b",usd.format(item.PnL)).className = item.PnL<0 ? "ag-loss" : "ag-profit";
+      element(head,"b",item.Unknown?"盈亏未知":usd.format(item.PnL)).className = item.Unknown ? "" : item.PnL<0 ? "ag-loss" : "ag-profit";
       const dates = item.OpenDates?.join("、") || "开仓日未知";
       element(main,"span",dates+" → "+item.Date).className = "ag-dates";
-      element(main,"span",[item.Side==="short"?"卖出开仓":"买入开仓",item.OptionType.toUpperCase(),item.Strike,"到期 "+item.Expiration].join(" · ")).className = "ag-contract";
+      element(main,"span",(item.Partial?"分组 · 仅范围内 · ":item.Key.startsWith("group:")?"分组 · ":"")+(item.Mixed ? "多合约" : [item.Side==="short"?"卖出开仓":"买入开仓",item.OptionType.toUpperCase(),item.Strike,"到期 "+item.Expiration].join(" · "))).className = "ag-contract";
       const foot = element(row,"div");
       foot.className = "ag-actions";
       button(foot,"买卖点",()=>showTrade(turn,i+1,"chart",row));
@@ -263,16 +263,21 @@ window.mountWorkbenchAgent = function(request, context, apply, locate) {
       if (!reply?.Charts?.length && reply?.Samples?.length && reply.Action !== "selected") {
         const details = element(card,"details");
         element(details,"summary","查看交易证据 · "+reply.Samples.length+" 笔");
-        reply.Samples.forEach((label,i)=>button(details,label,()=>{
-          locate(reply.Keys[i]);
-          refresh();
-          if (innerWidth<1300) close();
+        reply.Samples.forEach((label,i)=>button(details,label,async()=>{
+          if (busy) return;
+          lock(true);
+          try {
+            await apply({...reply,Action:"locate",sampleKey:reply.Keys[i]});
+            refresh();
+            if (innerWidth<1300) close();
+          } catch(e) { report(e); }
+          finally { lock(false); }
         }));
       }
       log.scrollTop = log.scrollHeight;
       status("");
       try {
-        const saved = await api("append",{thread,question:q,answer,scope:reply?.Scope,charts:reply?.Charts});
+        const saved = await api("append",{thread,question:q,answer,scope:reply?.Scope,charts:reply?.Charts,proof:reply?.Proof});
         thread = saved.Thread ?? saved;
         if (reply?.Charts?.length) {
           cardOrigin={thread,id:saved.ID,position:1,target:"chart"};

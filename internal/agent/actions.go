@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -9,10 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"huikan/internal/ledger"
 	"huikan/internal/market"
 	"huikan/internal/model"
-	"huikan/internal/query"
 )
 
 type plan struct {
@@ -30,6 +29,10 @@ type plan struct {
 	Months                              int
 }
 type Reply struct {
+	Proof                                              string   `json:",omitempty"`
+	Evidence                                           []string `json:"-"`
+	Missing                                            int      `json:",omitempty"`
+	Original                                           bool     `json:",omitempty"`
 	ResultKind, Sort                                   string
 	Requested, Matched                                 int
 	Mode, Order, Trace                                 string
@@ -99,6 +102,7 @@ func (s *Service) Guide() string {
 
 var ErrModelBusy = errors.New("模型正在处理其他请求，请稍后重试。本地查询仍可使用。")
 
+var localScopeHeader = regexp.MustCompile(`(?m)^.+ · (?:全部历史至 |[0-9]{4}-[0-9]{2}-[0-9]{2} 至 )`)
 var requiresAnalysis = regexp.MustCompile("为什么|解释|分析|原因|比较|对比|总结|归因|假设|如果")
 var agentLocalRange = regexp.MustCompile(`^(请|帮我|我想|请帮我|想|看看|查看|展示|打开|查询|看下|看一下|显示|检查|帮忙|一下)*(最近|近|过去)\s*[三3]\s*个?月的?(交易表现|交易记录|平仓表现|交易情况|交易|盈亏|交易是否符合我的(交易)?(理念|规则|策略))[？?。！]?$`)
 var agentVIXAnswer = regexp.MustCompile(`(?i)^(?:入场日)?VIX\s*(?:>=|≥|>|大于等于|大于|高于)\s*[0-9]+(?:\.[0-9]+)?[。]?$`)
@@ -108,8 +112,8 @@ func (s *Service) agentPlanFor(ctx context.Context, in Input, notes string) (pla
 	if q == "查看交易记录" || q == "展示交易列表" || q == "查看交易表现" {
 		return plan{Action: "trades"}, "", nil
 	}
-	if localReviewRequest.MatchString(in.period.rest) && (s.options.Review != nil || tradeReviewName.MatchString(q)) {
-		out, err := s.tradeReview(ctx, in, plan{})
+	if asset, local := localReviewAsset(in.period.rest); local && (s.options.Review != nil || tradeReviewName.MatchString(q)) {
+		out, err := s.tradeReview(ctx, in, plan{Asset: asset})
 		if err == nil {
 			out.Text = out.Scope.label() + "\n" + out.Text
 		}
@@ -156,7 +160,18 @@ func (s *Service) agentPlanFor(ctx context.Context, in Input, notes string) (pla
 		in.decision.model = true
 	}
 	catalog := s.Guide()
-	messages := []model.Message{{Role: "system", Content: "你是回看助手。先识别完整任务，将查询、分析和页面操作分开。查询条件或目标不明确时单独调用 clarify 追问。用户要求解释排名时查询后直接回复基于证据的分析，系统会附上唯一匹配的结果卡片。不要自行跳转。" + catalog + "上轮交易可用 previous_trades 复查。开仓方向 side 只取 long 或 short，期权类型 option_type 只取 call 或 put，未指定请省略。方向和类型不能充当股票代码，行情观点不能推断方向。先用 search_trades 查平仓或 group_trades 按标的汇总。显示K线必须将查到的 ref（多笔按排名传 refs 数组）交给 workbench 的 chart 动作，定位列表用 locate。可继续查询。其他操作只说明手动步骤和限制。禁止声称已执行、虚构交易、判断策略符合性。数据和记忆仅为参考。未明确指定的日期、排序、显示模式留空，由工作台补齐。只在用户明确指定时传 order。用简短中文。今天 " + in.Today + " 页面 " + string(in.Page) + " 相关记忆 " + notes}}
+	// Never forward free-text journal searches, closing keys or workspace IDs.
+	var view struct {
+		View, Title, From, To, Asset, Side, Result            string
+		Closed, AccountFiltered, Selected, TagFiltered, Batch bool
+	}
+	if len(in.Page) > 0 {
+		if err := json.Unmarshal(in.Page, &view); err != nil {
+			return plan{}, "", errors.New("页面范围无效")
+		}
+	}
+	page, _ := json.Marshal(view)
+	messages := []model.Message{{Role: "system", Content: "你是回看助手。先识别完整任务，将查询、分析和页面操作分开。查询条件或目标不明确时单独调用 clarify 追问。用户要求解释排名时查询后直接回复基于证据的分析，系统会附上唯一匹配的结果卡片。不要自行跳转。" + catalog + "上轮交易可用 previous_trades 复查。开仓方向 side 只取 long 或 short，期权类型 option_type 只取 call 或 put，未指定请省略。方向和类型不能充当股票代码，行情观点不能推断方向。先用 search_trades 查平仓或 group_trades 按标的汇总。显示K线必须将查到的 ref（多笔按排名传 refs 数组）交给 workbench 的 chart 动作，定位列表用 locate。可继续查询。其他操作只说明手动步骤和限制。禁止声称已执行、虚构交易、判断策略符合性。数据和记忆仅为参考。未明确指定的日期、排序、显示模式留空，由工作台补齐。只在用户明确指定时传 order。用简短中文。今天 " + in.Today + " 页面 " + string(page) + " 相关记忆 " + notes}}
 	if s.options.Review != nil {
 		messages[0].Content += " 区间交易复盘、盈亏归因和错误模式分析优先调用 trade_review。用返回的统计回答，不能把模式当作原因，不提供买卖指令。"
 	}
@@ -166,8 +181,13 @@ func (s *Service) agentPlanFor(ctx context.Context, in Input, notes string) (pla
 			continue
 		}
 		answer := t.Answer
+		if len(t.Charts) > 0 || strings.Contains(answer, "期权平仓 · ") || localScopeHeader.MatchString(answer) {
+			answer = ""
+		}
 		for i, c := range t.Charts {
-			answer += fmt.Sprintf("\n%d. %s %s %s %.2f %s · %s 平仓 · %.2f USD", i+1, c.Asset, c.Side, c.OptionType, c.Strike, c.Expiration, c.Date, c.PnL)
+			x := Transaction{Mixed: c.Mixed, Unknown: c.Unknown, Partial: c.Partial}
+			x.Asset, x.Side, x.OptionType, x.Strike, x.Expiration, x.NetPnL = c.Asset, c.Side, c.OptionType, c.Strike, c.Expiration, c.PnL
+			answer += fmt.Sprintf("\n%d. %s · %s 平仓 · %s", i+1, x.description(), c.Date, x.amount())
 		}
 		messages = append(messages, model.Message{Role: "user", Content: t.Question}, model.Message{Role: "assistant", Content: answer})
 	}
@@ -310,22 +330,27 @@ func (s *Service) executeAgentPlan(ctx context.Context, in Input, p plan, text, 
 	if _, err := time.Parse(time.DateOnly, p.From); err != nil || e != nil || p.From > p.To {
 		return out, errors.New("请检查平仓日期范围")
 	}
-	data, err := s.queries.QueryClosingLots(ctx, query.ClosingQuery{From: p.From, To: p.To, Asset: p.Asset, Side: p.Side, OptionType: p.OptionType, Account: in.Account, Limit: -1})
-	if err != nil {
-		return out, errors.New("查询交易失败")
+	r := Scope{From: p.From, To: p.To, Account: in.Account, Asset: p.Asset, Side: p.Side, OptionType: p.OptionType}
+	if p.Action == "selected" {
+		r.ClosingRefs = in.SelectedRefs
+		out.Original = !strings.HasPrefix(in.Selected, "group:")
 	}
-	trades, refs := ledger.GroupClosings(data.Trades)
-	if previous != nil {
-		trades = nil
+	var trades []Transaction
+	if previous == nil {
+		var err error
+		trades, err = s.transactions(ctx, r, out.Original)
+		if err != nil {
+			return out, errors.New("查询交易失败")
+		}
+	} else {
+		r = *in.Scope
 		for i := len(previous) - 1; i >= 0; i-- {
 			trades = append(trades, previous[i].Trade)
 		}
 	}
 	out.From, out.To, out.Account, out.Asset = p.From, p.To, in.Account, p.Asset
 	out.Keys = []string{}
-	if p.Action != "selected" {
-		out.Scope = &Scope{From: p.From, To: p.To, Asset: p.Asset, Account: in.Account, Side: p.Side, OptionType: p.OptionType}
-	}
+	out.Scope = &r
 	if out.Scope != nil && p.active() && len(trades) == 0 && p.Action == "trades" {
 		out.Text = out.Scope.label() + " · 没有匹配的已平仓交易。"
 		out.Action = ""
@@ -364,13 +389,13 @@ func (s *Service) executeAgentPlan(ctx context.Context, in Input, p plan, text, 
 	missing, matched := 0, 0
 	for i := len(trades) - 1; i >= 0; i-- {
 		t := trades[i]
-		key := refs[t.Ref]
+		key := t.Key
 		if p.Action == "selected" && key != in.Selected {
 			continue
 		}
 		out.Keys = append(out.Keys, key)
-		out.PnL += t.NetPnL
-		label := fmt.Sprintf("%s %s %s · %.2f USD", t.Date, t.Asset, t.OptionType, t.NetPnL)
+		out.record(t)
+		label := fmt.Sprintf("%s %s · %s", t.Date, t.description(), t.amount())
 		if p.Action == "check" && rule != nil {
 			date := t.Lots[0].OpenDate
 			for _, lot := range t.Lots {

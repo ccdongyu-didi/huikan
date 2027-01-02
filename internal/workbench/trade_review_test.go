@@ -43,6 +43,23 @@ func TestTradeReviewOffline(t *testing.T) {
 		}
 	}
 
+	for _, tc := range []struct {
+		samples  []agent.ReviewSample
+		expected []string
+	}{
+		{[]agent.ReviewSample{{Asset: "多标的", Direction: "多方向", PnL: 360, ByAsset: map[string]float64{"SPY": 300, "QQQ": 60}, BySide: map[string]float64{"long": 300, "short": 60}}, {Asset: "SPY", Direction: "long", PnL: -420, ByAsset: map[string]float64{"SPY": -420}, BySide: map[string]float64{"long": -420}}}, []string{"共 2 笔，盈利 1 笔，胜率 50.00%，净盈亏 -60.00", "SPY · 2 笔 · -120.00", "short · 1 笔 · +60.00", "已跳过"}},
+		{[]agent.ReviewSample{{Asset: "SPY", Direction: "long", ByAsset: map[string]float64{"SPY": 0}, BySide: map[string]float64{"long": 0}}}, []string{"胜率 0.00%，净盈亏 +0.00"}},
+	} {
+		report, err := runTradeReview(context.Background(), tc.samples)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tc.expected {
+			if !strings.Contains(report, want) {
+				t.Fatal(report)
+			}
+		}
+	}
 	t.Setenv("DEEPSEEK_API_KEY", "test")
 	old := deepSeekClient
 	defer func() { deepSeekClient = old }()

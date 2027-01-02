@@ -25,6 +25,10 @@ type indexOptions struct {
 	Scope                     string
 }
 
+func (o indexOptions) ReviewGroups() bool {
+	return !o.Guest && !o.Demo && reviewGroupsEnabled()
+}
+
 func renderIndex(enabled bool) []byte {
 	return renderWorkspace(indexOptions{PMCC: enabled})
 }
@@ -75,6 +79,15 @@ var rewindCSS []byte
 
 //go:embed web/replay.js
 var replayJS []byte
+
+//go:embed web/review-groups.css
+var reviewGroupsCSS []byte
+
+//go:embed web/review-groups.js
+var reviewGroupsJS []byte
+
+//go:embed web/trade-units.js
+var tradeUnitsJS []byte
 
 //go:embed web/journal.js
 var journalJS []byte
@@ -170,6 +183,19 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 		name, contentType, content = "rewind.css", "text/css; charset=utf-8", rewindCSS
 	case "/assets/replay.js":
 		name, contentType, content = "replay.js", "text/javascript; charset=utf-8", replayJS
+	case "/assets/review-groups.js", "/assets/review-groups.css", "/assets/trade-units.js":
+		u, _ := r.Context().Value(workspaceIdentity{}).(identity)
+		if !reviewGroupsEnabled() || u.Guest || u.Demo {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == "/assets/trade-units.js" {
+			name, contentType, content = "trade-units.js", "text/javascript; charset=utf-8", tradeUnitsJS
+		} else if r.URL.Path == "/assets/review-groups.js" {
+			name, contentType, content = "review-groups.js", "text/javascript; charset=utf-8", reviewGroupsJS
+		} else {
+			name, contentType, content = "review-groups.css", "text/css; charset=utf-8", reviewGroupsCSS
+		}
 	case "/assets/journal.js":
 		name, contentType, content = "journal.js", "text/javascript; charset=utf-8", journalJS
 	case "/assets/app.js":

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{{$base}}/assets/app.css">
 {{if .PMCC}}  <link rel="stylesheet" href="/assets/pmcc.css">{{end}}
   <link rel="stylesheet" href="{{$base}}/assets/rewind.css">
+  {{if .ReviewGroups}}<link rel="stylesheet" href="/assets/review-groups.css">{{end}}
 </head>
 <body>
   <div class="app-shell">
@@ -71,6 +72,11 @@
           <button class="button-primary" id="new-trade" hidden><span class="plus">+</span> 记录交易</button>
         </div>
       </header>
+      {{if .ReviewGroups}}
+      <div id="review-return" class="rewind" hidden><button class="action" type="button" id="back-to-groups"></button></div>
+      <section id="review-groups" class="rewind" aria-label="按组复盘" hidden></section>
+      <dialog id="review-preview" class="rewind" aria-labelledby="review-preview-title"></dialog>
+      {{end}}
       <section id="log-view" class="rewind" aria-label="交易日志" hidden></section>
       <section id="calendar-view" class="rewind" aria-label="复盘日历" hidden></section>
       <div id="journal-view" hidden>
@@ -205,14 +211,23 @@
         <div class="trades-header">
           <div><h2 class="panel-title">已平仓交易</h2><p class="panel-subtitle">{{if .Guest}}点击买卖点，在模拟日线上查看开仓和平仓。{{else}}按交易计划的执行情况自评，盈亏不影响评级。{{end}}</p></div>
           <div class="trade-filters">
-            <input id="trade-search" class="search-input" type="search" placeholder="搜索标的、标签或笔记…" aria-label="搜索交易">
+            <input id="trade-search" class="search-input" type="search" placeholder="{{if .ReviewGroups}}组名、标的、标签、笔记{{else}}搜索标的、标签或笔记…{{end}}" aria-label="搜索交易">
             <select id="side-filter" class="filter-select" aria-label="按持仓方向筛选"><option value="all">全部持仓</option><option value="long">买入期权</option><option value="short">卖出期权</option></select>
             <select id="result-filter" class="filter-select" aria-label="按盈亏筛选"><option value="all">全部结果</option><option value="win">盈利</option><option value="loss">亏损</option><option value="flat">持平</option></select>
             <select id="tag-filter" class="filter-select" aria-label="按复盘标签筛选"><option value="">全部标签</option></select>
             <button class="button-secondary" id="open-ibkr-sync" type="button">数据同步</button>
-            <button class="button-secondary" id="export-csv">导出 CSV</button>
+            <button class="button-secondary" id="export-csv">导出交易 CSV</button>
+            <button class="button-secondary" id="export-lots">导出批次明细</button>
           </div>
         </div>
+        {{if .ReviewGroups}}
+        <div class="rg-list-tools">
+          <button type="button" id="show-groups" class="button-secondary" aria-pressed="false">只看分组</button>
+          <button type="button" id="group-closed" class="button-secondary">整理分组</button>
+          <span id="closed-selection" role="status">勾选同一美东平仓日的交易，可跨页选择</span>
+          <button type="button" id="clear-closed-selection" hidden>清空选择</button>
+        </div>
+        {{end}}
         <div class="ibkr-batch-filter" id="ibkr-batch-filter" hidden>
           <span id="ibkr-batch-filter-label"></span>
           <button class="button-secondary" id="ibkr-clear-batch" type="button">显示全部交易</button>
@@ -709,6 +724,7 @@
           <summary>筛选标的</summary>
           <div class="spy-symbol-options" id="spy-symbol-options"></div>
         </details>
+        {{if .ReviewGroups}}<div class="unit-focus" id="spy-unit" hidden></div>{{end}}
         <div class="spy-symbol-tabs" id="spy-symbol-tabs" role="group" aria-label="已选标的"></div>
         <form class="review-form" id="spy-custom-dates" hidden>
           <label>开始日期<input class="period-select" id="spy-from" type="date" required></label>
@@ -739,7 +755,7 @@
         <p class="spy-price-readout" id="spy-price-readout" aria-live="polite" hidden>
           <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
         </p>
-        <p class="panel-subtitle">净额 = 卖出回笼 − 买入支出（USD，未扣手续费）。开仓仅计已匹配且有开仓明细的张数。</p>
+        <p class="panel-subtitle">每笔交易当日列一次。标记数字为张数，开仓只计已匹配且有明细的部分。净额 = 卖出回笼 − 买入支出（USD，未扣手续费）。链路序号表示原始操作顺序。</p>
         <div class="spy-chart" id="spy-chart" tabindex="0" role="region" aria-label="可横向滚动的日 K 图表" aria-keyshortcuts="ArrowLeft ArrowRight" aria-describedby="spy-navigation-hint"></div>
         <p class="review-feedback spy-date-range" id="spy-visible-dates"></p>
         <label class="spy-pan review-feedback" id="spy-pan" hidden>
@@ -899,7 +915,7 @@
         <div><h2 id="modal-title">记录一笔期权交易</h2><p>记录已平仓的单腿美股期权，盈亏按美元计算。</p></div>
         <button class="close-button" id="close-modal" type="button" aria-label="关闭">×</button>
       </div>
-      <form id="trade-form">
+      <form id="trade-form" novalidate>
         <div class="form-grid">
           <input id="market" name="market" type="hidden" value="美股期权">
           <div class="field"><label for="asset">标的代码 *</label><input id="asset" name="asset" maxlength="24" placeholder="例如：AAPL / SPY" required></div>
@@ -908,7 +924,7 @@
           <div class="field"><label for="strike">行权价 (USD) *</label><input id="strike" name="strike" type="number" step="any" min="0.01" placeholder="例如：200" required></div>
           <div class="field"><label for="expiration">到期日 *</label><input id="expiration" name="expiration" type="date" required></div>
           <div class="field"><label for="trade-open-date">开仓日期</label><input id="trade-open-date" name="openDate" type="date"></div>
-          <div class="field"><label for="trade-date">平仓日期 *</label><input id="trade-date" name="date" type="date" required></div>
+          <div class="field"><label for="trade-date">平仓日期（美东）*</label><input id="trade-date" name="date" type="date" required></div>
           <div class="field"><label for="entry">入场权利金 / 单位 (USD) *</label><input id="entry" name="entry" type="number" step="any" min="0.01" placeholder="例如：2.50" required></div>
           <div class="field"><label for="exit">出场权利金 / 单位 (USD) *</label><input id="exit" name="exit" type="number" step="any" min="0" placeholder="例如：3.20" required></div>
           <div class="field"><label for="quantity">合约张数 *</label><input id="quantity" name="quantity" type="number" step="1" min="1" placeholder="1" required></div>
@@ -924,6 +940,8 @@
 
   <script src="{{$base}}/assets/charts.js"></script>
   <script src="{{$base}}/assets/overview.js"></script>
+  {{if .ReviewGroups}}<script src="/assets/trade-units.js"></script>
+  <script src="/assets/review-groups.js"></script>{{end}}
   <script src="{{$base}}/assets/journal.js"></script>
   <script src="{{$base}}/assets/replay.js"></script>
   <script src="{{$base}}/assets/signal-paths.js"></script>

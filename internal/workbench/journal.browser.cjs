@@ -15,6 +15,18 @@ const assert = require("node:assert/strict");
       await page.setViewportSize({ width, height: 790 });
       await page.goto(base + "/");
       await page.waitForSelector("#scenery svg");
+      const groups = process.env.HUIKAN_REVIEW_GROUPS !== "0";
+      assert.equal(await page.locator('[data-log="groups"]').count(), Number(groups));
+      assert.equal(await page.locator("#group-closed").count(), Number(groups));
+      if (!groups) {
+        const snapshot = await page.request.get(base + "/api/trades", { headers: {"X-Workspace":"1-false","X-Review-Groups":"1"} });
+        assert.equal(snapshot.status(),404);
+        assert.equal(await page.locator('script[src*="review-groups"],script[src*="trade-units"],link[href*="review-groups"],#show-groups,#spy-unit').count(),0);
+        for (const url of ["/assets/review-groups.js", "/assets/trade-units.js", "/assets/review-groups.css", "/api/review-groups?date=2026-01-15"]) {
+          const res = await page.request.get(base + url, { headers: {"X-Workspace":"1-false"} });
+          assert.equal(res.status(),404,url);
+        }
+      }
       assert.equal(await page.innerText(".identity h1"), "SPY");
       assert.match(await page.innerText("#journal-turn"), /1 \/ 4 笔/);
       const tabs = page.locator(".workspace-nav button:visible");

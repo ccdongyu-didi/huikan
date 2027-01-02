@@ -15,6 +15,10 @@ type chainCycle struct {
 // Only a signed, contract-specific snapshot can determine the offset of the
 // running sum. A zero in the unanchored sum proves nothing about inventory.
 func replayChain(in ChainInput, anchor string, linked []ChainLot) (chainCycle, string) {
+	return replayChecked(in, anchor, linked, false)
+}
+
+func replayChecked(in ChainInput, anchor string, linked []ChainLot, review bool) (chainCycle, string) {
 	var empty chainCycle
 	a := in.Anchor
 	arc := in.Archive
@@ -104,6 +108,14 @@ func replayChain(in ChainInput, anchor string, linked []ChainLot) (chainCycle, s
 	// Check the path from the baseline to the selected cycle, including any
 	// operations traversed backwards from a later snapshot.
 	lo, hi := min(consumed(cycle.snapshot), first), max(consumed(cycle.snapshot), last+1)
+	if review {
+		if reason := reviewWindow(in, fills, pos, first, last, sign); reason != "" {
+			return empty, reason
+		}
+		// The actual day-end snapshot supplied the signed offset above.
+		// A confirmed flat second separates the FIFO queues on its two sides.
+		lo, hi = first, last+1
+	}
 	for i := lo; i < hi; i++ {
 		f := fills[i]
 		b, n := pos[i], pos[i+1]

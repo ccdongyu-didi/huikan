@@ -36,10 +36,10 @@ func tradeResults(display string, p plan, rows []match, r Scope) (Reply, error) 
 	out.Keys, out.Charts, out.Samples = cards.Keys, cards.Charts, cards.Samples
 	if len(selected) == 1 && p.Limit == 1 {
 		out.Scope = cards.Scope
-		out.Asset = cards.Asset
+		out.Asset = cards.Scope.Asset
 	}
 	for _, m := range selected {
-		out.PnL += m.Trade.NetPnL
+		out.record(m.Trade)
 	}
 	if len(rows) < p.Limit {
 		out.Text += fmt.Sprintf(" · 只有 %d 笔符合条件。", len(rows))

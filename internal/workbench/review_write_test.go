@@ -52,6 +52,9 @@ func TestMySQLReviewWrites(t *testing.T) {
 
 func checkReviewWrites(t *testing.T, db *sql.DB, failure string) {
 	t.Helper()
+	if err := initializeReview(db); err != nil {
+		t.Fatal(err)
+	}
 	app := &service{db: db}
 	insert := func(id, closing string) {
 		t.Helper()
@@ -62,7 +65,7 @@ func checkReviewWrites(t *testing.T, db *sql.DB, failure string) {
 	}
 	request := func(method, id, body string, status int) string {
 		t.Helper()
-		w := serveAPI(t, app, method, "/api/trades/"+id, body)
+		w := serveTradeClient(t, app, method, "/api/trades/"+id, body)
 		if w.Code != status {
 			t.Fatalf("%s %s: got %d want %d: %s", method, id, w.Code, status, w.Body)
 		}
@@ -112,7 +115,7 @@ func checkReviewWrites(t *testing.T, db *sql.DB, failure string) {
 	request("PATCH", "lot1", `{"rating":"A","tags":`+tags+`}`, 200)
 	check("lot2", "A", tags)
 	check("shared", "C", "[]")
-	request("PATCH", "missing", `{"note":"无记录"}`, 404)
+	request("PATCH", "missing", `{"note":"无记录"}`, 409)
 	request("PATCH", "shared", `{"note":"  手工  "}`, 204)
 	request("PATCH", "lot1", `{"note":"计划内减仓"}`, 204)
 	request("PATCH", "lot1", `{"note":"`+strings.Repeat("字", 301)+`","rating":"B"}`, 400)
@@ -140,10 +143,11 @@ func checkReviewWrites(t *testing.T, db *sql.DB, failure string) {
 	note("lot2", "批次-lot2", strings.Repeat("字", 300))
 	exec("DROP TRIGGER fail_rating")
 	request("DELETE", "lot2", "", 204)
-	request("DELETE", "lot2", "", 404)
+	request("DELETE", "lot2", "", 409)
 	insert("lot3", "shared")
 	check("lot3", "", "[]")
 	note("lot3", "批次-lot3")
 	note("shared", "手工")
 	check("shared", "C", "[]")
+	checkReviewRowLifecycle(t, db, failure)
 }

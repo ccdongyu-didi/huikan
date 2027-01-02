@@ -17,6 +17,7 @@ var deepSeekClient = deepseek.NewClient()
 func (s *service) assistant(owner int64) *agent.Service {
 	admin := !s.member && !s.demo
 	options := agent.Options{
+		Transactions:   s.analysisTrades,
 		Model:          deepseek.NewAdapter(deepSeekClient),
 		PMCC:           admin && pmccEnabled(),
 		Import:         admin && strings.Contains(string(indexHTML), `data-view="import"`),
@@ -56,7 +57,7 @@ func (s *service) agentAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	serveAgent(w, r, s.assistant(owner), in, nil)
+	s.serveAgent(w, r, s.assistant(owner), in, nil)
 }
 
 func readAgentInput(w http.ResponseWriter, r *http.Request, limit int64) (agent.Input, bool) {
@@ -92,7 +93,7 @@ func checkSharedAgentInput(w http.ResponseWriter, in *agent.Input, simulated boo
 	return true
 }
 
-func serveAgent(w http.ResponseWriter, r *http.Request, app *agent.Service, in agent.Input, guest *guestAgentPage) {
+func (s *service) serveAgent(w http.ResponseWriter, r *http.Request, app *agent.Service, in agent.Input, guest *guestAgentPage) {
 	ctx := r.Context()
 	if in.Op != "ask" && in.Thread != 0 && !app.OwnsThread(ctx, in.Thread) {
 		writeError(w, 404, "未找到会话")
@@ -114,13 +115,22 @@ func serveAgent(w http.ResponseWriter, r *http.Request, app *agent.Service, in a
 			return
 		}
 	case "card":
-		result, err = app.OpenCard(ctx, in)
+		var out agent.Reply
+		out, err = app.OpenCard(ctx, in)
+		if err == nil && guest == nil {
+			issueReceipt(ctx, in, &out)
+		}
+		result = out
 		if err != nil {
 			writeError(w, 422, err.Error())
 			return
 		}
 	case "append":
 		if guest != nil && !guest.bindEvidence(&in) {
+			writeError(w, 422, "交易结果已变化，请重新查询")
+			return
+		}
+		if guest == nil && s.checkAppend(ctx, &in) != nil {
 			writeError(w, 422, "交易结果已变化，请重新查询")
 			return
 		}
@@ -166,6 +176,9 @@ func serveAgent(w http.ResponseWriter, r *http.Request, app *agent.Service, in a
 		}
 		if guest != nil {
 			guest.pending = &agent.Input{Thread: in.Thread, Question: in.Question, Scope: reply.Scope, Charts: reply.Charts}
+		}
+		if guest == nil {
+			issueReceipt(ctx, in, &reply)
 		}
 		result = reply
 	default:

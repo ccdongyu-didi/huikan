@@ -110,6 +110,7 @@ type Chain struct {
 	Closings []ChainClosing `json:"closings"`
 }
 
+func (t Trade) OpeningKey() string { return chainOpen(t) }
 func chainOpen(t Trade) string {
 	if t.OpenDate == "" || t.Entry <= 0 || t.IBKRRealized != nil {
 		return ""

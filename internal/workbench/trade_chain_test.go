@@ -39,6 +39,9 @@ func TestMySQLTradeChain(t *testing.T) {
 
 func seedChain(t *testing.T, s *service, remaining bool) string {
 	t.Helper()
+	if err := initializeReview(s.db); err != nil {
+		t.Fatal(err)
+	}
 	fields := ` currency="USD" levelOfDetail="EXECUTION" assetCategory="OPT" conid="4321" underlyingSymbol="SPY" expiry="20261218" strike="550" multiplier="100" putCall="C" ibCommissionCurrency="USD"`
 	job := &ingestion.TradeBackfill{ConfigKey: "private-config", Status: "running", Batches: []ingestion.TradeBackfillBatch{
 		{Range: calendar.Range{From: "2025-12-29", To: "2025-12-31"}, Status: "pending"},

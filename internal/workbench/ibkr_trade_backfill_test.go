@@ -18,6 +18,7 @@ import (
 )
 
 func TestTradeBackfillCrossYearAndDeduplication(t *testing.T) {
+	t.Run("review archive interruption", checkReviewArchiveResume)
 	db, err := openDatabase(filepath.Join(t.TempDir(), "backfill.db"))
 	if err != nil {
 		t.Fatal(err)

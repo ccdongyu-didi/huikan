@@ -94,8 +94,28 @@ const assert = require("node:assert/strict");
         await page.selectOption("#leaps-horizon", horizon);
         assert.ok(Number(await page.innerText("#leaps-compare tbody tr:first-child td:nth-child(2)")) > 0);
       }
-      await page.click("#switch-space");
+      // Native details already works while the new personal-space script
+      // loads. Finishing startup must not close the menu under the pointer.
+      let release;
+      const blocked = new Promise(resolve => { release = resolve; });
+      await page.route("**/assets/review-groups.js", async route => {
+        await blocked;
+        await route.continue();
+      }, {times:1});
+      const asset = page.waitForRequest("**/assets/review-groups.js");
+      const switching = page.click("#switch-space");
+      await asset;
       await page.waitForSelector('html[data-demo=false] #switch-space');
+      try {
+        await page.click("#workspace-menu summary");
+        assert.equal(await page.isVisible('#workspace-menu [data-view="import"]'),true);
+      } finally {
+        release();
+      }
+      await switching;
+      await page.waitForSelector('.workspace-nav [aria-current="page"]');
+      assert.equal(await page.isVisible('#workspace-menu [data-view="import"]'),true);
+      await page.click("#workspace-menu summary");
       await page.waitForFunction(()=>document.querySelector("#trade-count")?.textContent==="0");
       await page.click("#ag-open");
       await page.waitForSelector("#ag-log article");

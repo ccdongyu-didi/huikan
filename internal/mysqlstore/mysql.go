@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -83,17 +84,70 @@ func (s *Store) prepare(suffix, ddl string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	return install(db, name, ddl)
+}
+
+// install runs only DDL. Offline migration still needs all destination tables empty.
+func install(db *sql.DB, name, ddl string) (*sql.DB, error) {
 	for _, statement := range strings.Split(ddl, ";") {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}
-		if _, err = db.Exec(statement); err != nil {
+		if _, err := db.Exec(statement); err != nil {
 			db.Close()
 			return nil, fmt.Errorf("初始化 %s: %w", name, err)
 		}
 	}
+	if ddl == tradesDDL {
+		if err := ensureTradeIndexes(db); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("升级 %s 的平仓查询索引: %w", name, err)
+		}
+	}
 	return db, nil
 }
+
+// CREATE TABLE IF NOT EXISTS does not upgrade existing workspaces. A second
+// process may finish the same DDL between discovery and creation. Verify its
+// result, including column order, before accepting a duplicate index name.
+func ensureTradeIndexes(db *sql.DB) error {
+	for _, index := range []struct{ name, columns string }{
+		{"trades_review_date", "trade_date,ibkr_close_id"},
+		{"trades_review_closing", "ibkr_close_id"},
+	} {
+		for attempt := 0; attempt < 2; attempt++ {
+			var columns string
+			if err := db.QueryRow(`SELECT COALESCE(GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX),'')
+ FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='trades' AND INDEX_NAME=?`, index.name).Scan(&columns); err != nil {
+				return err
+			}
+			if columns == index.columns {
+				break
+			}
+			if columns != "" || attempt > 0 {
+				return fmt.Errorf("索引 %s 与预期结构不符", index.name)
+			}
+			var err error
+			if index.name == "trades_review_date" {
+				_, err = db.Exec("CREATE INDEX trades_review_date ON trades (trade_date,ibkr_close_id)")
+			} else {
+				_, err = db.Exec("CREATE INDEX trades_review_closing ON trades (ibkr_close_id)")
+			}
+			var mysqlErr *mysql.MySQLError
+			if errors.As(err, &mysqlErr) && mysqlErr.Number == 1142 {
+				// The default Compose grants omit INDEX. Only these two optional
+				// query indexes may be absent. All other DDL is mandatory.
+				log.Printf("当前 MySQL 账号无权补建 %s，已沿用原查询计划，平仓查询可能较慢", index.name)
+				break
+			}
+			if err != nil && (mysqlErr == nil || mysqlErr.Number != 1061) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Store) System() (*sql.DB, error) { return s.prepare("system", systemDDL) }
 
 // PublicMarket keeps backfill transactions off the authentication pool.
@@ -130,7 +184,7 @@ func (s *Store) ExistingWorkspace(suffix string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
-	return db, nil
+	return install(db, name, tradesDDL)
 }
 
 var validSuffix = regexp.MustCompile("^[a-z][a-z0-9_]*$")

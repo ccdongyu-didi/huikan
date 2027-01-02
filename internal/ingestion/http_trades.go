@@ -71,8 +71,8 @@ func (s *Service) FinishIBKRImport(w http.ResponseWriter, r *http.Request, fills
 	}
 	if snap := directFlex(r); snap.revision > 0 && syncRange != nil {
 		ctx := r.Context()
-		err := s.commitDirect(ctx, "trades", tradeProof(ids, *syncRange), func(tx *sql.Tx) error {
-			return applyOnlineTrades(ctx, tx, snap, *syncRange, ids, fills, &result)
+		err := s.commitDirect(ctx, "trades", tradeProof(ids, *syncRange), func(tx *sql.Tx, changes *TradeChanges) error {
+			return applyOnlineTrades(ctx, tx, snap, *syncRange, ids, fills, &result, changes)
 		})
 		finishTradeResponse(w, result, err)
 		return

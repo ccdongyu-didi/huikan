@@ -132,6 +132,8 @@ func TestPositionsBrowser(t *testing.T) {
 	s := positionFixture(t)
 	seedPositions(t, s)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := identity{ID: 1, Admin: true, Available: true}
+		r = r.WithContext(context.WithValue(r.Context(), workspaceIdentity{}, u))
 		switch r.URL.Path {
 		case "/api/me":
 			writeJSON(w, 200, map[string]any{"workspaceAvailable": true, "id": 1})

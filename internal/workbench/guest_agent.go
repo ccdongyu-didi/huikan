@@ -188,6 +188,6 @@ func (a *authServer) guestAgentAPI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "模拟数据暂时不可用")
 		return
 	}
-	app := page.conversation.Assistant(s.db, deepseek.NewAdapter(deepSeekClient), pool.slots)
-	serveAgent(w, r, app, in, page)
+	app := page.conversation.Assistant(s.db, deepseek.NewAdapter(deepSeekClient), pool.slots, s.analysisTrades)
+	s.serveAgent(w, r, app, in, page)
 }

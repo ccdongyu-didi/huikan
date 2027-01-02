@@ -129,6 +129,10 @@ func (s *Service) SaveTradeBackfillBatch(ctx context.Context, job *TradeBackfill
 		return err
 	}
 	defer tx.Rollback()
+	changes, err := s.startReview(ctx, tx, "trades")
+	if err != nil {
+		return err
+	}
 	if batch != nil && batch.Status == "done" {
 		if len(batch.Accounts) > 0 {
 			if cfg, e := s.readBackfillScope(ctx, tx, "trades", job.ConfigKey); e != nil {
@@ -139,18 +143,33 @@ func (s *Service) SaveTradeBackfillBatch(ctx context.Context, job *TradeBackfill
 				}
 			}
 		}
-		if err := writeTradeArchive(ctx, tx, job.ConfigKey, batch.Range, batch.Accounts, fills); err != nil {
+		if err := writeTradeArchive(ctx, tx, job.ConfigKey, batch.Range, batch.Accounts, fills, changes); err != nil {
 			return err
 		}
 	}
 	if err := storeTradeBackfill(ctx, tx, job); err != nil {
 		return err
 	}
+	// Only final evidence is allowed to change memberships. A checkpoint
+	// with an incomplete archive must not dissolve or resume any group.
+	if job.Status == "completed" || job.Status == "partial" {
+		changes.CheckSaved = true
+		if err := finishReview(changes); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
-func writeTradeArchive(ctx context.Context, tx *sql.Tx, key string, dates calendar.Range, accounts []string, fills []Fill) error {
+func writeTradeArchive(ctx context.Context, tx *sql.Tx, key string, dates calendar.Range, accounts []string, fills []Fill, changes *TradeChanges) error {
 	for _, account := range accounts {
+		if err := recordReplacedExecutions(ctx, tx, changes, key, account, dates.From, dates.To); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ibkr_trade_execution_refs WHERE config_key=? AND account=? AND trade_id IN
+ (SELECT trade_id FROM ibkr_trade_executions WHERE config_key=? AND account=? AND trade_date BETWEEN ? AND ?)`, key, account, key, account, dates.From, dates.To); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM ibkr_trade_executions
  WHERE config_key=? AND account=? AND trade_date BETWEEN ? AND ?`, key, account, dates.From, dates.To); err != nil {
 			return err
@@ -164,6 +183,10 @@ func writeTradeArchive(ctx context.Context, tx *sql.Tx, key string, dates calend
 		// A repeated execution in a different batch is an inconsistent report, not a new fill.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO ibkr_trade_executions VALUES (?, ?, ?, ?, ?)`,
 			key, fill.Source.Account, fill.ID, fill.Item.Date, string(payload)); err != nil {
+			return err
+		}
+		changes.Archive["close:"+CloseKey(fill.Source.Account, fill.ID)] = true
+		if err := indexExecution(ctx, tx, archiveKey{key, fill.Source.Account, fill.ID}); err != nil {
 			return err
 		}
 	}
@@ -404,7 +427,7 @@ func sameTradeAccounts(coverage map[string][]tradeCoverage, subjects []AccountCu
 
 // Manual online imports validate a new scope. Scheduled callers must already
 // have checked the entire statement against the active grant before writing.
-func applyOnlineTrades(ctx context.Context, tx *sql.Tx, snap flexSnapshot, dates calendar.Range, ids []string, fills []Fill, result *ImportResult) error {
+func applyOnlineTrades(ctx context.Context, tx *sql.Tx, snap flexSnapshot, dates calendar.Range, ids []string, fills []Fill, result *ImportResult, changes *TradeChanges) error {
 	archive, err := readBackfill(ctx, tx)
 	if err != nil {
 		return err
@@ -416,10 +439,11 @@ func applyOnlineTrades(ctx context.Context, tx *sql.Tx, snap flexSnapshot, dates
 	// IBKR can change the returned account set without changing the query ID.
 	// Start independent coverage, retaining historical executions and ledger rows.
 	if archive == nil || archive.ConfigKey != key || !sameTradeAccounts(tradeArchiveCoverage(archive), tradeProof(ids, dates).Subjects) {
+		changes.CheckSaved = true
 		archive = &TradeBackfill{ConfigKey: key, Status: "completed"}
 	}
 	archive.Incremental = appendIncrementalTradeCoverage(archive.Incremental, TradeBackfillBatch{Range: dates, Status: "done", Accounts: ids})
-	return applyIncrementalTrades(ctx, tx, archive, dates, ids, fills, result)
+	return applyIncrementalTrades(ctx, tx, archive, dates, ids, fills, result, changes)
 }
 
 func (s *Service) ApplyTradeBackfill(ctx context.Context, job *TradeBackfill) error {
@@ -428,6 +452,11 @@ func (s *Service) ApplyTradeBackfill(ctx context.Context, job *TradeBackfill) er
 		return err
 	}
 	defer tx.Rollback()
+	changes, err := s.startReview(ctx, tx, "trades")
+	if err != nil {
+		return err
+	}
+	changes.CheckSaved = true
 	result := ImportResult{}
 	var items []ibkrClosedTrade
 	rangeSaved := calendar.Range{}
@@ -472,12 +501,15 @@ func (s *Service) ApplyTradeBackfill(ctx context.Context, job *TradeBackfill) er
 		}
 	}
 	if rangeSaved.From != "" {
-		if err := writeIBKRImport(ctx, tx, items, &result, &rangeSaved); err != nil {
+		if err := writeIBKRImport(ctx, tx, items, &result, &rangeSaved, changes); err != nil {
 			return err
 		}
 	}
 	job.Result = &result
 	if err := storeTradeBackfill(ctx, tx, job); err != nil {
+		return err
+	}
+	if err := finishReview(changes); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -511,7 +543,13 @@ func readArchivedExecutions(ctx context.Context, tx *sql.Tx, key, account string
 
 // CoversTrades requires a single archived window covering the full review period.
 func (s *Service) CoversTrades(ctx context.Context, account string, dates calendar.Range) (bool, error) {
-	job, err := s.ReadTradeBackfill(ctx)
+	return CoversTrades(ctx, s.db, account, dates)
+}
+
+func CoversTrades(ctx context.Context, reader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, account string, dates calendar.Range) (bool, error) {
+	job, err := readBackfill(ctx, reader)
 	if err != nil || job == nil || job.Status == "running" || job.Status == "paused" {
 		return false, err
 	}

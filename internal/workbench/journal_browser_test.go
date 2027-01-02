@@ -13,6 +13,15 @@ import (
 // Exercise the embedded page and the real review writes. Only the quote source
 // is stubbed in the browser, including gaps and a missing post-close session.
 func TestJournalBrowser(t *testing.T) {
+	for _, test := range []struct{ name, flag string }{{"groups", "1"}, {"rollback", "0"}} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("HUIKAN_REVIEW_GROUPS", test.flag)
+			checkJournalBrowser(t)
+		})
+	}
+}
+
+func checkJournalBrowser(t *testing.T) {
 	node := os.Getenv("HUIKAN_AGENT_TEST_NODE")
 	if node == "" {
 		t.Skip("set HUIKAN_AGENT_TEST_NODE and NODE_PATH for Playwright")
@@ -40,7 +49,7 @@ func TestJournalBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	server := chartBrowserServer(&service{db: db})
+	server := chartBrowserServer(&service{db: db}, groupsPath)
 	defer server.Close()
 	if output, err := exec.Command(node, "journal.browser.cjs", server.URL).CombinedOutput(); err != nil {
 		t.Fatal(err, string(output))

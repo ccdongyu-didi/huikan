@@ -57,6 +57,10 @@ func TestGuestIsolation(t *testing.T) {
 	call("GET", "/guest/assets/markdown-it.min.js", "", "", "", 200)
 	call("GET", "/guest/assets/app.js", "", "", "", 200)
 	call("GET", "/guest/assets/pmcc.js", "", "", "", 404)
+	for _, method := range []string{"GET", "PUT", "PATCH"} {
+		call(method, "/guest"+groupsPath, "", "guest", "", 403)
+		call(method, groupsPath, "", "guest", "", 401)
+	}
 	call("GET", "/api/trades", "", "guest", "", 401)
 	call("GET", "/api/me", "", "guest", "", 401)
 	call("GET", "/guest/api/trades", "", "1-false", "", 409)

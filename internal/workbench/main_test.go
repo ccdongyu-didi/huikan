@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"huikan/internal/calendar"
 )
 
 func TestTradeAPICRUD(t *testing.T) {
@@ -50,7 +53,7 @@ func checkTradeCRUD(t *testing.T, db *sql.DB) {
 		ID: "trade-1", Asset: "AAPL", Market: "美股期权", OptionType: "call", Side: "long",
 		Strike: 200, Entry: 2.5, Exit: 3.3, Quantity: 5, Multiplier: 100, Fees: 1, Note: "更新后",
 	})
-	updated := serveAPI(t, app, http.MethodPut, "/api/trades/trade-1", payload)
+	updated := serveTradeClient(t, app, http.MethodPut, "/api/trades/trade-1", payload)
 	if updated.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d, want %d: %s", updated.Code, http.StatusOK, updated.Body.String())
 	}
@@ -62,7 +65,7 @@ func checkTradeCRUD(t *testing.T, db *sql.DB) {
 		t.Fatalf("PUT did not update trade: %+v", trades)
 	}
 
-	deleted := serveAPI(t, app, http.MethodDelete, "/api/trades/trade-1", "")
+	deleted := serveTradeClient(t, app, http.MethodDelete, "/api/trades/trade-1", "")
 	if deleted.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status = %d, want %d: %s", deleted.Code, http.StatusNoContent, deleted.Body.String())
 	}
@@ -161,7 +164,7 @@ func TestOpenDatabaseMigratesExistingTradeTable(t *testing.T) {
 
 func testTradePayload(t *testing.T, item trade) string {
 	t.Helper()
-	now := time.Now()
+	now := time.Now().In(calendar.NewYork())
 	item.Date = now.Format("2006-01-02")
 	item.Expiration = now.AddDate(0, 1, 0).Format("2006-01-02")
 	payload, err := json.Marshal(item)
@@ -179,6 +182,29 @@ func serveAPI(t *testing.T, app *service, method, path, body string) *httptest.R
 	return response
 }
 
+// serveTradeClient models a fresh editor. Stale and missing-condition tests
+// exercise serveAPI or pass an explicit previously captured header instead.
+func serveTradeClient(t *testing.T, s *service, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	if !strings.HasPrefix(path, "/api/trades/") || method == "GET" {
+		return serveAPI(t, s, method, path, body)
+	}
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	var rows []ratedTrade
+	list := serveAPI(t, s, "GET", "/api/trades", "")
+	if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &rows) != nil {
+		t.Fatalf("list trades %s", list.Body)
+	}
+	for _, row := range rows {
+		if "/api/trades/"+row.ID == path {
+			req.Header.Set("X-Trade-Target", row.TradeTarget)
+		}
+	}
+	w := httptest.NewRecorder()
+	s.handleAPI(w, req)
+	return w
+}
+
 func TestTradeRating(t *testing.T) {
 	db, err := openDatabase(filepath.Join(t.TempDir(), "ratings.db"))
 	if err != nil {
@@ -189,14 +215,14 @@ func TestTradeRating(t *testing.T) {
 	payload := testTradePayload(t, trade{ID: "grade", Asset: "SPY", OptionType: "put", Side: "long", Strike: 500, Entry: 2, Exit: 3, Quantity: 1, Multiplier: 100})
 	request := func(method, path, body string, status int) string {
 		t.Helper()
-		res := serveAPI(t, app, method, "/api/trades"+path, body)
+		res := serveTradeClient(t, app, method, "/api/trades"+path, body)
 		if res.Code != status {
 			t.Fatalf("%s %s got %d: %s", method, path, res.Code, res.Body.String())
 		}
 		return res.Body.String()
 	}
 	request("POST", "", payload, 201)
-	request("PATCH", "/missing", `{"rating":"A"}`, 404)
+	request("PATCH", "/missing", `{"rating":"A"}`, 409)
 	for _, body := range []string{`{}`, `{"rating":null}`, `{"rating":"D"}`, `{"rating":"A","exit":0}`} {
 		request("PATCH", "/grade", body, 400)
 	}

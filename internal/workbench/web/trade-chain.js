@@ -1,5 +1,5 @@
 // A temporary selection over the daily chart. Ledger facts are always server-derived.
-function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pnl, today, trades, source, enter, leave, segment, selectDay, expire }) {
+function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pnl, today, trades, closing: readClosing, refresh, source, showGroup, enter, leave, segment, selectDay, expire }) {
   const dialog = $("#chain-dialog");
   const statuses = {closed:"已清仓",open:"持仓中",partial:"部分链路",missing_open:"缺少开仓明细"};
   const reasons = {
@@ -31,17 +31,21 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     cancelRequest();
     focusReturn = trigger;
     fills = ordered(fills);
-    if (fills.length === 1) return open(fills[0]);
+    const activate = fill => fill.unit ? showGroup(fill.unit) : open(fill);
+    if (fills.length === 1) return activate(fills[0]);
     if (!fills.length) return;
-    $("#chain-dialog-title").textContent = (fills[0].isOpen ? fills[0].openDate : fills[0].date) + " · 选择成交";
+    $("#chain-dialog-title").textContent = (fills[0].isOpen ? fills[0].openDate : fills[0].date) +
+      (fills.some(f => f.unit) ? " · 选择交易" : " · 选择成交");
     $("#chain-options").replaceChildren(...fills.map((fill,i) => {
       const button = document.createElement("button");
       const time = fill.isOpen && fill.openedAt ? fill.openedAt.split("T")[1] : "";
       const buy = (fill.side === "long") === fill.isOpen;
       const kind = (buy ? "买入" : "卖出") + (fill.isOpen ? "开仓" : "平仓");
       button.innerHTML = '<strong>' + (i+1) + '. ' + esc(option(fill)) + '</strong><span>' +
-        esc([time,kind,(fill.isOpen ? "已匹配 " : "") + count(fill.quantity),price(fill.price)].filter(Boolean).join(" · ")) + '</span>';
-      button.onclick = () => { dialog.close(); open(fill); };
+        esc([time,kind,(fill.isOpen ? "已匹配 " : "") + count(fill.choiceQuantity ?? fill.quantity),price(fill.price)].filter(Boolean).join(" · ")) + '</span>';
+      if (fill.unit) button.innerHTML = '<strong>' + (i+1) + '. 组 · ' + esc(fill.unit.title) +
+        '</strong><span>' + esc(fill.unit.asset) + ' · ' + fill.unit.members.length + ' 次平仓 · 查看整组买卖点</span>';
+      button.onclick = () => { dialog.close(); activate(fill); };
       return button;
     }));
     dialog.showModal();
@@ -54,6 +58,7 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
   }
   const ordered = rows => [...rows].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   function expand() {
+    if (source()?.limited || source()?.group?.partial) return notice("请先清除范围限定，再查看完整链路。");
     const row = ordered(trades().filter(t => keyOf(t) === source()?.key))[0];
     if (row) choose([{...row,isOpen:false}],$("#chain-expand"));
     else expire();
@@ -88,8 +93,8 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     if (original) {
       // The single-closing entry always expands from its own close.
       const closing = closings.find(c => c.key === original.key);
-      if (!closing || fill.isOpen || anchor.closingKey!==original.key ||
-          Math.abs(closing.netRealizedUSD - expected.reduce((n,t)=>n+pnl(t),0)) >= .005) return false;
+      if (!closing || readClosing(original.key)?.netPnL == null || fill.isOpen || anchor.closingKey!==original.key ||
+          Math.abs(closing.netRealizedUSD - readClosing(original.key)?.netPnL) >= .005) return false;
     }
     return true;
   }
@@ -264,7 +269,7 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     try {
       await recheck(original);
       if (pending!==token) return;
-      const fresh=await request("/api/trades",{signal:token.signal});
+      const fresh=await refresh(token.signal);
       if (pending!==token) return;
       if (!valid(state.data,state.fill,fresh,original)) return expire();
       reset(true);

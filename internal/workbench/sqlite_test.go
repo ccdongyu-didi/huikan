@@ -33,6 +33,8 @@ func (d fixtureDriver) Open(name string) (driver.Conn, error) {
 }
 
 var fixtureDialect = strings.NewReplacer(
+	" FOR UPDATE", "",
+	"ON DUPLICATE KEY UPDATE scope_key=scope_key", "ON CONFLICT DO NOTHING",
 	"DELETE FROM guest_visit_visitors WHERE expires_ms <= ? LIMIT 1000", "DELETE FROM guest_visit_visitors WHERE rowid IN (SELECT rowid FROM guest_visit_visitors WHERE expires_ms <= ? LIMIT 1000)",
 	"ON DUPLICATE KEY UPDATE visit_key=visit_key", "ON CONFLICT DO NOTHING",
 	"DELETE FROM guest_events WHERE occurred_ms < ? LIMIT 1000", "DELETE FROM guest_events WHERE rowid IN (SELECT rowid FROM guest_events WHERE occurred_ms < ? LIMIT 1000)",
@@ -52,7 +54,7 @@ func (c fixtureConn) ExecContext(ctx context.Context, q string, args []driver.Na
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, fixtureDialect.Replace(q), args)
 }
 func (c fixtureConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
-	return c.Conn.(driver.QueryerContext).QueryContext(ctx, q, args)
+	return c.Conn.(driver.QueryerContext).QueryContext(ctx, fixtureDialect.Replace(q), args)
 }
 func openDatabase(path string) (*sql.DB, error) {
 	absolutePath, err := filepath.Abs(path)
@@ -92,6 +94,51 @@ func openDatabase(path string) (*sql.DB, error) {
             floor_cents INTEGER NOT NULL CHECK(floor_cents >= 0),
             PRIMARY KEY(account,currency)
         );
+CREATE TABLE IF NOT EXISTS review_group_state (
+    scope_key TEXT PRIMARY KEY,
+    revision INTEGER NOT NULL DEFAULT 0,
+    detail TEXT NOT NULL DEFAULT ('')
+);
+
+CREATE TABLE IF NOT EXISTS review_groups (
+    id TEXT PRIMARY KEY,
+    trade_date TEXT NOT NULL,
+    account TEXT NOT NULL,
+    status TEXT NOT NULL,
+    name TEXT NOT NULL,
+    note TEXT NOT NULL,
+    rating TEXT NOT NULL,
+    tags_json TEXT NOT NULL,
+    review_version INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    closed_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS review_group_members (
+    is_closing INTEGER NOT NULL,
+    ref_id TEXT NOT NULL,
+    trade_date TEXT NOT NULL,
+    account TEXT NOT NULL,
+    group_id TEXT,
+    PRIMARY KEY (is_closing,ref_id),
+    FOREIGN KEY (group_id) REFERENCES review_groups(id)
+);
+
+CREATE TABLE IF NOT EXISTS review_group_pending (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    original_date TEXT NOT NULL,
+    target_date TEXT NOT NULL,
+    original_ref TEXT NOT NULL,
+    candidate_ref TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    masked_row TEXT,
+    masked_version INTEGER,
+    details TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS review_pending_mask ON review_group_pending(masked_row,masked_version);
+CREATE INDEX IF NOT EXISTS review_member_group ON review_group_members(group_id);
 CREATE TABLE IF NOT EXISTS trade_tags (
     is_closing INTEGER NOT NULL,
     ref_id VARCHAR(191) NOT NULL,
@@ -189,6 +236,10 @@ CREATE TABLE IF NOT EXISTS trade_ratings (
 	if _, err := db.ExecContext(ctx, leapsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create LEAPS data table: %w", err)
+	}
+	if err := initializeReview(db); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return db, nil
 }
@@ -374,6 +425,16 @@ CREATE TABLE IF NOT EXISTS ibkr_trade_executions (
 	PRIMARY KEY (config_key, account, trade_id)
 );
 CREATE INDEX IF NOT EXISTS ibkr_trade_execution_dates ON ibkr_trade_executions (config_key, trade_date);
+CREATE TABLE IF NOT EXISTS ibkr_trade_execution_refs (
+    config_key TEXT NOT NULL,
+    account TEXT NOT NULL,
+    close_key TEXT NOT NULL,
+    trade_id TEXT NOT NULL,
+    PRIMARY KEY (config_key,account,close_key),
+    UNIQUE (config_key,account,trade_id),
+    FOREIGN KEY (config_key,account,trade_id)
+        REFERENCES ibkr_trade_executions(config_key,account,trade_id) ON DELETE CASCADE
+);
 `
 
 const ibkrRefreshSchema = `CREATE TABLE IF NOT EXISTS ibkr_refresh (

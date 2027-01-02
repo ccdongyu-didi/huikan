@@ -2,7 +2,7 @@
 
 2026-12-26 · 第二轮后端改造第 7 批（第 4 批暂缓） · 对应 [实施路线](backend-modularization-v2.md)
 
-本地图覆盖 **47 个 MySQL 表定义**。系统库 8 张，工作空间业务库 39 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
+本地图覆盖 **52 个 MySQL 表定义**。系统库 8 张，工作空间业务库 44 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
 
 **当前写入**记录直接执行 SQL 的代码位置，包含新增、修改、删除和冲突更新。**目标责任方**是自动化写入检查使用的责任登记，负责表结构演进、业务约束、写入 API 和兼容测试。调用方仍可发起用例和协调事务。表中读取仅列关键消费者，离线代码与注册路由分开标注。路径省略 `internal/` 和 `.go`，`wb` 代表 [workbench](../internal/workbench/)。
 
@@ -12,7 +12,7 @@
 
 | 当前状态 | 表数 | 范围 |
 | --- | ---: | --- |
-| 已由目标领域直接写入 | 39 | Identity 5、GuestAnalytics 2、Workspace 1、Agent 5、Market 2、Review 3、Ingestion 13、Ledger 3、Account 3、Positions 1、Risk 1 |
+| 已由目标领域直接写入 | 44 | Identity 5、GuestAnalytics 2、Workspace 1、Agent 5、Market 2、Review 7、Ingestion 14、Ledger 3、Account 3、Positions 1、Risk 1 |
 | 活跃或按开关启用的写入仍在 workbench | 2 | Strategy/PMCC 2 |
 | 仅保留旧数据或迁移路径 | 6 | leaps_daily、review_preferences、review_rules、review_sessions、leaps_rebound_records、leaps_rebound_vetoes |
 
@@ -22,7 +22,7 @@
 
 | 库名后缀 | 结构 | 选库依据 |
 | --- | --- | --- |
-| `system` | 身份库 | 登录、会话、邀请与空间选择 |
+| `system` | 系统库 | 登录、会话、邀请与空间选择，另含独立公共行情表 |
 | `trades` | 业务库 | 管理员工作台 |
 | `w_<folder>_personal` | 业务库 | 已登录成员的个人空间 |
 | `w_<folder>_demo` | 业务库 | 已登录成员的示例空间 |
@@ -55,6 +55,10 @@
 | `closing_notes` | ref_id | Review | review/store | query/closings。按券商平仓 ID 保存整笔笔记，保留原始批次备注。手工记录仍使用 trades.note |
 | `trade_ratings` | is_closing, ref_id | Review | review/store | query/closings。评级绑定整笔平仓或手工交易 |
 | `trade_tags` | is_closing, ref_id | Review | review/store | query/closings。标签与评级共用引用，删除最后一个批次才清理 |
+| `review_groups` | id | Review | review/groups | 组评和版本、暂停状态、解散后只读历史。账户为空表示手工范围 |
+| `review_group_members` | is_closing, ref_id | Review | review/groups | 按整笔唯一归属，空 group_id 表示明确保持单笔 |
+| `review_group_pending` | id | Review | review/groups | 改日说明、换键和证据冲突。保留原单笔内容，隔离失效标记 |
+| `review_group_state` | scope_key | Review | review/state | 运行期固定锁、行身份、日期版本和归档补建进度。建表时不写数据 |
 | `review_preferences` | id=1 | Review | 未发现常规写入 | 旧复盘偏好，保留历史，不自动转入 Agent 记忆 |
 | `review_rules` | id | Review | 未发现常规写入 | 旧规则按 seq 排序，保留作用域、类型与启用状态 |
 | `review_sessions` | id | Review | 未发现常规写入 | 旧会话文本与修订号，迁移兼容保留 |
@@ -71,6 +75,7 @@
 | `ibkr_import_history` | id | Ingestion | ingestion/trades | 成交导入历史。与成交结果共用导入事务 |
 | `ibkr_nav_backfill` | id=1 | Ingestion | ingestion/nav_backfill | 净值回填检查点。保留配置标识和旧任务格式 |
 | `ibkr_trade_backfill` | id=1 | Ingestion | ingestion/trade_backfill | 成交归档进度、已核对区间与恢复 |
+| `ibkr_trade_execution_refs` | config_key, account, close_key | Ingestion | ingestion/review_index | 按平仓键找原始执行。随归档替换，缺少索引不等于没有报表 |
 | `ibkr_trade_executions` | config_key, account, trade_id | Ingestion | ingestion/trade_backfill | 持仓补合约、PMCC、回撤、风险账户。替换归档区间保持配置及账户隔离 |
 | `ibkr_refresh` | id=1 | Ingestion | ingestion/refresh | 分阶段刷新与重启恢复，保留原目标和进度 |
 | `ibkr_import_activity` | id | Ingestion | ingestion/import_activity | 各类接入活动与结果，区别于成交导入历史 |
@@ -118,7 +123,7 @@
 
 - [SeedDemo](../internal/workspace/demo.go) 仅直接写版本标记。平仓账户映射、净值与资金覆盖区间由所属领域执行严格插入，遇到冲突整批回滚。示例初始化权限不授予普通请求。
 - [旧库迁移](../internal/migration/migrate.go) 根据 DDL 顺序动态拼接目标表，属于离线运维写入。它检查目标表为空并核对行数。新增或重排 DDL 需验证外键顺序、旧表字段和既有 MySQL 的升级路径。数据库建表与业务事务分别验证。
-- [旧复盘入口](../internal/workbench/agent_test.go) 已关闭。旧规则处理代码已移除。五张未发现常规写入的表仍在 DDL 中，不能据此推断没有历史数据。独立研究原型、SQLite 测试夹具、视图外的文件缓存不计入本清单。
+- [旧复盘入口](../internal/workbench/agent_test.go) 已关闭。旧规则处理代码已移除。五张旧复盘与策略表和 `leaps_daily` 仍在 DDL 中，保留历史数据。独立研究原型、SQLite 测试夹具、视图外的文件缓存不计入本清单。
 
 ## 五、维护和复核
 
@@ -130,7 +135,7 @@
 
 [TestSQLWriteOwnership](../internal/architecture/writes_test.go) 扫描根目录及 internal 的非测试 Go 文件。直接写入只能位于责任包。现存写入例外按文件、函数、操作、表各放行一次，重复使用和失效条目都会失败。当前仅剩 PMCC 的 4 处例外。Market、Agent、Identity 与示例初始化的写入例外均已移除。
 
-检查覆盖 Exec、Prepare、Query、QueryRow 及其 Context 形式，处理字面量、同文件命名常量及其拼接。仅放行可识别的单表写入或 SELECT，未支持的 SQL、直接 DDL 和新增动态表达式会报错。现有动态调用按位置与表达式单列，包含读查询、建库建表、离线迁移。静态检查不执行 SQL，也不能推断已登记动态表达式的最终取值、间接函数调用或数据库触发器的效果。改动这些路径时须逐项复核。
+检查覆盖 Exec、Prepare、Query、QueryRow 及其 Context 形式，处理字面量、同文件命名常量及其拼接。仅放行可识别的单表写入或 SELECT，未支持的 SQL、直接 DDL 和新增动态表达式会报错。现有动态调用按位置与表达式单列，包含读查询、建库建表、离线迁移和公共行情批量写入的参数占位符。静态检查不执行 SQL，也不能推断已登记动态表达式的最终取值、间接函数调用或数据库触发器的效果。改动这些路径时须逐项复核。
 
 [TestSQLReadBoundaries](../internal/architecture/reads_test.go) 用本表核对 Identity、Workspace、Account、Positions、Risk、Agent 包的直接读取。app、mysqlstore 及工作台 auth.go、member.go、handler.go、ingestion_http.go 不直接读取已登记表，模型协议、DeepSeek 适配器和 Agent HTTP 入口不得直接读取业务表。riskapp 与持仓、风险概览、预算、压力测试、回撤交易的 HTTP 入口通过领域或 Query 获取数据。检查识别 Go 字符串和可解析拼接中 FROM、JOIN 后的已登记表名。动态表达式、复杂 SQL 和间接调用仍需人工复核。Query 的跨表投影见[联查清单](backend-modularization-v2.md)。
 

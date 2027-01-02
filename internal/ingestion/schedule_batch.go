@@ -12,7 +12,7 @@ import (
 
 type scheduledBatch struct {
 	proof reportProof
-	write func(context.Context, *sql.Tx) error
+	write func(context.Context, *sql.Tx, *TradeChanges) error
 }
 
 // The fetch/parse phase has no write side effects. In particular a settlement
@@ -43,14 +43,18 @@ func scheduledReport(kind string, scope reportProof, snap flexSnapshot, dates ca
 				return b, errFlexScope
 			}
 		}
-		b.write = func(ctx context.Context, tx *sql.Tx) error { return writePositionReport(ctx, tx, snapshots, events) }
+		b.write = func(ctx context.Context, tx *sql.Tx, changes *TradeChanges) error {
+			return writePositionReport(ctx, tx, snapshots, events)
+		}
 	case "nav":
 		rows, _, err := ParseIBKRNAV(xml, dates, snap.currency(kind))
 		if err != nil {
 			return b, err
 		}
 		b.proof = navProof(rows)
-		b.write = func(ctx context.Context, tx *sql.Tx) error { return accounts.WriteNAV(ctx, tx, rows) }
+		b.write = func(ctx context.Context, tx *sql.Tx, changes *TradeChanges) error {
+			return accounts.WriteNAV(ctx, tx, rows)
+		}
 	case "cash":
 		periods, err := ParseIBKRCashFlow(xml, dates, snap.currency(kind))
 		if err != nil {
@@ -62,7 +66,7 @@ func scheduledReport(kind string, scope reportProof, snap flexSnapshot, dates ca
 			}
 		}
 		b.proof = cashProof(periods)
-		b.write = func(ctx context.Context, tx *sql.Tx) error {
+		b.write = func(ctx context.Context, tx *sql.Tx, changes *TradeChanges) error {
 			_, err := accounts.WriteCashFlow(ctx, tx, periods)
 			return err
 		}
@@ -72,8 +76,8 @@ func scheduledReport(kind string, scope reportProof, snap flexSnapshot, dates ca
 			return b, err
 		}
 		b.proof = tradeProof(ids, dates)
-		b.write = func(ctx context.Context, tx *sql.Tx) error {
-			return applyOnlineTrades(ctx, tx, snap, dates, ids, fills, &ImportResult{Skipped: skipped})
+		b.write = func(ctx context.Context, tx *sql.Tx, changes *TradeChanges) error {
+			return applyOnlineTrades(ctx, tx, snap, dates, ids, fills, &ImportResult{Skipped: skipped}, changes)
 		}
 	default:
 		return b, errFlexScope

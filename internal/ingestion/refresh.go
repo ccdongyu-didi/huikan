@@ -426,7 +426,7 @@ func (s *Service) saveDailyRefresh(ctx context.Context, job *Refresh, stage *Ref
 	if stage.Kind == "nav" {
 		required = ibkrPositionTarget(dates.To, dates.To)
 	}
-	err := s.commitRefreshBatch(ctx, job, stage, proof, func(tx *sql.Tx) error {
+	err := s.commitRefreshBatch(ctx, job, stage, proof, func(tx *sql.Tx, _ *TradeChanges) error {
 		count, err := write(tx)
 		if err != nil {
 			return err
@@ -479,9 +479,9 @@ func (s *Service) saveTradeRefresh(ctx context.Context, job *Refresh, stage *Ref
 	}
 	batch := TradeBackfillBatch{Range: dates, Status: "done", Accounts: accounts}
 	archive.Incremental = appendIncrementalTradeCoverage(archive.Incremental, batch)
-	return s.commitRefreshBatch(ctx, job, stage, tradeProof(accounts, dates), func(tx *sql.Tx) error {
+	return s.commitRefreshBatch(ctx, job, stage, tradeProof(accounts, dates), func(tx *sql.Tx, changes *TradeChanges) error {
 		result := ImportResult{Skipped: skipped}
-		if err := applyIncrementalTrades(ctx, tx, archive, dates, accounts, fills, &result); err != nil {
+		if err := applyIncrementalTrades(ctx, tx, archive, dates, accounts, fills, &result, changes); err != nil {
 			return err
 		}
 		stage.Count += len(fills)
@@ -503,8 +503,8 @@ func (s *Service) saveTradeRefresh(ctx context.Context, job *Refresh, stage *Ref
 }
 
 // Persist the incoming executions, updated coverage and derived closes atomically.
-func applyIncrementalTrades(ctx context.Context, tx *sql.Tx, archive *TradeBackfill, dates calendar.Range, accounts []string, fills []Fill, result *ImportResult) error {
-	if err := writeTradeArchive(ctx, tx, archive.ConfigKey, dates, accounts, fills); err != nil {
+func applyIncrementalTrades(ctx context.Context, tx *sql.Tx, archive *TradeBackfill, dates calendar.Range, accounts []string, fills []Fill, result *ImportResult, changes *TradeChanges) error {
+	if err := writeTradeArchive(ctx, tx, archive.ConfigKey, dates, accounts, fills, changes); err != nil {
 		return err
 	}
 	coverage := tradeArchiveCoverage(archive)
@@ -541,7 +541,7 @@ func applyIncrementalTrades(ctx context.Context, tx *sql.Tx, archive *TradeBackf
 			result.OpenContracts += open
 		}
 	}
-	if err := writeIBKRImport(ctx, tx, items, result, &dates); err != nil {
+	if err := writeIBKRImport(ctx, tx, items, result, &dates, changes); err != nil {
 		return err
 	}
 	if err := storeTradeBackfill(ctx, tx, archive); err != nil {

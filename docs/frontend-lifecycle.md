@@ -1,5 +1,11 @@
 # 前端模块与功能下线
 
+## Flex 连接与同步
+
+[flex.js](../internal/workbench/web/flex.js) 在管理员工作台与个人空间先于 app.js 加载。连接表单使用注入的 API 请求函数，保留当前读取的版本。提交或离开表单清空输入，切换身份或空间时清除版本并停止任务轮询。无凭据持久化。app.js 管理同步入口、历史和进度显示，按服务端返回的当次配置集合计算完成数。修改时同时核对 session.js 的空间校验、模板条件、资源路由和 TestFlexBrowser。
+
+自动同步开关位于「数据同步 → 管理连接」。只有管理员原库及个人空间挂载。复盘总览和同步概览复用同一状态，最新进度与历史缺口分开，日期补齐沿用原表单。运行记录区分定时、重试、补偿和手动。读取以请求序号防止旧响应覆盖，确认写入绑定计划版本及连接版本，冲突提示刷新，上传冲突保留手动重交入口。切换空间或离开页面停止轮询并丢弃旧响应，后台授权由服务端独立维护。资源继续由 web.go 嵌入，package-server.sh 收集现有 HTML、CSS、JS 文件。
+
 ## 页面如何接入
 
 [登录与注册](../internal/workbench/web/auth.html)和工作台共用 [shell.html](../internal/workbench/web/shell.html) 中的标志、站点图标以及 [shell.css](../internal/workbench/web/shell.css) 中的颜色、字体、页头、按钮与断点。[web.go](../internal/workbench/web.go) 在模板中内联公共样式及认证页专用的 [auth.css](../internal/workbench/web/auth.css)，无需开放工作台资源。登录前的示例仅切换内置示意图，点击「游客体验」才进入游客空间。首次改密与后台隐藏示例和游客入口。回归 TestAuthBrowser、TestMemberBrowser 和 TestGuestBrowser。
@@ -10,9 +16,10 @@
 
 工作台的 [rewind.css](../internal/workbench/web/rewind.css) 按页头可用宽度调整组间距，避免与展开的 Agent 侧栏重叠。宽度不超过 610px 时七个入口同排在第二行，`--nav-height` 同步控制滚动定位和交易表头的吸附位置。短标签保留完整的无障碍名称。回归见 [TestWorkspaceNavigation](../internal/workbench/web_test.go)、[TestJournalBrowser](../internal/workbench/journal.browser.cjs) 和 [TestAuthBrowser](../internal/workbench/auth.browser.cjs)。
 
-- [日志与日历](../internal/workbench/web/journal.js) 复用同一批平仓、评级和标签。每个平仓按引用串行写笔记，离开输入框或日志时提交，退出或切换空间前等待写入。失败保留内存草稿和重试入口。会话结束清空当前页内容和草稿。
+- [日志与日历](../internal/workbench/web/journal.js) 复用同一批平仓、评级和标签。每个平仓按完整引用和写入标识串行写笔记，离开输入框或日志时提交，退出或切换空间前等待写入。失败保留内存草稿和重试入口。会话结束清空当前页内容和草稿。
 - [回放](../internal/workbench/web/replay.js) 在切笔、离开或会话结束时销毁定时器、观察器和在途行情请求。[日期刻度](../internal/workbench/web/charts.js) 共用首月、跨年与季度优先级，日志、总览与信号允许关键标签分两行。
-- [信号路径](../internal/workbench/web/signal-paths.js) 接收 [leaps.js](../internal/workbench/web/leaps.js) 的报告和选择，不另发行情请求。[预算](../internal/workbench/web/budget.js) 的减半开关复用 [模拟](../internal/workbench/web/sizing.js) 与热力图中的方案。刷新快照或切换账户会清空方案。
+- [信号路径](../internal/workbench/web/signal-paths.js) 接收 [leaps.js](../internal/workbench/web/leaps.js) 的报告和选择，不另发行情请求。信号页先读可用快照，按服务端的同步状态与下次刷新时间更新。离开页面或切换空间时取消请求和定时器，服务端自动同步独立运行。
+- [预算](../internal/workbench/web/budget.js) 的减半开关复用 [模拟](../internal/workbench/web/sizing.js) 与热力图中的方案。刷新快照或切换账户会清空方案。
 - 入口顺序为共享图表、独立页面脚本、app.js。新资源和 [rewind.css](../internal/workbench/web/rewind.css) 在 web.go 注册。回归见 [TestJournalBrowser 和 TestStudyBrowser](../internal/workbench/journal_browser_test.go)、TestMemberBrowser、TestGuestBrowser、TestGuestUsageBrowser。
 
 PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../internal/workbench/web/index.html)，页面内容在 [pmcc.html](../internal/workbench/web/pmcc.html)。管理员启用后才会得到模板、[独立样式](../internal/workbench/web/pmcc.css)和策略脚本。未进入页面时模板中的表单和图表不占用活动 DOM。
@@ -21,6 +28,17 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 2. [page.js](../internal/workbench/web/page.js) 提供 `createPage(template, mount)`。首次 `open()` 克隆模板，传入 `signal`、`on` 和 `observe`。重复打开不会重复绑定。挂载函数返回刷新函数，供 `load()` 使用。
 3. [pmcc.js](../internal/workbench/web/pmcc.js) 持有策略选择与保存状态，调用 [pmcc-scenario.js](../internal/workbench/web/pmcc-scenario.js) 处理情景。离页时 `close()` 取消档案、残值和试算请求，解绑事件、断开观察器并移除页面及弹窗。已提交的保存继续执行，返回时等待写入结束再取数，避免旧响应覆盖新页面。
 4. 新页面应同步核对 Go embed、资源访问权限、脚本顺序、[发布脚本](../package-server.sh) 和 [.dockerignore](../.dockerignore)。模块内使用注入的请求函数，沿用会话空间校验。样式复用全局变量与基础组件。
+
+## 分组交易的展示与调整
+
+- 管理员原库、个人库且分组开启时，模板加载 [review-groups.css](../internal/workbench/web/review-groups.css) 和 [review-groups.js](../internal/workbench/web/review-groups.js)。脚本顺序为 overview.js、[trade-units.js](../internal/workbench/web/trade-units.js)、review-groups.js、journal.js，最后由 app.js 绑定导航和 API。web.go 同步控制嵌入资源和入口。发布脚本收录所有工作台 JS 和 CSS。
+- `#groups?date=2026-03-04` 打开「整理分组」。日志、日历、已平仓都可进入。仅在页面内记住原列表、查询、分页、滚动位置和勾选的整笔引用。进入时按原行标识复核选择，按完整美东平仓日读取。逐笔回放或买卖点保留返回当前组的入口。切页、换日时放弃过期的读取结果。
+- 组评草稿按空间和组隔离，依次保存。预览调整前等待相关草稿保存成功并采用返回版本。失败可重试，冲突时先重新读取和比较原稿。离开页面或结束会话清空内存，不将草稿放进本地存储。默认隐藏盈亏时，金额、颜色和辅助说明均不透露结果。
+- 逐笔编辑、评级、标签、笔记和删除均携带开始操作时读取的 `tradeTarget`。旧记录换键后拒绝迟到请求，用户可以核对原草稿。浏览器旧账本导入只允许新建。有效组在日志、日历、买卖点和已平仓默认合并。组名、组评与成员明细分开保存。回撤归因、总览、默认导出与 Agent 查询均使用后端交易口径。
+- [app.js](../internal/workbench/web/app.js) 用 `readTradeBook` 加载 `/api/trade-view`，按交易键、平仓引用和批次 ID 建索引。所有角色使用此路径。关闭分组后仍按完整平仓显示。trade-units.js 只管理写入目标、组评和日版本。journal.js 读取后端日月合计，trade-chain.js 读取原平仓及成交关系。切换工作空间时清除索引、范围查询、卡片定位、草稿和待执行动作。
+- 导入、回撤、对话和方向筛选单独保存范围结果。读取失败保留错误提示，禁止用全量数据替代。写入成功后重新读取完整快照，忽略过期响应。买卖点并行读取行情与后端按日分配的点位。交易 CSV 与批次 CSV 共用当前筛选，默认导出保留交易顺序和局部标识。
+- 交易页首次读取、导入和回填后都读取同一份交易与有效组快照。按美东日期整理时核对成员和批次标识，更新当日分组。日志与已平仓直接修改组评前，按日获取当前归属版本，核对组评版本、成员集合和原批次，按组排队提交。组员移出或版本变化时拒绝把旧草稿写到新对象。
+- 回退时设置 `HUIKAN_REVIEW_GROUPS=0` 并重启。保留表、逐笔写入校验和导入联动。回归覆盖 TestJournalBrowser 的两种配置、TestReviewGroupsBrowser、TestReviewIdentityBrowser、TestReviewDateBrowser 及 TestReviewGroupRollback。
 
 ## 复盘总览
 
@@ -39,7 +57,8 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 
 - 只有游客模板在 app.js 之前引入 [guest-usage.js](../internal/workbench/web/guest-usage.js)。首次可见和实际切页在 app.js 上报。交易链路成功打开、模拟调仓有效变动在各自模块确认。浏览器临时保存访问编号、序号和有限的待发队列。隐藏页面暂停时长累计，跨日不补发旧批次，网络失败不影响工作台。
 - [管理页](../internal/workbench/web/admin.html)由 auth.go 完成管理员和首次改密检查后单独返回。复用 shell.html、shell.css 和 session.js。[admin.js](../internal/workbench/web/admin.js) 管理三个栏目、邀请码及普通账号列表。用户名搜索和状态筛选只使用当前列表，完整邀请码在生成弹窗关闭后清空。
-- [usage.js](../internal/workbench/web/usage.js) 在 charts.js 之后加载。手机端切换每日访问、功能覆盖和体验路径，单次访问在模态抽屉中打开。关闭详情保留筛选条件和页码。[usage.css](../internal/workbench/web/usage.css) 同时提供邀请码和用户管理样式。管理资源由 web.go 嵌入并校验身份，发布脚本已覆盖。下线游客统计时保留其他管理入口及到期数据清理路径。回归 TestAdminBrowser、TestGuestUsageBrowser、TestGuestUsageAccess 和 TestGuestIsolation。
+- 访问状态在标签页的 `sessionStorage` 中保存。本站 `localStorage` 仅为游客分析另存随机值及生成日，固定 30 个北京时间自然日有效。新访问检查有效期，过期换号。存储受限时仅发送单次事件。游客页说明用途，统计不关联账号和 Agent。
+- [usage.js](../internal/workbench/web/usage.js) 在 charts.js 之后加载。手机端切换每日访问、功能覆盖和体验路径。点游客编号按完整派生键筛选，点访问编号打开单次详情抽屉。关闭详情保留筛选条件和页码，移除游客筛选恢复原列表。[usage.css](../internal/workbench/web/usage.css) 同时提供邀请码和用户管理样式。管理资源由 web.go 嵌入并校验身份，发布脚本已覆盖。下线游客统计时保留其他管理入口及到期数据清理路径。回归 TestAdminBrowser、TestGuestUsageBrowser、TestGuestUsageAccess 和 TestGuestIsolation。
 
 ## 买卖点链路
 

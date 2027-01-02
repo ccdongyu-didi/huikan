@@ -30,6 +30,16 @@ func (s Service) chainFacts(ctx context.Context, id string, open bool, target st
 		return in, err
 	}
 	defer tx.Rollback()
+	in, err = ChainFactsTx(ctx, tx, id, open, target, read)
+	if err != nil {
+		return in, err
+	}
+	return in, tx.Commit()
+}
+
+// ChainFactsTx keeps a day of suggestions and their evidence on one snapshot.
+func ChainFactsTx(ctx context.Context, tx *sql.Tx, id string, open bool, target string, read ArchiveReader) (ledger.ChainInput, error) {
+	in := ledger.ChainInput{Open: open, Target: target}
 	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.asset,t.side,t.trade_date,t.option_type,t.strike,t.expiration,t.multiplier,
  CASE WHEN t.ibkr_realized IS NULL THEN t.entry ELSE 0 END,t.`+"`exit`"+`,t.quantity,t.fees-t.fee_rebate,t.ibkr_realized,
  t.open_date,t.opened_at,t.ibkr_open_id,t.ibkr_close_id,COALESCE(ac.account,''),COALESCE(r.rating,''),COALESCE(g.tags_json,'[]')
@@ -81,7 +91,7 @@ func (s Service) chainFacts(ctx context.Context, id string, open bool, target st
 			}
 		}
 	}
-	return in, tx.Commit()
+	return in, nil
 }
 
 func chainSnapshots(ctx context.Context, tx *sql.Tx, in *ledger.ChainInput) error {

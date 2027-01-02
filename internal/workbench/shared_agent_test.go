@@ -433,7 +433,7 @@ func TestMySQLSharedAgent(t *testing.T) {
 			t.Fatal("expected model result")
 		}
 		var saved agent.SavedTurn
-		if json.Unmarshal(page.call(t, agent.Input{Op: "append", Question: ask.Question, Answer: reply.Text, Scope: reply.Scope, Charts: reply.Charts}, 200), &saved) != nil {
+		if json.Unmarshal(page.call(t, agent.Input{Op: "append", Question: ask.Question, Answer: reply.Text, Proof: reply.Proof, Scope: reply.Scope, Charts: reply.Charts}, 200), &saved) != nil {
 			t.Fatal("save cards")
 		}
 		page.call(t, agent.Input{Op: "card", Position: 1, ID: saved.ID, Thread: saved.Thread, Target: "locate"}, 200)

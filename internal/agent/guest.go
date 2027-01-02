@@ -28,8 +28,8 @@ var ErrGuestMemories = errors.New("临时记忆已满，请先删除不用的记
 
 // Guest tools can read the sample workspace. They never see login credentials,
 // a persistent conversation store, import tools or a local Python process.
-func (g *GuestConversation) Assistant(sample *sql.DB, model Model, slots chan struct{}) *Service {
-	return newService(sample, g, Options{Simulated: true, Model: model, ModelSlots: slots})
+func (g *GuestConversation) Assistant(sample *sql.DB, model Model, slots chan struct{}, trades TradeReader) *Service {
+	return newService(sample, g, Options{Transactions: trades, Simulated: true, Model: model, ModelSlots: slots})
 }
 
 func (g *GuestConversation) OwnsThread(_ context.Context, id int64) bool {
@@ -133,7 +133,7 @@ func (g *GuestConversation) History(_ context.Context, thread int64, limit int) 
 func (g *GuestConversation) savedCards(_ context.Context, thread, id int64) (savedAgentCards, string, error) {
 	for _, t := range g.turns {
 		if t.thread == thread && t.turn.ID == id && t.scope != nil {
-			return savedAgentCards{Account: t.scope.Account, Items: t.turn.Charts}, t.turn.Question, nil
+			return savedCardsFor(Input{Scope: t.scope, Charts: t.turn.Charts}), t.turn.Question, nil
 		}
 	}
 	return savedAgentCards{}, "", ErrCards

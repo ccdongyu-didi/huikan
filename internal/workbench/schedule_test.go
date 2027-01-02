@@ -15,6 +15,7 @@ import (
 
 	"huikan/internal/calendar"
 	"huikan/internal/ingestion"
+	"huikan/internal/workspace"
 )
 
 func schedTime(s string) time.Time {
@@ -352,6 +353,21 @@ func TestMySQLScheduledSync(t *testing.T) {
 	c = c.switchSpace(t)
 	c.check(t, 204, "POST", "/api/auth/logout", "", "")
 	stop()
+	// Simulate a member who has not signed in since the schema upgrade.
+	name, err := workspace.DatabaseName(user.MemberFolder(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := store.ExistingWorkspace(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"ibkr_trade_execution_refs", "review_group_members", "review_groups", "review_group_pending", "review_group_state"} {
+		if _, err = legacy.Exec("DROP TABLE " + table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacy.Close()
 	calls = 0
 	a, stop = start()
 	if calls == 0 {
@@ -361,6 +377,11 @@ func TestMySQLScheduledSync(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	checkRowCount(t, svc.db, "review_group_state WHERE scope_key='lock'", 1)
+	if same, e := a.members.Open(user); e != nil || same != svc {
+		t.Fatalf("login after offline upgrade: %v", e)
+	}
+	checkReviewOpenOrder(t, user, old, store)
 	checkRowCount(t, svc.db, "ibkr_sync_attempts WHERE kind='scheduled' AND json_extract(payload,'$.origin')='scheduled' AND json_extract(payload,'$.status') IN ('completed','partial')", 4)
 	checkRowCount(t, admin, "ibkr_sync_attempts", 0)
 	stop()

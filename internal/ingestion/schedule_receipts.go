@@ -130,19 +130,26 @@ func saveProof(ctx context.Context, tx *sql.Tx, kind, scope string, p reportProo
 	return err
 }
 
-func (s *Service) commitDirect(ctx context.Context, kind string, p reportProof, write func(*sql.Tx) error) error {
+func (s *Service) commitDirect(ctx context.Context, kind string, p reportProof, write func(*sql.Tx, *TradeChanges) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err = write(tx); err != nil {
+	changes, err := s.startReview(ctx, tx, kind)
+	if err != nil {
+		return err
+	}
+	if err = write(tx, changes); err != nil {
 		return err
 	}
 	if snap, ok := ctx.Value(directFlexKey{}).(flexSnapshot); ok && snap.revision > 0 {
 		if err = saveProof(ctx, tx, kind, snap.scopeKey(kind), p); err != nil {
 			return err
 		}
+	}
+	if err := finishReview(changes); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

@@ -16,6 +16,7 @@ type Model interface {
 }
 
 type Options struct {
+	Transactions              TradeReader
 	LocalOnly, PMCC, Import   bool
 	PersonalImport, Simulated bool
 	ModelSlots                chan struct{}
@@ -55,6 +56,8 @@ func newService(db *sql.DB, store conversation, options Options) *Service {
 }
 
 type Input struct {
+	SelectedRefs                                                         []string `json:",omitempty"`
+	Proof                                                                string   `json:",omitempty"`
 	filters                                                              optionFilters
 	ticker                                                               string
 	period                                                               period

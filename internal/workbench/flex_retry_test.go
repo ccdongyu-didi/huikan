@@ -263,7 +263,7 @@ func TestFlexBatchCheckpointRollback(t *testing.T) {
 	for kind, table := range map[string]string{"trades": "ibkr_trade_backfill", "nav": "ibkr_daily_nav", "cash": "ibkr_cash_flow_periods", "positions": "pmcc_position_days"} {
 		t.Run(kind, func(t *testing.T) {
 			db := flexDB(t)
-			s := ingestion.NewPersonal(db, "personal-test")
+			s := (&service{db: db, member: true, intake: ingestion.NewPersonal(db, "personal-test")}).ingest()
 			flexEditOK(t, s, "PUT", "0", flexAll)
 			// Simulate a failure writing the history row after the business and latest
 			// progress writes, but before commit. No earlier receipt may be invented.

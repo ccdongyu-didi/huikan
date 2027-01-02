@@ -217,7 +217,14 @@ func (s *Service) saveIBKR(ctx context.Context, items []ibkrClosedTrade, result 
 		return err
 	}
 	defer tx.Rollback()
-	if err := writeIBKRImport(ctx, tx, items, result, syncRange); err != nil {
+	batch, err := s.startReview(ctx, tx, "trades")
+	if err != nil {
+		return err
+	}
+	if err := writeIBKRImport(ctx, tx, items, result, syncRange, batch); err != nil {
+		return err
+	}
+	if err := finishReview(batch); err != nil {
 		return err
 	}
 	if syncRange == nil && preview {
@@ -227,8 +234,8 @@ func (s *Service) saveIBKR(ctx context.Context, items []ibkrClosedTrade, result 
 	return tx.Commit()
 }
 
-func writeIBKRImport(ctx context.Context, tx *sql.Tx, items []ibkrClosedTrade, result *ImportResult, syncRange *calendar.Range) error {
-	if err := ledger.WriteMatches(ctx, tx, items, result, syncRange != nil); err != nil {
+func writeIBKRImport(ctx context.Context, tx *sql.Tx, items []ibkrClosedTrade, result *ImportResult, syncRange *calendar.Range, batch *TradeChanges) error {
+	if err := ledger.WriteMatches(ctx, tx, items, result, syncRange != nil, batch); err != nil {
 		return err
 	}
 

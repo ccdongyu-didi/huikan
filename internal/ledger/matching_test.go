@@ -51,4 +51,45 @@ func TestClosingAggregation(t *testing.T) {
 	if len(groups) != 2 || len(refs) != 2 || groups[0].NetPnL != 100 || groups[0].Quantity != 3 || groups[1].NetPnL != 0 || groups[1].EntryPremium != nil {
 		t.Fatal(groups, refs)
 	}
+	t.Run("whole closing and missing valuations", testReviewAmounts)
+}
+
+func testReviewAmounts(t *testing.T) {
+	rows := map[string]*ReviewClosing{}
+	x := Trade{ID: "1", IBKRCloseID: "x", Date: "2026-12-16", Side: "short", OptionType: "put", Strike: 100, Expiration: "2027-01-15", Entry: 3, Exit: 2, Quantity: 2, Multiplier: 100, Fees: -1}
+	AppendReviewLot(rows, x, "A")
+	x.ID, x.Quantity, x.Entry, x.Fees = "2", 1, 1, 1
+	AppendReviewLot(rows, x, "A")
+	zero := 0.
+	manual := x
+	manual.ID, manual.IBKRCloseID, manual.Entry, manual.IBKRRealized = "x", "", 0, &zero
+	AppendReviewLot(rows, manual, "")
+	a, b := rows["close:x"], rows["trade:x"]
+	if len(rows) != 2 || a.Quantity != 3 || a.Conflict || *a.NetPnL != 100 || *b.NetPnL != 0 {
+		t.Fatal(rows)
+	}
+	x.ID, x.Strike, x.Date = "3", 0, "2026-12-17"
+	AppendReviewLot(rows, x, "A")
+	partial := ReviewAmounts([]*ReviewClosing{a, b})
+	if !a.Conflict || a.NetPnL != nil || partial.Net != nil || *partial.Known != 0 || partial.Missing != 1 {
+		t.Fatal(partial)
+	}
+	if missing := ReviewAmounts([]*ReviewClosing{a}); missing.Net != nil || missing.Known != nil || missing.Missing != 1 {
+		t.Fatal(missing)
+	}
+	late := map[string]*ReviewClosing{}
+	for n, strike := range []float64{0, 500, 510} {
+		x.ID, x.Strike = []string{"a", "b", "c"}[n], strike
+		AppendReviewLot(late, x, "A")
+		if c := late["close:x"]; c.NetPnL != nil || c.Conflict != (n == 2) {
+			t.Fatalf("missing first strike obscured a contradiction: %+v", c)
+		}
+	}
+	var day []*ReviewClosing
+	for _, net := range []float64{180, 120, 60, -420} {
+		day = append(day, &ReviewClosing{NetPnL: &net})
+	}
+	if *ReviewAmounts(day[:3]).Net != 360 || *ReviewAmounts(day).Net != -60 {
+		t.Fatal(day)
+	}
 }

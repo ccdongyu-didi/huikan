@@ -71,8 +71,8 @@ func checkAgentBoundaries(t *testing.T, db *sql.DB, failure string) {
 		t.Fatal("foreign history", turns, err)
 	}
 	input.Answer = "不应提交"
-	input.Scope = &agent.Scope{Account: "B", Keys: []string{"trade:1"}}
-	input.Charts = []agent.ChartItem{{Key: "trade:1", Asset: "SPY", Date: "2026-11-01"}}
+	input.Scope = &agent.Scope{Account: "B", Keys: []string{"trade:1"}, Stamps: []string{"stamp"}}
+	input.Charts = []agent.ChartItem{{Key: "trade:1", Stamp: "stamp", Asset: "SPY", Date: "2026-11-01"}}
 	if _, err := other.Append(ctx, input); err == nil {
 		t.Fatal("foreign append accepted")
 	}

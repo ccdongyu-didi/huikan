@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"huikan/internal/calendar"
 	"huikan/internal/httpx"
 	"huikan/internal/ingestion"
 	"huikan/internal/ledger"
@@ -36,12 +37,17 @@ type service struct {
 	db         *sql.DB
 	ingestOnce sync.Once
 	intake     *ingestion.Service
+	now        func() time.Time
 }
 
 func pmccEnabled() bool { return os.Getenv("HUIKAN_PMCC") == "1" }
 
 func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == tradeViewPath {
+		s.tradeView(w, r)
+		return
+	}
 	if r.URL.Path == "/api/agent" {
 		s.agentAPI(w, r)
 		return
@@ -70,6 +76,9 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case groupsPath:
+		s.reviewGroups(w, r)
+		return
 	case "/api/trade-chain":
 		s.tradeChain(w, r)
 		return
@@ -109,7 +118,7 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			s.listTrades(w, r)
 		case http.MethodPost:
-			s.createTrade(w, r)
+			s.saveTrade(w, r, "")
 		default:
 			methodNotAllowed(w, http.MethodGet, http.MethodPost)
 		}
@@ -129,7 +138,7 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPatch:
 		s.patchTradeReview(w, r, id)
 	case http.MethodPut:
-		s.upsertTrade(w, r, id)
+		s.saveTrade(w, r, id)
 	case http.MethodDelete:
 		s.deleteTrade(w, r, id)
 	default:
@@ -139,14 +148,42 @@ func (s *service) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 func (s *service) listTrades(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
-	trades, err := s.queries().TradeList(r.Context(), query.ClosingQuery{
-		From: v.Get("from"), To: v.Get("to"), Account: v.Get("account"), Asset: v.Get("asset"), Side: v.Get("side"), OptionType: v.Get("optionType"),
-	})
+	var trades []ratedTrade
+	var groups []*review.Group
+	var err error
+	grouped := r.Header.Get("X-Review-Groups") == "1"
+	if grouped {
+		u, _ := r.Context().Value(workspaceIdentity{}).(identity)
+		if !checkReviewScope(w, r, u) {
+			return
+		}
+		if !reviewGroupsEnabled() || s.demo || u.Admin == s.member {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.RawQuery != "" || len(r.Header.Values("X-Review-Groups")) != 1 {
+			writeError(w, 400, "分组视图需要完整交易列表")
+			return
+		}
+		trades, groups, err = s.groupedTradeSnapshot(r.Context())
+	} else {
+		trades, err = s.queries().TradeList(r.Context(), query.ClosingQuery{
+			From: v.Get("from"), To: v.Get("to"), Account: v.Get("account"), Asset: v.Get("asset"), Side: v.Get("side"), OptionType: v.Get("optionType"),
+		})
+	}
 	if err != nil {
 		log.Printf("list trades: %v", err)
 		writeError(w, 500, "读取交易记录失败")
 		return
 	}
+	s.preparePageRows(trades)
+	if grouped {
+		writeJSON(w, http.StatusOK, map[string]any{"trades": trades, "groups": groups})
+		return
+	}
+	writeJSON(w, 200, trades)
+}
+func (s *service) preparePageRows(trades []ratedTrade) {
 	if s.demo {
 		for i := range trades {
 			if trades[i].ReviewNote == nil {
@@ -154,55 +191,82 @@ func (s *service) listTrades(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, trades)
+	if !s.demo {
+		for i := range trades {
+			t := &trades[i]
+			if t.WorkspaceKey != "" {
+				t.TradeTarget = review.Target(t.WorkspaceKey, t.ID, t.ClosingKey, t.RowVersion)
+			}
+		}
+	}
 }
 
-func (s *service) createTrade(w http.ResponseWriter, r *http.Request) {
-	var item trade
-	if !decodeTrade(w, r, &item) || !validateTrade(w, &item) {
+// A trade target is supplied separately from the editable transaction body.
+// Keep legacy browser imports create-only even when two tabs migrate at once.
+func tradeCondition(w http.ResponseWriter, r *http.Request) (target string, create, ok bool) {
+	targets, conditions := r.Header.Values("X-Trade-Target"), r.Header.Values("If-None-Match")
+	if len(targets) > 1 || len(conditions) > 1 || len(targets) == 1 && (len(conditions) > 0 || strings.Contains(targets[0], ",")) ||
+		len(conditions) > 0 && (r.Method != "PUT" || conditions[0] != "*") {
+		writeError(w, 400, "交易写入条件重复或不兼容")
 		return
 	}
-	result, err := ledger.Insert(r.Context(), s.db, item)
-	if err != nil {
-		log.Printf("create trade: %v", err)
-		writeError(w, http.StatusInternalServerError, "保存交易记录失败")
+	if len(conditions) == 1 {
+		return "", true, true
+	}
+	if len(targets) == 0 || targets[0] == "" {
+		writeError(w, 409, review.ErrStale.Error())
 		return
 	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		log.Printf("check created trade: %v", err)
-		writeError(w, http.StatusInternalServerError, "保存交易记录失败")
-		return
-	}
-	if changed == 0 {
-		writeError(w, http.StatusConflict, "交易记录 ID 已存在")
-		return
-	}
-	writeJSON(w, http.StatusCreated, query.ForPage(item))
+	return targets[0], false, true
 }
 
-func (s *service) upsertTrade(w http.ResponseWriter, r *http.Request, id string) {
+func (s *service) saveTrade(w http.ResponseWriter, r *http.Request, id string) {
 	var item trade
 	if !decodeTrade(w, r, &item) {
 		return
 	}
-	item.ID = id
-	if !validateTrade(w, &item) {
+	create := id == ""
+	var target string
+	if !create {
+		item.ID = id
+		var ok bool
+		target, create, ok = tradeCondition(w, r)
+		if !ok {
+			return
+		}
+	}
+	if !s.validateTrade(w, &item) {
 		return
 	}
-
-	ctx := r.Context()
-	err := tradeapp.Upsert(ctx, s.db, &item)
+	token, err := s.trading().Save(r.Context(), &item, target, create)
+	if errors.Is(err, tradeapp.ErrExists) {
+		code := 409
+		if r.Method == http.MethodPut {
+			code = 412
+		}
+		writeError(w, code, err.Error())
+		return
+	}
+	if errors.Is(err, review.ErrStale) {
+		writeError(w, 409, err.Error())
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, http.StatusConflict, "请重新导入含开仓的 IBKR 报表以补全该记录")
+		writeError(w, 409, "请重新导入含开仓的 IBKR 报表以补全该记录")
 		return
 	}
 	if err != nil {
-		log.Printf("upsert trade: %v", err)
-		writeError(w, http.StatusInternalServerError, "保存交易记录失败")
+		log.Printf("save trade: %v", err)
+		writeError(w, 500, "保存交易记录失败")
 		return
 	}
-	writeJSON(w, http.StatusOK, query.ForPage(item))
+	result := query.ForPage(item)
+	result.TradeTarget = token
+	status := 200
+	if r.Method == http.MethodPost {
+		status = 201
+	}
+	writeJSON(w, status, result)
 }
 
 func (s *service) patchTradeReview(w http.ResponseWriter, r *http.Request, id string) {
@@ -218,7 +282,15 @@ func (s *service) patchTradeReview(w http.ResponseWriter, r *http.Request, id st
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	err = tradeapp.PatchReview(r.Context(), s.db, id, change)
+	target, _, ok := tradeCondition(w, r)
+	if !ok {
+		return
+	}
+	err = s.trading().PatchReview(r.Context(), id, target, change)
+	if errors.Is(err, review.ErrStale) {
+		writeError(w, 409, err.Error())
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "交易记录不存在")
 		return
@@ -236,7 +308,15 @@ func (s *service) patchTradeReview(w http.ResponseWriter, r *http.Request, id st
 }
 
 func (s *service) deleteTrade(w http.ResponseWriter, r *http.Request, id string) {
-	err := tradeapp.Delete(r.Context(), s.db, id)
+	target, _, ok := tradeCondition(w, r)
+	if !ok {
+		return
+	}
+	err := s.trading().Delete(r.Context(), id, target)
+	if errors.Is(err, review.ErrStale) {
+		writeError(w, 409, err.Error())
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "交易记录不存在")
 		return
@@ -265,12 +345,12 @@ func decodeTrade(w http.ResponseWriter, r *http.Request, item *trade) bool {
 	return true
 }
 
-func validateTrade(w http.ResponseWriter, item *trade) bool {
+func (s *service) validateTrade(w http.ResponseWriter, item *trade) bool {
 	if item.IBKRRealized != nil || item.IBKRCloseID != "" || item.OpenedAt != "" || item.IBKROpenID != "" {
 		writeError(w, http.StatusBadRequest, "券商已实现盈亏仅支持通过 IBKR 导入")
 		return false
 	}
-	if err := checkTrade(item); err != nil {
+	if err := checkTrade(item, s.currentTime()); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return false
 	}
@@ -296,7 +376,20 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-func checkTrade(item *trade) error { return ledger.Validate(item, time.Now()) }
+func (s *service) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
+}
+
+func checkTrade(item *trade, now time.Time) error {
+	today := now.In(calendar.NewYork())
+	if item.Date > today.Format(time.DateOnly) {
+		return errors.New("平仓日期不能晚于美东今天 " + today.Format(time.DateOnly))
+	}
+	return ledger.Validate(item, today)
+}
 
 // ingest binds job state to the same workspace as the request or startup task.
 func (s *service) ingest() *ingestion.Service {
@@ -304,6 +397,7 @@ func (s *service) ingest() *ingestion.Service {
 		if s.intake == nil {
 			s.intake = ingestion.New(s.db)
 		}
+		s.intake.BeginReview = s.trading().BeginImport
 	})
 	return s.intake
 }

@@ -16,6 +16,9 @@ func TestMySQLValuationQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := initializeReview(db); err != nil {
+		t.Fatal(err)
+	}
 	checkValuationQueries(t, &service{db: db})
 }
 
