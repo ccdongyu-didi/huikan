@@ -14,16 +14,16 @@
 
 | 当前路径 | 对设计的约束 |
 | --- | --- |
-| [ParseIBKRFill](../../../internal/ingestion/trades.go) 和 [MatchFIFO](../../../internal/ledger/matching.go) | 券商交易日优先，缺失时沿用报表时间中的日期。无偏移的时间字符串保留报表时钟。Go 解析得到的 UTC 标记不能证明原报表是 UTC |
-| [GroupClosings](../../../internal/ledger/closing.go)、[平仓查询](../../../internal/query/closings.go)、[交易列表](../../../internal/workbench/web/app.js) | 单笔引用为 `close:<ibkr_close_id>` 或 `trade:<id>`。列表合并同次平仓，查询的批次胜负和总览现有计数有各自口径。带日期条件的查询会排除资料不全的行，无法直接用于分组 |
-| [交易链路查询](../../../internal/query/chain.go)、[归档读取](../../../internal/ingestion/chain.go)、[周期回放](../../../internal/ledger/chain_replay.go) | 可复用归档和快照核实周期。现有单笔接口自开只读事务，投影丢失原始 `TradeDate`，同秒按成交 ID 排序不能证明清仓顺序 |
-| [日志](../../../internal/workbench/web/journal.js)、[复盘写入](../../../internal/review/store.go)、[交易命令](../../../internal/tradeapp/commands.go) | 日志以整笔为单位，支持草稿和延后揭示。删除最后一批会一起清理单笔复盘。手工记录笔记在账本中，券商笔记另存 |
-| [导入写入](../../../internal/ledger/import.go)、[归档与回填](../../../internal/ingestion/trade_backfill.go)、[增量刷新](../../../internal/ingestion/refresh.go) | `WriteMatches` 能替换批次、改变平仓日，也可在重复分支只补 `ibkr_close_id`。导入计数无法证明成员没变 |
-| [手工表单](../../../internal/workbench/web/app.js)、[服务端交易入口](../../../internal/workbench/server.go) | 浏览器和服务端分别以本地日期限制录入。新增直接调用 `ledger.Insert`，编辑与删除由 Tradeapp 协调 |
-| [单笔保存](../../../internal/tradeapp/commands.go)与[平仓列表](../../../internal/query/closings.go) | 写入按行 ID 现查引用，读取按当前引用取评级和标签。重导换键后，旧草稿可能写错交易，残留标记可能被同名新行读到 |
-| [空间缓存](../../../internal/workspace/store.go)、[业务库打开](../../../internal/mysqlstore/mysql.go)和[离线复制](../../../internal/migration/migrate.go) | 定时首开走 `ExistingWorkspace`，当前仅检查连接，不执行建表。普通打开复用缓存。离线复制先查每张目标表是否为空，即使源库没有该表 |
+| [ParseIBKRFill](../../../../internal/ingestion/trades.go) 和 [MatchFIFO](../../../../internal/ledger/matching.go) | 券商交易日优先，缺失时沿用报表时间中的日期。无偏移的时间字符串保留报表时钟。Go 解析得到的 UTC 标记不能证明原报表是 UTC |
+| [GroupClosings](../../../../internal/ledger/closing.go)、[平仓查询](../../../../internal/query/closings.go)、[交易列表](../../../../internal/workbench/web/app.js) | 单笔引用为 `close:<ibkr_close_id>` 或 `trade:<id>`。列表合并同次平仓，查询的批次胜负和总览现有计数有各自口径。带日期条件的查询会排除资料不全的行，无法直接用于分组 |
+| [交易链路查询](../../../../internal/query/chain.go)、[归档读取](../../../../internal/ingestion/chain.go)、[周期回放](../../../../internal/ledger/chain_replay.go) | 可复用归档和快照核实周期。现有单笔接口自开只读事务，投影丢失原始 `TradeDate`，同秒按成交 ID 排序不能证明清仓顺序 |
+| [日志](../../../../internal/workbench/web/journal.js)、[复盘写入](../../../../internal/review/store.go)、[交易命令](../../../../internal/tradeapp/commands.go) | 日志以整笔为单位，支持草稿和延后揭示。删除最后一批会一起清理单笔复盘。手工记录笔记在账本中，券商笔记另存 |
+| [导入写入](../../../../internal/ledger/import.go)、[归档与回填](../../../../internal/ingestion/trade_backfill.go)、[增量刷新](../../../../internal/ingestion/refresh.go) | `WriteMatches` 能替换批次、改变平仓日，也可在重复分支只补 `ibkr_close_id`。导入计数无法证明成员没变 |
+| [手工表单](../../../../internal/workbench/web/app.js)、[服务端交易入口](../../../../internal/workbench/server.go) | 浏览器和服务端分别以本地日期限制录入。新增直接调用 `ledger.Insert`，编辑与删除由 Tradeapp 协调 |
+| [单笔保存](../../../../internal/tradeapp/commands.go)与[平仓列表](../../../../internal/query/closings.go) | 写入按行 ID 现查引用，读取按当前引用取评级和标签。重导换键后，旧草稿可能写错交易，残留标记可能被同名新行读到 |
+| [空间缓存](../../../../internal/workspace/store.go)、[业务库打开](../../../../internal/mysqlstore/mysql.go)和[离线复制](../../../../internal/migration/migrate.go) | 定时首开走 `ExistingWorkspace`，当前仅检查连接，不执行建表。普通打开复用缓存。离线复制先查每张目标表是否为空，即使源库没有该表 |
 
-正式的[逐笔查询](../../specs/agent-tool-composition/spec.md)、[历史卡片](../../specs/agent-chat-trade-cards/spec.md)、[买卖点](../../specs/trade-chart-review/spec.md)、[空间隔离](../../specs/invite-only-auth/spec.md)和[同步回执](../../specs/scheduled-ibkr-sync/spec.md)继续适用。沿用[现有导航](../../specs/workspace-navigation/spec.md)和[总览统计范围](../../specs/overview-account-performance/spec.md)。本次调整手工录入日期上限和原交易写入校验，不改变上述正式规格的口径。
+正式的[逐笔查询](../../../specs/agent-tool-composition/spec.md)、[历史卡片](../../../specs/agent-chat-trade-cards/spec.md)、[买卖点](../../../specs/trade-chart-review/spec.md)、[空间隔离](../../../specs/invite-only-auth/spec.md)和[自动同步与回执](../../../../README.md#开启-ibkr-自动同步)继续适用。沿用[现有导航](../../../specs/workspace-navigation/spec.md)和[总览统计范围](../../../specs/overview-account-performance/spec.md)。本次调整手工录入日期上限和原交易写入校验，不改变上述正式规格的口径。
 
 ## Goals / Non-Goals
 
@@ -43,7 +43,7 @@
 
 **分组键取整笔存续批次一致的 `trades.trade_date`，使用 `YYYY-MM-DD`。** 原始 `TradeDate` 优先，缺失时沿用报表 `DateTime` 的日期部分。无偏移时钟只标「报表时间」，不得补 `Z` 或从 Go 解析的 UTC 标记推断原时区。开仓日、导入日、`created_at` 和设备午夜均不参与切日。
 
-[接入层](../../../internal/ingestion/trades.go)的 `ledgerExecutions` 只保留选定日期，现有 `ReadChainArchive` 又以账本日找归档，会漏掉日期冲突。由 Ingestion 增加同事务批量读取函数，Workbench 注入 Query，返回每笔的来源、核实日期、可用报表时钟及原因。接口对外只给展示所需字段与不透明标识，不返回原始报表、配置键或凭据。按下表判定，明确冲突优先于缺失。
+[接入层](../../../../internal/ingestion/trades.go)的 `ledgerExecutions` 只保留选定日期，现有 `ReadChainArchive` 又以账本日找归档，会漏掉日期冲突。由 Ingestion 增加同事务批量读取函数，Workbench 注入 Query，返回每笔的来源、核实日期、可用报表时钟及原因。接口对外只给展示所需字段与不透明标识，不返回原始报表、配置键或凭据。按下表判定，明确冲突优先于缺失。
 
 | `dateSource` | 证据 | 可用操作 |
 | --- | --- | --- |
@@ -55,22 +55,22 @@
 
 **跨日期找回证据。** `ibkr_trade_executions` 的 `payload` 保存原始 `fill.Source`。由 Ingestion 维护派生表 `ibkr_trade_execution_refs`，以 `(config_key, account, close_key)` 唯一定位 `trade_id`，其中 `close_key = ledger.CloseKey(account, trade_id)`。引用归档主键 `(config_key, account, trade_id)`，区间重写时随原行删除并同事务重建。按当日候选引用分批查索引，再按原主键取回归档，复核原始账户、执行 ID、合约和日期，不以日期相等为查找前提。索引只用于定位，不能证明交易日、覆盖或持仓。无账户映射的券商引用始终禁止分组。读取异常、索引未就绪与无匹配分别报告，不能因读取失败放宽限制。采用独立索引可保留现有五列归档插入格式，避免每次浏览扫描整个账户。
 
-**手工新增与编辑。** 在 [app.js](../../../internal/workbench/web/app.js) 单独用 `Intl.DateTimeFormat`、`America/New_York` 和 `formatToParts` 计算纽约自然日。新增默认值、日期控件上限及提交前检查共用此值，跨纽约午夜重算上限，保留已输入值。编辑按原值回显。服务端 [checkTrade](../../../internal/workbench/server.go) 对手工 POST、PUT 使用同一时刻的 `now.In(calendar.NewYork())` 调用 [ledger.Validate](../../../internal/ledger/trade.go)。以服务端为准，越界返回 400 并给出美东上限，保留草稿。历史值不自动改日，整笔重新提交也须满足上限。开仓日和到期日的相对约束照旧。盘中和休市日均不用最近收盘日。保留 `MatchFIFO` 的时间参数及 Agent 依赖的 `localDateString`。
+**手工新增与编辑。** 在 [app.js](../../../../internal/workbench/web/app.js) 单独用 `Intl.DateTimeFormat`、`America/New_York` 和 `formatToParts` 计算纽约自然日。新增默认值、日期控件上限及提交前检查共用此值，跨纽约午夜重算上限，保留已输入值。编辑按原值回显。服务端 [checkTrade](../../../../internal/workbench/server.go) 对手工 POST、PUT 使用同一时刻的 `now.In(calendar.NewYork())` 调用 [ledger.Validate](../../../../internal/ledger/trade.go)。以服务端为准，越界返回 400 并给出美东上限，保留草稿。历史值不自动改日，整笔重新提交也须满足上限。开仓日和到期日的相对约束照旧。盘中和休市日均不用最近收盘日。保留 `MatchFIFO` 的时间参数及 Agent 依赖的 `localDateString`。
 
 ### 2. 先取完整成员，再决定可建议范围（R03、R04）
 
-1. Query 在同一只读快照内，按日期找出所有类型化引用 `close:<ibkr_close_id>`、`trade:<id>`，并入当天保存的组、单独保留和待核对关系。按引用跨日期反查全部存续批次和完整受影响组，检查日期、账户、合约和方向是否冲突。合约资料缺失会影响计价和自动建议，单凭缺失不能认定日期或账户冲突。日期与账户范围合法的旧行可手动分组。候选查询保留资料不全的旧行，不沿用 [readClosings](../../../internal/query/closings.go) 的有效期权过滤、分页和数量上限。先取得完整组再做展示筛选。无交易、资料缺失和读库失败分开表达。
-2. 按当前配置、账户与归档合约编号复用连续执行、配对和快照。提取 [chainFacts](../../../internal/query/chain.go) 的事务内读取，保留 `TradeChain` 原接口。证据集合含跨日开仓、已成组或明确保留的单笔、未选中成员、相邻轮次及相反方向成交。统一关闭结果集，禁止逐笔请求单笔接口或另取连接。
+1. Query 在同一只读快照内，按日期找出所有类型化引用 `close:<ibkr_close_id>`、`trade:<id>`，并入当天保存的组、单独保留和待核对关系。按引用跨日期反查全部存续批次和完整受影响组，检查日期、账户、合约和方向是否冲突。合约资料缺失会影响计价和自动建议，单凭缺失不能认定日期或账户冲突。日期与账户范围合法的旧行可手动分组。候选查询保留资料不全的旧行，不沿用 [readClosings](../../../../internal/query/closings.go) 的有效期权过滤、分页和数量上限。先取得完整组再做展示筛选。无交易、资料缺失和读库失败分开表达。
+2. 按当前配置、账户与归档合约编号复用连续执行、配对和快照。提取 [chainFacts](../../../../internal/query/chain.go) 的事务内读取，保留 `TradeChain` 原接口。证据集合含跨日开仓、已成组或明确保留的单笔、未选中成员、相邻轮次及相反方向成交。统一关闭结果集，禁止逐笔请求单笔接口或另取连接。
 3. **按完整的报表秒核实顺序。** 从该账户和合约的有效快照、连续执行推算每秒开始前的有符号持仓 `b`（多正空负）。同秒买量与卖量绝对值分别为 `B`、`S`。若双向均有成交且 `b - S ≤ 0 ≤ b + B`，则同秒可能归零或反手。标记与该秒相交或以它为边界的两侧周期，禁止从其中抽取剩余平仓建议。时钟、基准或反手数量不明时同样从严。仅同向退出不受双向判定影响。
 4. **确定可重新起算的边界。** 检查完整时间段的归档覆盖、日期顺序、账户与合约、数量和快照一致性。对每个完整秒计算结束持仓 `b + B - S`。只有持仓基准可信、所有可行顺序在秒末都已归零、没有未解释的执行或跨界配对时，才确认该秒结束时已清仓。可从前一有效快照正推或从后一有效快照反推，两侧证据共存时必须相符。单凭一段成交净量为零、缺数据或某种编号顺序出现过零均不足以起算。
-5. **独立核验每一轮。** [现有回放](../../../internal/ledger/chain_replay.go)从基准快照检查到候选周期，直接对整段调用 `BuildChain` 可能让较早的同秒顺序影响后来的一轮。在 Ledger 抽取分组专用入口，以已证实的空仓边界及其依据限定核验区间，复用原回放的开平标记、数量、FIFO 批次、费用和存续行核对。区间外歧义不传入新一轮，区间内仍查全部成交。保留真实快照日期，不构造虚假盘中快照，不修改单笔 `BuildChain` 或原 FIFO 排序。
+5. **独立核验每一轮。** [现有回放](../../../../internal/ledger/chain_replay.go)从基准快照检查到候选周期，直接对整段调用 `BuildChain` 可能让较早的同秒顺序影响后来的一轮。在 Ledger 抽取分组专用入口，以已证实的空仓边界及其依据限定核验区间，复用原回放的开平标记、数量、FIFO 批次、费用和存续行核对。区间外歧义不传入新一轮，区间内仍查全部成交。保留真实快照日期，不构造虚假盘中快照，不修改单笔 `BuildChain` 或原 FIFO 排序。
 6. **T35 对照。** 中午持仓为 2 张，同秒买卖各 2 张，先卖会归零，先买则仍持仓，秒末均为 2 张。13:00 再卖完 2 张，连续归档与快照证实此后为空。14:00 重开后的两次平仓独立核验。调换中午编号、多空对调、从任一下午平仓进入均应得到相同成员。证明不足时不越过缺口。
 7. 核验目标为最近完整美东交易日，返回实际核实截止日。仅取达到 `scope=cycle` 证据要求的 `closed` 或核实到所选日的 `open`。用已核实的起点与首次开仓执行区分轮次。按账户、合约编号、标的、类型、到期、行权价、乘数和开仓方向复核一致性。缺开仓、仅有配对、缺快照、归档缺口或核实不足时说明原因，不推断清仓。
 8. **核实整轮以后再取交集。** 只保留所选日中 `broker_verified`、未成组、未保持单笔且未待核对的完整引用，去重后至少两笔才建议。关闭建议不写库。直接接受须再次核实日期证据与周期。调整建议成员改走手动预览。单靠日期和标的会混入新一轮，直接采用整轮会带入其他日期。
 
 ### 3. 分开保存有效关系、历史组评和待核对项（R01、R05、R07）
 
-在 [MySQL 业务库](../../../internal/mysqlstore/mysql_trades.sql) 新增四张表，由 Review 负责写入。每个空间使用自己的库，系统库不存复盘内容。归档索引由 Ingestion 维护，与以下状态分开。
+在 [MySQL 业务库](../../../../internal/mysqlstore/mysql_trades.sql) 新增四张表，由 Review 负责写入。每个空间使用自己的库，系统库不存复盘内容。归档索引由 Ingestion 维护，与以下状态分开。
 
 | 拟议表 | 约束与用途 |
 | --- | --- |
@@ -97,7 +97,7 @@
 
 ### 5. 读写契约与草稿并发（R01、R02、R05、R07）
 
-新增同源 `/api/review-groups`，独立于 `/api/trades/{id}` 通配路径。三种方法由 [authServer](../../../internal/workbench/auth.go)、[memberAllowed](../../../internal/workbench/member.go) 和 [handler](../../../internal/workbench/server.go) 分别校验。会话选择 `service.db`，只开放给有权限的管理员原库和成员本人个人空间。请求必须带唯一且匹配的 `X-Workspace`，写入核对 Origin。示例、游客不开放新接口，不允许客户端选择用户、角色、库名或账户归属。
+新增同源 `/api/review-groups`，独立于 `/api/trades/{id}` 通配路径。三种方法由 [authServer](../../../../internal/workbench/auth.go)、[memberAllowed](../../../../internal/workbench/member.go) 和 [handler](../../../../internal/workbench/server.go) 分别校验。会话选择 `service.db`，只开放给有权限的管理员原库和成员本人个人空间。请求必须带唯一且匹配的 `X-Workspace`，写入核对 Origin。示例、游客不开放新接口，不允许客户端选择用户、角色、库名或账户归属。
 
 | 标识 | 何时改变 | 谁校验 |
 | --- | --- | --- |
@@ -151,24 +151,24 @@
 
 #### 单笔复盘与交易身份（R01、T34）
 
-[单笔复盘](../../../internal/review/store.go)使用 `(is_closing, ref_id)`，手工笔记在 `trades.note`，券商整笔笔记在 `closing_notes`。单靠行 ID 无法区分换键，单靠引用字符串无法识别删除后重建。采用以下预期目标校验，独立于组评和整日版本。
+[单笔复盘](../../../../internal/review/store.go)使用 `(is_closing, ref_id)`，手工笔记在 `trades.note`，券商整笔笔记在 `closing_notes`。单靠行 ID 无法区分换键，单靠引用字符串无法识别删除后重建。采用以下预期目标校验，独立于组评和整日版本。
 
 | 路径 | 目标约束 |
 | --- | --- |
 | 可写空间的 `GET /api/trades`、新增或编辑成功响应、分组中的可编辑原交易 | 每行保留 `closingKey`，新增服务端生成的 `tradeTarget`，绑定当前空间、批次行 ID、带类型的整笔引用和该行的 `rowVersion`。多批次共享整笔引用，按实际提交的行选择标识 |
 | `PATCH /api/trades/{id}`、编辑用 PUT、DELETE | 必须带唯一的 `X-Trade-Target`，值为打开编辑器或开始操作时取得的 `tradeTarget`。在同一事务加锁重读，验证目标后才能写入或清理。原笔记、评级、标签请求字段及成功响应格式保留 |
-| 手工新增与旧浏览器导入 | POST 仍只新增。[旧浏览器迁移](../../../internal/workbench/web/app.js)的 PUT 单独使用 `If-None-Match: *`，只允许不存在的 ID 原子插入。并发占用返回 412，保留本地数据供核对。禁止同时提交两种条件，编辑失败不得改为新增 |
+| 手工新增与旧浏览器导入 | POST 仍只新增。[旧浏览器迁移](../../../../internal/workbench/web/app.js)的 PUT 单独使用 `If-None-Match: *`，只允许不存在的 ID 原子插入。并发占用返回 412，保留本地数据供核对。禁止同时提交两种条件，编辑失败不得改为新增 |
 
 **兼容性。** 页面与服务端同版发布。先验证会话、空间、方法和来源。完成授权后，缺少目标标识或标识已过期时返回 409，提示刷新，重复或互斥条件返回 400，不回显其他空间信息。仅空间切换设置 `X-Workspace-Changed`。目标标识不授予权限。草稿保留原目标，冲突后不自动替换标识重发。新增、换键、删除及同 ID 重建都递增 `rowVersion`，旧行初始为零，删除后保留该版本。同一批次内先删再建也必须使旧标识失效。等价重导没有实际行变化时不递增。页面读取时按同一快照返回标识，新增和编辑响应使用提交事务中确认的标识。单纯修改笔记、评级或标签不改变目标身份。编辑 PUT 在调用 `ledger.Upsert` 前须证实原行存在且身份一致，禁止利用其插入分支重建已删除记录。只新增的 PUT 仅走插入路径。
 
 ### 6. 统一核对账本变更和人工归属（R01、R05、R07）
 
-**事务边界。** 读请求使用 Query 的同一只读一致性快照，不写归属。人工调整、组评、单笔复盘及手工交易的新增、编辑、删除由 [Tradeapp](../../../internal/tradeapp/commands.go) 协调，新增也要覆盖当前 [createTrade](../../../internal/workbench/server.go) 直写路径。导入仍由 Ingestion 控制批次事务。Workbench 在 [service.ingest](../../../internal/workbench/server.go) 装配每个空间时注入事务开始和最终核对函数，接收当前 `context`、同一 `*sql.Tx` 及 Ledger 的变更事实。管理员 `NewAdmin`、成员 `NewPersonal` 及默认构造均须装配，不能只覆盖 `intake == nil`。在线请求和后台作业不允许静默跳过核对。Tradeapp 通过注入函数读取 Query 的事实，Review 独占组表写入。保持 [包依赖](../../../internal/architecture/dependencies_test.go)，Ingestion 不直接依赖 Review 或 Tradeapp。事务内不得再向连接池取连接。
+**事务边界。** 读请求使用 Query 的同一只读一致性快照，不写归属。人工调整、组评、单笔复盘及手工交易的新增、编辑、删除由 [Tradeapp](../../../../internal/tradeapp/commands.go) 协调，新增也要覆盖当前 [createTrade](../../../../internal/workbench/server.go) 直写路径。导入仍由 Ingestion 控制批次事务。Workbench 在 [service.ingest](../../../../internal/workbench/server.go) 装配每个空间时注入事务开始和最终核对函数，接收当前 `context`、同一 `*sql.Tx` 及 Ledger 的变更事实。管理员 `NewAdmin`、成员 `NewPersonal` 及默认构造均须装配，不能只覆盖 `intake == nil`。在线请求和后台作业不允许静默跳过核对。Tradeapp 通过注入函数读取 Query 的事实，Review 独占组表写入。保持 [包依赖](../../../../internal/architecture/dependencies_test.go)，Ingestion 不直接依赖 Review 或 Tradeapp。事务内不得再向连接池取连接。
 
-1. **先锁后读。** 修改归属、组评、单笔复盘、平仓事实或成交归档的事务先锁本库 `review_group_state` 的固定行（`SELECT … FOR UPDATE`），再按稳定顺序读写相关日期、引用、组与决定。使用 MySQL 当前读，锁在第一次一致性读之前取得并持有到提交或回滚，避免等锁后读旧快照。XML 的 `saveIBKR`、在线 `commitDirect`、`commitRefreshBatch`、[定时任务](../../../internal/ingestion/schedule_runner.go)的 `transact` 和历史回填须从外层交易批次开始接入，尤其在读取计划或归档之前。保留原身份、授权、配置和回执校验。网络下载和用户预览等待在事务外完成。固定行可覆盖尚无成员行的首次争用，成员唯一键仍兜底。按空间串行会增加同库写等待，首版以回滚可验证为先。
+1. **先锁后读。** 修改归属、组评、单笔复盘、平仓事实或成交归档的事务先锁本库 `review_group_state` 的固定行（`SELECT … FOR UPDATE`），再按稳定顺序读写相关日期、引用、组与决定。使用 MySQL 当前读，锁在第一次一致性读之前取得并持有到提交或回滚，避免等锁后读旧快照。XML 的 `saveIBKR`、在线 `commitDirect`、`commitRefreshBatch`、[定时任务](../../../../internal/ingestion/schedule_runner.go)的 `transact` 和历史回填须从外层交易批次开始接入，尤其在读取计划或归档之前。保留原身份、授权、配置和回执校验。网络下载和用户预览等待在事务外完成。固定行可覆盖尚无成员行的首次争用，成员唯一键仍兜底。按空间串行会增加同库写等待，首版以回滚可验证为先。
 2. **人工提交。** 在锁内重读范围、完整成员、关联组与决定，逐一核对请求版本、归属和建议依据。直接接受建议在同一事务对依赖的当前归档范围和快照做加锁核对，以锁内最新事实重算，证据改变即拒绝。PUT 一次更新成员、历史、待核对状态和受影响日期的版本。新归属使用唯一插入，不可覆盖抢占。组评 PATCH 校验成员版本和组评版本后按有效状态条件更新，只推进该组的组评版本。锁超时或冲突回滚，不自动重试旧命令。
-3. **提取实际变更。** [WriteMatches](../../../internal/ledger/import.go) 在替换、删除或补写前记录受影响的行、完整旧引用、原日期、账户和单笔复盘，写完后给出实际新旧对应。包括重复分支补 `ibkr_close_id`、补账户以及先删已实现行再插入配对批次。不能仅依赖 `Imported`、`Upgraded` 或 `WrittenClosings`。使用事务内部变更集，不改变导入结果格式、配对指纹或去重键。Ledger 提供交易事实，Review 经同事务回调取得复盘，不向 Ledger 引入 Review 依赖。手工命令也保留写前和写后事实。
-4. **以最终状态核对。** 汇总一次事务内所有 [writeIBKRImport](../../../internal/ingestion/trades.go) 调用的变化。在最后一次配对、账户与归档更新之后、原事务提交之前，按账本与归档新旧引用并集重新读取全部存续批次和完整原组。先计算所有成员去向，再确定组是否保留。中间删除、回填只落归档的阶段不得触发解散。XML 预览走同一路径并回滚。核对失败须连同该事务的账本、分组、导入历史、成功回执与进度一起回滚，先前独立提交的回填批次保持原状。
+3. **提取实际变更。** [WriteMatches](../../../../internal/ledger/import.go) 在替换、删除或补写前记录受影响的行、完整旧引用、原日期、账户和单笔复盘，写完后给出实际新旧对应。包括重复分支补 `ibkr_close_id`、补账户以及先删已实现行再插入配对批次。不能仅依赖 `Imported`、`Upgraded` 或 `WrittenClosings`。使用事务内部变更集，不改变导入结果格式、配对指纹或去重键。Ledger 提供交易事实，Review 经同事务回调取得复盘，不向 Ledger 引入 Review 依赖。手工命令也保留写前和写后事实。
+4. **以最终状态核对。** 汇总一次事务内所有 [writeIBKRImport](../../../../internal/ingestion/trades.go) 调用的变化。在最后一次配对、账户与归档更新之后、原事务提交之前，按账本与归档新旧引用并集重新读取全部存续批次和完整原组。先计算所有成员去向，再确定组是否保留。中间删除、回填只落归档的阶段不得触发解散。XML 预览走同一路径并回滚。核对失败须连同该事务的账本、分组、导入历史、成功回执与进度一起回滚，先前独立提交的回填批次保持原状。
 5. **保留既有冲突语义。** 上传配对冲突整批拒绝。自动同步保留发生冲突的原配对与合法决定，对实际提交的归档变化仍须核对证据冲突。同步先提交后，失效的页面版本返回 409。人工先提交后，同步读取新决定，保留所有仍合法的关系。
 
 | 最终事实 | 归属与复盘结果 |
@@ -192,7 +192,7 @@
 | 手工转券商、无法证明、多对一、目标已有内容或范围变化 | 将失效旧引用的原单笔内容随原因保存在 `review_group_pending`，即使从未成组也保留。逐个旧来源留存，不拼接、不覆盖目标。确认留存后才移除旧引用的活动评级、标签和整笔笔记 |
 | 用户主动删除最后一批 | 保持既有单笔清理语义，解除候选关联。新建或复用 ID 前检查残留标记，遇到无合法原主的旧标记先隔离，不让新行继承 |
 
-旧手工行补上券商引用时，保留原始批次备注，由待核对记录按行 ID 与新行版本标明旧笔记已隔离，关闭提示不解除隔离。由 [Query](../../../internal/query/closings.go) 在构造交易行时排除隔离文本，避免[日志](../../../internal/workbench/web/journal.js)、合并列表、搜索及导出从 `note` 读回旧笔记。其他批次备注照常展示，目标已有整笔笔记包括显式空值均优先。后续从已实现值补齐配对时，`WriteMatches` 复制旧行备注前也须通过事务内回调检查隔离状态，不能把旧笔记带到新批次。
+旧手工行补上券商引用时，保留原始批次备注，由待核对记录按行 ID 与新行版本标明旧笔记已隔离，关闭提示不解除隔离。由 [Query](../../../../internal/query/closings.go) 在构造交易行时排除隔离文本，避免[日志](../../../../internal/workbench/web/journal.js)、合并列表、搜索及导出从 `note` 读回旧笔记。其他批次备注照常展示，目标已有整笔笔记包括显式空值均优先。后续从已实现值补齐配对时，`WriteMatches` 复制旧行备注前也须通过事务内回调检查隔离状态，不能把旧笔记带到新批次。
 
 用户可在原日查看原内容，关闭提示仅将其转为只读历史，不自动应用到新目标。按旧引用、原行版本和变更类型去重，历史内容不得写入组评、模型请求或导入回执。任何留存、转移、旧键清理或分组核对失败均回滚。
 
@@ -226,7 +226,7 @@ GET 返回 `pendingId`、`reason`、`ledgerDate`、`archiveDate`、允许的操�
 
 ### 7. 按整笔表达金额缺口（R04）
 
-复用 [Lot.CalculatePnL](../../../internal/ledger/closing.go) 和页面 [calcPnl](../../../internal/workbench/web/app.js) 对有效金额的判断。分组投影额外携带「金额是否已知」，避免从 `GroupClosings` 的数值零推断已知。沿用页面的期权资料有效性检查，类型、行权价、到期日或乘数不全的旧记录保留并标记未知。资料有效时优先取券商整笔已实现值，包含明确的零，缺开仓时不再补算一遍。普通配对按乘数与扣除返佣后的净费用计算，任一必要批次无法计价则该整笔未知。先汇总再格式化，金额单位为美元。
+复用 [Lot.CalculatePnL](../../../../internal/ledger/closing.go) 和页面 [calcPnl](../../../../internal/workbench/web/app.js) 对有效金额的判断。分组投影额外携带「金额是否已知」，避免从 `GroupClosings` 的数值零推断已知。沿用页面的期权资料有效性检查，类型、行权价、到期日或乘数不全的旧记录保留并标记未知。资料有效时优先取券商整笔已实现值，包含明确的零，缺开仓时不再补算一遍。普通配对按乘数与扣除返佣后的净费用计算，任一必要批次无法计价则该整笔未知。先汇总再格式化，金额单位为美元。
 
 | 成员净额 | `netPnLUSD` | `knownNetPnLUSD` | `missingCount` |
 | --- | --- | --- | --- |
@@ -245,7 +245,7 @@ GET 返回 `pendingId`、`reason`、`ledgerDate`、`archiveDate`、允许的操�
 | 升级或初始化中断 | 先验证索引覆盖与引用身份，再发布该空间的新服务。保留旧数据，失败可重试，不能将未校验状态降为无交易 |
 | 单笔接口开始要求目标标识 | 页面与服务端同步更新，旧请求返回可识别的冲突。验证笔记、评级、标签、编辑、删除及只新增迁移 |
 
-**第二轮性能建议。** 当前 [trades 表](../../../internal/mysqlstore/mysql_trades.sql)仅以行 ID 为主键。分别评估 `(trade_date, ibkr_close_id)` 对按日定位、`(ibkr_close_id)` 对跨日查齐批次的效果。归档引用索引不能替代这两个访问路径。用可销毁 MySQL 的长历史、高频同日、多批次样本，比较加索引前后的 `EXPLAIN`、实际扫描行数、读写耗时和同库锁等待。只采用有收益的索引，新库及旧库分别验证，已有表显式检查并幂等补建。SQLite 查询计划仅供对照。
+**第二轮性能建议。** 当前 [trades 表](../../../../internal/mysqlstore/mysql_trades.sql)仅以行 ID 为主键。分别评估 `(trade_date, ibkr_close_id)` 对按日定位、`(ibkr_close_id)` 对跨日查齐批次的效果。归档引用索引不能替代这两个访问路径。用可销毁 MySQL 的长历史、高频同日、多批次样本，比较加索引前后的 `EXPLAIN`、实际扫描行数、读写耗时和同库锁等待。只采用有收益的索引，新库及旧库分别验证，已有表显式检查并幂等补建。SQLite 查询计划仅供对照。
 
 **实施测量。** 在独立 MySQL 8.4.13 临时实例，用 60,000 行合成批次、30,000 笔平仓、1,001 个平仓日测量。普通日 56 行，高频日 4,000 行。每步 `ANALYZE TABLE` 后做 9 轮，表内为耗时中位数与另一连接等待同一事务固定行锁的端到端中位数，单位毫秒。计时含本地连接开销，写入使用事务回滚以保持样本一致，等待包含回滚时间。此数据用于索引取舍。
 
@@ -282,14 +282,14 @@ GET 返回 `pendingId`、`reason`、`ledgerDate`、`archiveDate`、允许的操�
 
 ### 离线复制与运行期初始化分开（R09、T38）
 
-1. **只建结构。** [MySQL 存储层](../../../internal/mysqlstore/mysql.go) 按父子依赖幂等建立归档索引表、组表、成员表、待核对表与状态表。新库和既有库均核对键类型、排序规则及索引。结构准备不插入锁行、进度或业务数据，DDL 在业务事务外完成。临时 SQLite 夹具同步结构。
-2. **有旧库时先复制。** [离线迁移](../../../internal/migration/migrate.go) 会在判断源表是否存在之前检查每张目标表为空。所有表保留原空目标检查，包括尚无锁行的 `review_group_state`。保持原有调度授权不随旧库迁入的限制。在原跨库事务内复制、按表核对行数并提交，源库缺少新表时相应目标表保持空。复制失败整批回滚，不执行后续初始化。正常新建和原地升级跳过复制。
+1. **只建结构。** [MySQL 存储层](../../../../internal/mysqlstore/mysql.go) 按父子依赖幂等建立归档索引表、组表、成员表、待核对表与状态表。新库和既有库均核对键类型、排序规则及索引。结构准备不插入锁行、进度或业务数据，DDL 在业务事务外完成。临时 SQLite 夹具同步结构。
+2. **有旧库时先复制。** [离线迁移](../../../../internal/migration/migrate.go) 会在判断源表是否存在之前检查每张目标表为空。所有表保留原空目标检查，包括尚无锁行的 `review_group_state`。保持原有调度授权不随旧库迁入的限制。在原跨库事务内复制、按表核对行数并提交，源库缺少新表时相应目标表保持空。复制失败整批回滚，不执行后续初始化。正常新建和原地升级跳过复制。
 3. **复制提交后才写锁行。** 由 Workbench 在各真实空间首次运行期装配时调用 Review 初始化固定锁行，主键保证并发与重启只保留一条，不重置已有行版本或日期修订号。离线命令仅负责结构与复制，运行期不再调用复制命令。写事务锁不到固定行时必须失败，禁止无锁继续。
 4. **补索引并核对。** Ingestion 按归档主键分批补建引用索引，在固定锁保护下逐批写入索引，由 Review 在同一事务保存进度，并对最终覆盖、原始主键和残留行做核对。索引覆盖不足时不能推断无归档。校验完成后才开放分组。复制已提交但初始化中断时，重开原库并从最后一次提交续做，不重放离线复制，不预生成历史组。所有查询使用本库已有资料，GET 分组接口不执行升级。
 
 ### 同一个空间的两种首次打开顺序（R08、T37）
 
-- [管理员启动](../../../internal/workbench/handler.go)在恢复手动任务和调度扫描前完成运行期初始化。成员普通首开使用会话映射，保留正常新建个人库的能力。示例和游客仍按原只读路径处理。
-- [调度器](../../../internal/workbench/schedule.go)先检查有效授权、账号状态及稳定的个人空间映射，再经 `OpenScheduled` 调用 `ExistingWorkspace`。只连接和验证指定的已有个人库，再在该连接上复用结构升级。禁止为后台任务调用会创建数据库的路径，缺少已有库连接器、目标库缺失、标识不符或授权失效时停止本空间任务。升级后在下载和写入前继续复核原授权、配置与范围。
-- 两条路径在 [Store.open](../../../internal/workspace/store.go) 的同库首次打开互斥区内汇合。数据库结构就绪后，由 [成员服务工厂](../../../internal/workbench/member.go) 完成锁行、索引和写入回调装配，成功后才将服务放进 `opened`。缓存只复用已就绪的实例。并发登录和离线首开只能发布一个服务，跨进程靠数据库幂等约束及固定行协调。失败关闭本次连接，不缓存未就绪服务，不请求券商或推进成功回执，允许后续重试。单个成员失败不影响其他空间。
+- [管理员启动](../../../../internal/workbench/handler.go)在恢复手动任务和调度扫描前完成运行期初始化。成员普通首开使用会话映射，保留正常新建个人库的能力。示例和游客仍按原只读路径处理。
+- [调度器](../../../../internal/workbench/schedule.go)先检查有效授权、账号状态及稳定的个人空间映射，再经 `OpenScheduled` 调用 `ExistingWorkspace`。只连接和验证指定的已有个人库，再在该连接上复用结构升级。禁止为后台任务调用会创建数据库的路径，缺少已有库连接器、目标库缺失、标识不符或授权失效时停止本空间任务。升级后在下载和写入前继续复核原授权、配置与范围。
+- 两条路径在 [Store.open](../../../../internal/workspace/store.go) 的同库首次打开互斥区内汇合。数据库结构就绪后，由 [成员服务工厂](../../../../internal/workbench/member.go) 完成锁行、索引和写入回调装配，成功后才将服务放进 `opened`。缓存只复用已就绪的实例。并发登录和离线首开只能发布一个服务，跨进程靠数据库幂等约束及固定行协调。失败关闭本次连接，不缓存未就绪服务，不请求券商或推进成功回执，允许后续重试。单个成员失败不影响其他空间。
 - **回退。** 优先关闭分组入口及分组接口，保留写入保护、表与组评。若必须回到不维护这些状态的旧版本，恢复前核对期间的删除、换键、改日、单笔标记和归档索引，失效所有旧页面的写入标识。无法证明连续性的内容只读待核对，不按同名引用自动恢复。

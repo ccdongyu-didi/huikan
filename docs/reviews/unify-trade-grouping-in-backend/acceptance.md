@@ -1,6 +1,6 @@
 # 后端交易分组验收
 
-2027-01-02 · [变更与任务](../../../openspec/changes/unify-trade-grouping-in-backend/tasks.md) · [交易口径](../../domain.md) · [读取与回退](../../architecture.md#同日分组复盘)
+2027-01-02 · [变更与任务](../../../openspec/changes/archive/2027-01-02-unify-trade-grouping-in-backend/tasks.md) · [交易口径](../../domain.md) · [读取与回退](../../architecture.md#同日分组复盘)
 
 合成账本覆盖美东 2026-03-04 的四次平仓。C1 的两个 FIFO 批次分别贡献 +100、+80 美元，C2、C3、C4 分别为 +120、+60、−420 美元。确认 C1 至 C3 为 G1。测试分别使用可导入的成交周期与五批次样本，前者检验状态变更和行情，后者检验拆批、跨标的和导出。实际账户没有参与测试。
 

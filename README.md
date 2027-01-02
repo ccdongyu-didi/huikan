@@ -165,7 +165,7 @@ go test ./internal/workbench -run TestTradeReview -count=1 -v
 
 第二轮后端改造见[表级所有权地图](docs/table-ownership.md)和[模块化实施方案](docs/backend-modularization-v2.md)。 参见[模块化单体验收与技术债评估](docs/architecture-acceptance.md)。
 
-图表、估值和交易信号由 [Market](internal/market/resolve.go) 逐日检查字段、收盘时间与来源。[交易信号历史行情](internal/market/history.go)由服务自动同步到系统库。各空间共享公开价格，账户、交易与研究设置各自隔离。参见[调用边界与排障](docs/architecture.md#行情请求与排障)及[改造验收](docs/reviews/market-data/acceptance.md)。
+图表、估值和交易信号由 [Market](internal/market/resolve.go) 逐日检查字段、收盘时间与来源。[交易信号历史行情](internal/market/history.go)由服务自动同步到系统库。各空间共享公开价格，账户、交易与研究设置各自隔离。参见[调用边界与排障](docs/architecture.md#行情请求与排障)及[行情验收场景](openspec/specs/market-data/spec.md)。
 
 ```mermaid
 flowchart TB

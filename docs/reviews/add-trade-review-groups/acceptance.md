@@ -1,6 +1,8 @@
 # 同日分组复盘验收记录
 
-2027-01-01 至 2027-01-02，依据[交易分组规格](../../../openspec/changes/add-trade-review-groups/specs/trade-review-groups/spec.md)。交易、登录身份、券商响应、行情缺口和模型响应均为合成输入。临时 SQLite 用于夹具和旧库来源。MySQL 8.4 使用单独的可销毁容器和独立库前缀。HTTP 测试服务仅监听本地随机端口，未重启正在使用的工作台。
+2027-01-01 至 2027-01-02，依据[交易分组规格](../../../openspec/changes/archive/2027-01-02-add-trade-review-groups/specs/trade-review-groups/spec.md)。交易、登录身份、券商响应、行情缺口和模型响应均为合成输入。临时 SQLite 用于夹具和旧库来源。MySQL 8.4 使用单独的可销毁容器和独立库前缀。HTTP 测试服务仅监听本地随机端口，未重启正在使用的工作台。
+
+后续[全站交易归属验收](../unify-trade-grouping-in-backend/acceptance.md)覆盖同次平仓自动建组、统计、下钻、Agent 和导出。以下记录保留各阶段的验收结果，当前行为见[分组复盘](../../../openspec/specs/trade-review-groups/spec.md)与[统一交易归属](../../../openspec/specs/grouped-trades/spec.md)。
 
 ## 2027-01-02 追加验收 · 四个页面按组计一笔
 
@@ -22,7 +24,7 @@
 - 账户 A 的 SPY 期权在 3 月 3 日以 2 美元买入 5 张，4 日分三次以 2.9、2.6、2.6 美元卖出 2、2、1 张。14 点重开 2 张，买入价 3.1 美元，卖出价 1 美元。乘数 100，费用为零。实际确认的组为前 3 笔，净额 +360 美元。最后一笔 −420 美元单列。
 - TestReviewGroupsBrowser 访问健康接口，分别从日志、日历和已平仓进入。核对未揭示结果、键盘操作、筛选外成员、分页和返回位置、缺行情及 320、390、1320 像素视口。浏览器实际下载 CSV，在组评保存、拆组、等价重导后与初始文件逐字比较，同时对比交易 API、总览统计、日历和账户回撤引用。四笔合计 −60 美元，逐笔未评数为 3。SQLite 和可销毁 MySQL 两种账本均通过。
 - TestReviewUnchangedAdjustment 验证仅调整成员顺序和重复确认保持单笔时，归属版本不变。TestReviewAPIExamples 从 README 取两段 JSON 经成员会话提交并验证回执，重复旧请求返回 409。TestTradeModelResults 对比成组前后本地助手的平仓引用和顺序，并检查每次模型替身请求均无组评标记。TestTradeRating、TestAgentTurnCards 核对逐笔复盘和原消息卡片。
-- 高频样本为同合约同日 520 笔退出。TestMySQLReviewHighFrequency 在两次本机读取中均执行 19 次 SELECT，分别用时 66 和 88 毫秒。索引读写对照见[设计记录](../../../openspec/changes/add-trade-review-groups/design.md)。该测量不能推算线上时延。
+- 高频样本为同合约同日 520 笔退出。TestMySQLReviewHighFrequency 在两次本机读取中均执行 19 次 SELECT，分别用时 66 和 88 毫秒。索引读写对照见[设计记录](../../../openspec/changes/archive/2027-01-02-add-trade-review-groups/design.md)。该测量不能推算线上时延。
 
 ## 验收场景
 

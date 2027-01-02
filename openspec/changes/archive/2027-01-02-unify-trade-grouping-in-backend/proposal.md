@@ -31,4 +31,4 @@
 - 用户已明确全部入口统一分组，聚合迁到后端。示例中五个批次对应四次平仓，净额为 +180、+120、+60、−420 美元。确认前三次为一组后，全站查询两笔，胜率由按平仓的 75% 变为 50%，总净额仍为 −60 美元。
 - 明细仍可追到原成交与 FIFO 配对。账户净值、金额回撤、持仓、风险估值、报表覆盖和导入幂等按原事实核算。涉及交易笔数或交易贡献时使用本方案。
 - 涉及 `internal/ledger`、`internal/tradeapp`、`internal/query`、`internal/review`、`internal/agent`、`internal/workbench` 的读取、权限和内嵌页面。保留工作空间隔离和原批次写入目标。运行库为 MySQL，SQLite 用于测试夹具及旧库迁移。
-- [首版分组变更](../add-trade-review-groups/proposal.md) 已完成任务且尚未归档。以[四页追加验收](../../../docs/reviews/add-trade-review-groups/acceptance.md)为当前页面基线。本提案扩展原四页范围并替代原来对总览、导出、Agent 和局部下钻的例外约定，原方案继续负责人工决定和证据生命周期。见[设计](design.md)、[规格增量](specs/grouped-trades/spec.md)及[任务](tasks.md)。
+- [首版分组变更](../2027-01-02-add-trade-review-groups/proposal.md) 已完成任务且尚未归档。以[四页追加验收](../../../../docs/reviews/add-trade-review-groups/acceptance.md)为当前页面基线。本提案扩展原四页范围并替代原来对总览、导出、Agent 和局部下钻的例外约定，原方案继续负责人工决定和证据生命周期。见[设计](design.md)、[规格增量](specs/grouped-trades/spec.md)及[任务](tasks.md)。

@@ -6,18 +6,18 @@
 
 | 路径 | 当前行为 | 边界 |
 | --- | --- | --- |
-| [app.js](../../../internal/workbench/web/app.js) 的 `readTradeBook`、`groupClosedTrades`、`filteredTrades` 和 [trade-units.js](../../../internal/workbench/web/trade-units.js) | 取原始批次与有效组，在 JS 折叠平仓，再由 `project` 判断组是否完整并计算组指标 | 日志、日历、已平仓共用。回撤、Agent 卡片复核也直接调用批次折叠 |
-| [交易读取](../../../internal/workbench/review_groups.go) 和 [页面查询](../../../internal/query/closings.go) | `groupedTradeSnapshot` 在同一可重复读事务中调用 `TradeListTx`、`ActiveGroups`，按日期检查成员。页面查询包含屏蔽后的备注和写入目标所需信息 | 不能换用会排除旧记录的统计查询。新投影还需在同一事务取到账户信息 |
-| [整笔金额](../../../internal/ledger/review.go)、[当日整理](../../../internal/tradeapp/day.go) | `AppendReviewLot`、`ReviewAmounts` 已支持整笔缺数。整理页另取日期来源、周期证据和归属版本 | [GroupClosings](../../../internal/ledger/closing.go) 还生成 Agent 引用并计算加权持有天数。其统计样本和字段语义不能直接替换页面记录 |
-| [买卖点](../../../internal/workbench/web/app.js) 的 `spyTradeDays`、`spyMarkerGroups`、`selectSPYDay` 和 [链路选择](../../../internal/workbench/web/trade-chain.js) | 从批次恢复开平仓事件，按日期、方向及组收集成交，再去重选择项 | 同一开仓可被多个交易分享。图上张数、逐日权利金和交易净盈亏属于不同指标 |
-| [总览、下钻和导出](../../../internal/workbench/web/app.js) 的 `renderStats`、`drawdownClosedPNL`、`groupDrawdownPNL`、`exportCSV`，以及 [日历](../../../internal/workbench/web/journal.js) | 总览按合格原始行计数，CSV 遍历全量原始行，日历计算日月合计，回撤在浏览器选平仓、分摊批次并分类 | [DrawdownTrades](../../../internal/query/drawdown.go) 按账户映射及成交归档核实归属与覆盖。不能丢掉高点前开仓的区别 |
-| [本地与工具查询](../../../internal/agent/tools.go)、[动作](../../../internal/agent/actions.go)、[追问](../../../internal/agent/execution.go)、[卡片](../../../internal/agent/cards.go) 和 [离线复盘](../../../internal/agent/review.go) | 多处使用 `QueryClosingLots` 和 `GroupClosings`，只合并同一平仓。卡片字段假设一个标的，离线复盘每次平仓生成一个样本 | [Agent 模型](../../../docs/reviews/workbench-agent/model/agent.c4)说明授权、只读工具、页面动作和消息保存的边界。先执行动作再保存消息，浏览器回传的内容须验证 |
+| [app.js](../../../../internal/workbench/web/app.js) 的 `readTradeBook`、`groupClosedTrades`、`filteredTrades` 和 [trade-units.js](../../../../internal/workbench/web/trade-units.js) | 取原始批次与有效组，在 JS 折叠平仓，再由 `project` 判断组是否完整并计算组指标 | 日志、日历、已平仓共用。回撤、Agent 卡片复核也直接调用批次折叠 |
+| [交易读取](../../../../internal/workbench/review_groups.go) 和 [页面查询](../../../../internal/query/closings.go) | `groupedTradeSnapshot` 在同一可重复读事务中调用 `TradeListTx`、`ActiveGroups`，按日期检查成员。页面查询包含屏蔽后的备注和写入目标所需信息 | 不能换用会排除旧记录的统计查询。新投影还需在同一事务取到账户信息 |
+| [整笔金额](../../../../internal/ledger/review.go)、[当日整理](../../../../internal/tradeapp/day.go) | `AppendReviewLot`、`ReviewAmounts` 已支持整笔缺数。整理页另取日期来源、周期证据和归属版本 | [GroupClosings](../../../../internal/ledger/closing.go) 还生成 Agent 引用并计算加权持有天数。其统计样本和字段语义不能直接替换页面记录 |
+| [买卖点](../../../../internal/workbench/web/app.js) 的 `spyTradeDays`、`spyMarkerGroups`、`selectSPYDay` 和 [链路选择](../../../../internal/workbench/web/trade-chain.js) | 从批次恢复开平仓事件，按日期、方向及组收集成交，再去重选择项 | 同一开仓可被多个交易分享。图上张数、逐日权利金和交易净盈亏属于不同指标 |
+| [总览、下钻和导出](../../../../internal/workbench/web/app.js) 的 `renderStats`、`drawdownClosedPNL`、`groupDrawdownPNL`、`exportCSV`，以及 [日历](../../../../internal/workbench/web/journal.js) | 总览按合格原始行计数，CSV 遍历全量原始行，日历计算日月合计，回撤在浏览器选平仓、分摊批次并分类 | [DrawdownTrades](../../../../internal/query/drawdown.go) 按账户映射及成交归档核实归属与覆盖。不能丢掉高点前开仓的区别 |
+| [本地与工具查询](../../../../internal/agent/tools.go)、[动作](../../../../internal/agent/actions.go)、[追问](../../../../internal/agent/execution.go)、[卡片](../../../../internal/agent/cards.go) 和 [离线复盘](../../../../internal/agent/review.go) | 多处使用 `QueryClosingLots` 和 `GroupClosings`，只合并同一平仓。卡片字段假设一个标的，离线复盘每次平仓生成一个样本 | [Agent 规格](../../../specs/workbench-agent/spec.md)说明授权、只读工具、页面动作和消息保存的边界。先执行动作再保存消息，浏览器回传的内容须验证 |
 
 **已确认的范围变化**
 
-用户要求在所有使用交易的地方统一按组计一笔，聚合迁到后端。[原变更](../add-trade-review-groups/specs/trade-review-groups/spec.md)尚未归档，其「原有数据消费者」场景要求导出、总览、回撤和 Agent 保持旧笔数。[追加验收](../../../docs/reviews/add-trade-review-groups/acceptance.md)与[领域口径](../../../docs/domain.md)也将这些入口排除在外。本次变更明确替代这些例外。保留[原设计](../add-trade-review-groups/design.md) R01、R04、R07 等成员、版本和证据约束，旧消息仍指向当时的平仓。
+用户要求在所有使用交易的地方统一按组计一笔，聚合迁到后端。[原变更](../2027-01-02-add-trade-review-groups/specs/trade-review-groups/spec.md)尚未归档，其「原有数据消费者」场景要求导出、总览、回撤和 Agent 保持旧笔数。[追加验收](../../../../docs/reviews/add-trade-review-groups/acceptance.md)与[领域口径](../../../../docs/domain.md)也将这些入口排除在外。本次变更明确替代这些例外。保留[原设计](../2027-01-02-add-trade-review-groups/design.md) R01、R04、R07 等成员、版本和证据约束，旧消息仍指向当时的平仓。
 
-[正式总览规格](../../specs/overview-account-performance/spec.md)约束交易与账户的边界，[工具规格](../../specs/agent-tool-composition/spec.md)和[卡片规格](../../specs/agent-chat-trade-cards/spec.md)仍以原平仓为主要引用。分别提交增量，保留原日期、范围、排名数量和消息隔离。沿用[买卖点规格](../../specs/trade-chart-review/spec.md)及[链路模型](../../../docs/reviews/trade-chain-focus/model/trade-chain.c4)的实际成交含义。新增 `grouped-trades` 独立定义跨入口契约，避免对未归档的能力写修改增量。
+[正式总览规格](../../../specs/overview-account-performance/spec.md)约束交易与账户的边界，[工具规格](../../../specs/agent-tool-composition/spec.md)和[卡片规格](../../../specs/agent-chat-trade-cards/spec.md)仍以原平仓为主要引用。分别提交增量，保留原日期、范围、排名数量和消息隔离。沿用[买卖点规格](../../../specs/trade-chart-review/spec.md)及[链路模型](../../../../docs/reviews/trade-chain-focus/model/trade-chain.c4)的实际成交含义。新增 `grouped-trades` 独立定义跨入口契约，避免对未归档的能力写修改增量。
 
 ## Goals / Non-Goals
 
@@ -30,7 +30,7 @@
 **Non-Goals**
 
 - 本次不调整 FIFO、IBKR 去重、交易日推断、建议算法或审批条件。不增加跨日组、可嵌套组、分组写权限或新指标。
-- 账户净值、金额回撤曲线、持仓浮盈和风险估值仍取各自事实。凡显示已平仓交易、交易贡献和笔数，均按新规则。像 [PMCC](../../../internal/workbench/pmcc.go) 追踪开仓腿配对与结算、[交易链路](../../../internal/query/chain.go) 还原实际执行时，继续按执行与配对份额核对数量和现金。首版不引入通用远程分页或跨请求缓存。
+- 账户净值、金额回撤曲线、持仓浮盈和风险估值仍取各自事实。凡显示已平仓交易、交易贡献和笔数，均按新规则。像 [PMCC](../../../../internal/workbench/pmcc.go) 追踪开仓腿配对与结算、[交易链路](../../../../internal/query/chain.go) 还原实际执行时，继续按执行与配对份额核对数量和现金。首版不引入通用远程分页或跨请求缓存。
 
 ## Decisions
 
@@ -56,17 +56,17 @@ k = c             没有有效归属的平仓。保持单笔仅抑制跨平仓�
 | L5 | close:C4 | close:C4 | close:C4 | close:C4 |
 | 顶层笔数 | 4 | 4 | 2 | 4 |
 
-复用 [MySQL 表](../../../internal/mysqlstore/mysql_trades.sql)。`trades` 保存批次，`ibkr_close_accounts` 关联账户，`review_groups` 保存组评和状态，`review_group_members` 的 `(is_closing,ref_id)` 保证唯一。无成员行代表未决定，显式空 `group_id` 表示保持单笔。两者展示一致，建议资格不同。`review_group_pending` 和 `review_group_state` 继续保护冲突、屏蔽和版本。
+复用 [MySQL 表](../../../../internal/mysqlstore/mysql_trades.sql)。`trades` 保存批次，`ibkr_close_accounts` 关联账户，`review_groups` 保存组评和状态，`review_group_members` 的 `(is_closing,ref_id)` 保证唯一。无成员行代表未决定，显式空 `group_id` 表示保持单笔。两者展示一致，建议资格不同。`review_group_pending` 和 `review_group_state` 继续保护冲突、屏蔽和版本。
 
 同一账户同一平仓的多个配对批次在业务库初始化、写入完成及归属变更时自动建组，沿用组表和唯一成员表。自动组只有一个完整平仓引用和至少两个批次，复盘随原平仓保留。人工组仍要求至少两个完整平仓，合入后直接接管批次。解除人工归属后恢复自动组，保持单笔只影响跨平仓建议。组内保留成交与批次明细，不支持拆分同一次券商成交。金额从批次计算，不落汇总副本。
 
 ### 2. 模块职责和计算边界
 
-沿用[包依赖限制](../../../internal/architecture/dependencies_test.go)。不让 Query 依赖 Review，也不让 Ledger 读取组表或依赖 HTTP。
+沿用[包依赖限制](../../../../internal/architecture/dependencies_test.go)。不让 Query 依赖 Review，也不让 Ledger 读取组表或依赖 HTTP。
 
 1. Workbench 选取会话绑定的 `service.db`，启动单个只读、可重复读事务。沿用 Query 的页面行、隔离备注和行版本，批量取平仓账户映射。允许人工组的空间再用 Review 读取就绪状态、有效组和成员。全部查询共用 `tx`，禁止在循环中查组、取归档或向池申请新连接。完整读取并关闭结果集后提交，内存归并和 JSON 编码在事务外完成。失败不发送部分成功响应。
 2. Ledger 复用 `ReviewNet`、`AppendReviewLot` 和 `ReviewAmounts`，封装完整平仓及任意非空平仓集合的数值汇总。提取 `GroupClosings` 的共用数值函数，复用旧引用核对能力。合约、开仓日或方向不统一时不填造单一值，原分析所需的数量加权天数单列，名称与页面自然日持有期分开。TradeApp 接收仅含交易事实和有效关系的输入，负责唯一归属、范围、标记选择及交易输出。Workbench 将 Query 行转换为输入，保留 `tradeTarget` 与已屏蔽备注。
-3. [当日读取](../../../internal/workbench/review_facts.go) 保留 `ReviewClosings` 跨日补齐、日期证据和周期核查。整理页将相同的完整平仓传给同一汇总函数，保留 `membershipVersion`、建议、暂停及历史的专有契约。普通列表只读已保存的决定，避免逐日重放建议。普通读取不得触发同步、模型、行情或写入。
+3. [当日读取](../../../../internal/workbench/review_facts.go) 保留 `ReviewClosings` 跨日补齐、日期证据和周期核查。整理页将相同的完整平仓传给同一汇总函数，保留 `membershipVersion`、建议、暂停及历史的专有契约。普通列表只读已保存的决定，避免逐日重放建议。普通读取不得触发同步、模型、行情或写入。
 4. 整组与自然单笔共用同一结构。单笔显示成员自身笔记、评级与标签，人工组仅使用组评，空组评保持空。单笔原备注按已有屏蔽、清空和覆盖规则处理。原始批次和整笔详情保留原复盘和回放依据。
 
 **金额与数量**
@@ -128,7 +128,7 @@ k = c             没有有效归属的平仓。保持单笔仅抑制跨平仓�
 
 ### 5. 总览、日历、回撤和 CSV
 
-- **统计样本**沿用 [QueryClosingLots](../../../internal/query/closings.go) 的期权资格，但先核对整笔。完全不合格的旧记录留在明细并单列未计入数。含合格批次但不能算全的平仓保留为未知，禁止只加合格批次。总览固定当前空间全部合格期权，独立于账户图。日历按美东平仓日和月返回 `transactionCount`、`unratedCount`、`netPnLUSD`、`knownNetPnLUSD`、`missingTradeCount` 和交易键。旧记录的缺数如实标出。
+- **统计样本**沿用 [QueryClosingLots](../../../../internal/query/closings.go) 的期权资格，但先核对整笔。完全不合格的旧记录留在明细并单列未计入数。含合格批次但不能算全的平仓保留为未知，禁止只加合格批次。总览固定当前空间全部合格期权，独立于账户图。日历按美东平仓日和月返回 `transactionCount`、`unratedCount`、`netPnLUSD`、`knownNetPnLUSD`、`missingTradeCount` 和交易键。旧记录的缺数如实标出。
 - **胜率**为盈利交易数除以已知结果交易数。已知零值计入分母，单列持平。未知交易占总笔数，不计入盈亏排名、胜率及均值。净额不完整时只列完整已知平仓的小计和缺数。按笔胜负不能使用小计。盈亏比为平均盈利除以平均亏损绝对值，保留现行仅盈利时的「∞」、仅亏损时的 0 和无可比数据时的「—」。无穷大用状态字段表示。净手续费只加已单列且已扣返佣的费用，允许为负，券商已实现值内含且未单列时记缺口。
 - **金额与笔数核对**采用 [G08](specs/grouped-trades/spec.md)。设第一笔的两批分别为 +100 和 +80 美元，原总览按五个原始行会算四胜一负，胜率 80%。新口径下，未合组时四笔、三胜一负、75%，合组后两笔、一胜一负、50%，盈亏比 0.86。三者金额均为 −60 美元。无新增成交也可能改变历史胜率，页面和发布说明标注「按当前分组统计」。
 - **回撤**将 `DrawdownTrades` 的账户与覆盖读取改为可共用事务，在同一版本内区分已核实、其他账户和归属不明。交易按区间内平仓日和账户选取。全周期金额取命中平仓，区间内开平贡献只取开仓日已核实且也在区间内的批次。高点前开仓、日期不明、不可拆的券商已实现额缺证据时留在其余变动并注记。保留批次贡献与交易净额两列，禁止把区间贡献当成一笔新交易。净值高点、回撤深度与剩余变动的原始核算边界不变。
@@ -137,12 +137,12 @@ k = c             没有有效归属的平仓。保持单笔仅抑制跨平仓�
 
 ### 6. Agent、分析和历史引用
 
-1. **接入方式**由 Workbench 给 `agent.Options` 注入绑定当前库和身份的只读查询，覆盖 [assistant](../../../internal/workbench/agent.go) 与 [GuestConversation.Assistant](../../../internal/agent/guest.go)。Agent 定义最小输入输出，Workbench 把 TradeApp 结果转成无复盘文字的分析字段，不让 Agent 导入 TradeApp 或 Review。缺少依赖或读取失败直接报错。旧 `QueryClosingLots` 的按批次统计只供底层对账和测试，禁止作为新交易统计的备用路径。
+1. **接入方式**由 Workbench 给 `agent.Options` 注入绑定当前库和身份的只读查询，覆盖 [assistant](../../../../internal/workbench/agent.go) 与 [GuestConversation.Assistant](../../../../internal/agent/guest.go)。Agent 定义最小输入输出，Workbench 把 TradeApp 结果转成无复盘文字的分析字段，不让 Agent 导入 TradeApp 或 Review。缺少依赖或读取失败直接报错。旧 `QueryClosingLots` 的按批次统计只供底层对账和测试，禁止作为新交易统计的备用路径。
 2. **本地与模型共用**　迁移 `actions.go`、`tools.go`、`execution.go`、`results.go`、`cards.go` 中的选中交易、极值、最近、排名、按标的汇总、理念核对、追问和复核。沿用明确日期、账户、方向、类型和不支持条件的原规则。完成归属与范围计算后按净额选正负、排序，平局用平仓日降序、稳定标的序列、交易键，最近交易同样确定性排序。排名限 1–12 笔，普通汇总不截样本。多开仓日不能猜测唯一入场日或 VIX。仅授权后外发经过白名单筛选的数字、合约信息及本轮可核实的短引用。复盘文字、组名、标签、评级、账户号、交易键、原始批次标识和写入凭据不得经工具或历史拼接外发。
 3. **消息与动作**　保留 `ask → 页面动作（按需）→ append` 顺序。建议由服务端为本轮交易结果签发短时、不可篡改的凭据，绑定身份、空间、会话、问题、筛选、交易顺序和组成摘要。仅用于核对本次动作及保存，不授权查询。保存时服务端验证后从已核实结果构造消息，拒绝伪造、跨空间、错序、过期或用旧版本提交的新卡片。游客继续使用每页面 `pending`。卡片更新失败不替换查询结果，不重放页面动作。模型只拿本轮短引用。
 4. **保存与重开**　在现有 `agent_turn_cards.body` 和 `agent_scopes.body` 使用带版本的 JSON。新版保存原范围、交易有序键、标的集合、是否部分命中、指标及组成摘要，摘要覆盖完整成员、命中成员、批次身份版本和分析关键字段，排除单纯组评修改。避免在每张卡片嵌入长批次列表。打开或追问时按原用户、消息与范围重算并核对，不能用最新排名替换。过期快照可以重读，目标改变则提示重查。跨标的卡片优先指定标的，否则按代码升序打开首项，可切图。前端 `agentContext`、`agentApply`、`agentLocate` 和 `web/agent.js` 按同一交易键及范围定位，完成反馈取决于实际页面结果。
 5. **历史兼容**　缺版本视为旧格式，沿用原账户、日期、平仓键、合约、数量、金额与开仓日核对，能验证才按原平仓明细打开。旧记录缺少足够证据、同名重建无法排除或已失权时只读原消息并提示重查。新格式将组卡片及其范围放在独立的版本字段中，不复用旧 `Items`、`Keys`，防止旧解码器误读。旧版本回退只显示消息文本，不能把新组错认作原平仓。保留旧记录，不批量改写。
-6. **离线复盘**　调整 [Go 适配](../../../internal/workbench/trade_review.go)及 [Python 适配](../../../internal/workbench/trade_review.py)。每笔已知交易仅一次进入总体样本，未知单列。混合维度显式标记，标的与方向的贡献由后端另给不含身份的分项汇总。各类不得重复分摊整组盈亏。依赖单一维度、无法解释混合交易的模式提示应跳过并说明。对照总览验证样本、胜率和净额，避免外部库对零和缺数另取分母。
+6. **离线复盘**　调整 [Go 适配](../../../../internal/workbench/trade_review.go)及 [Python 适配](../../../../internal/workbench/trade_review.py)。每笔已知交易仅一次进入总体样本，未知单列。混合维度显式标记，标的与方向的贡献由后端另给不含身份的分项汇总。各类不得重复分摊整组盈亏。依赖单一维度、无法解释混合交易的模式提示应跳过并说明。对照总览验证样本、胜率和净额，避免外部库对零和缺数另取分母。
 
 ### 7. 身份、错误和回退条件
 
