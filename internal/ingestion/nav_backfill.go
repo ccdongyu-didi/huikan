@@ -72,6 +72,15 @@ func (s *Service) saveNAVBackfill(ctx context.Context, job *NAVBackfill, points 
 	if err := accounts.WriteNAV(ctx, tx, points); err != nil {
 		return err
 	}
+	if len(points) > 0 {
+		if cfg, e := s.readBackfillScope(ctx, tx, "nav", job.ConfigKey); e != nil {
+			return e
+		} else if cfg != "" {
+			if e = saveProof(ctx, tx, "nav", cfg, navProof(points)); e != nil {
+				return e
+			}
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO ibkr_nav_backfill (id, payload, config_key) VALUES (1, ?, ?)
 		AS incoming ON DUPLICATE KEY UPDATE payload = incoming.payload, config_key = incoming.config_key`, string(payload), job.ConfigKey); err != nil {
 		return err

@@ -1,6 +1,6 @@
 // All secrets stay in the current form only until submission. The server sends
 // presence flags and a revision, so leaving a field blank can preserve it.
-window.createFlexConnection = function createFlexConnection(api, changed) {
+window.createFlexConnection = function createFlexConnection(api, changed, fillGap) {
   const el = id => document.getElementById("flex-" + id);
   const form = el("form");
   const fields = [...form.querySelectorAll("[data-flex-field]")];
@@ -19,6 +19,140 @@ window.createFlexConnection = function createFlexConnection(api, changed) {
     if (status.state === "legacy") return "待迁移";
     return report(kind).verified ? "已验证" : "待验证";
   };
+
+  const planPath = "/api/ibkr/schedule";
+  const toggle = el("schedule-toggle");
+  const update = el("schedule-update");
+  const names = {trades: "成交", nav: "账户净值", cash: "资金流水", positions: "日终持仓"};
+  const phases = {running: "同步中", done: "已到齐", waiting: "等待同步", paused: "需处理"};
+  const ny = new Intl.DateTimeFormat("zh-CN", {timeZone: "America/New_York", dateStyle: "short", timeStyle: "short", hourCycle: "h23"});
+  const timeText = date => date ? ny.format(new Date(date)) : "暂无";
+  const accounts = rows => (rows || []).map(r => [r.account, r.currency].filter(Boolean).join(" ")).join("、");
+  let plan, planRequest = 0, changing = false, planTimer;
+
+  function planMessage(text, error = false) {
+    const box = el("schedule-feedback");
+    box.textContent = text;
+    box.hidden = !text;
+    box.classList.toggle("negative", error);
+  }
+
+  function renderPlan(data) {
+    plan = data;
+    const ready = plan.reports.filter(r => r.verified);
+    const active = plan.reports.filter(r => r.included);
+    const paused = active.find(r => r.status === "paused");
+    const waiting = active.find(r => r.status === "waiting");
+    const working = active.some(r => r.status === "running");
+    const next = plan.nextAttemptAt && "下次检查 " + timeText(plan.nextAttemptAt) + " 纽约时间";
+    const latest = active.every(r => r.through) && active.map(r => r.through).sort()[0];
+    const state = !plan.enabled ? "自动同步已关闭" : paused ? names[paused.kind] + " · " + paused.reason :
+      working ? "正在同步" : waiting ? names[waiting.kind] + " · " + (waiting.reason || "等待同步") :
+      plan.gapCount ? "最新数据已到齐" : "自动同步正常";
+    const summary = [state, plan.enabled && plan.complete + "/" + plan.total, latest && "实际至 " + latest,
+      plan.gapCount && "历史待补 " + plan.gapCount + " 项", next].filter(Boolean).join(" · ");
+    el("schedule-state").textContent = plan.enabled ? summary :
+      plan.reason || (ready.length ? "已关闭 · 可开启 " + ready.length + " 项，请核对范围并重新确认" : "已关闭 · 请先手动同步，验证报表范围");
+    el("schedule-times").textContent = "纽约时间 · 上次尝试 " + timeText(plan.lastAttemptAt) + " · 下次检查 " + timeText(plan.nextAttemptAt);
+    toggle.textContent = plan.enabled ? "关闭自动同步" : "开启自动同步";
+    toggle.setAttribute("aria-checked", String(plan.enabled));
+    toggle.disabled = !plan.enabled && !ready.length;
+    update.hidden = !plan.enabled || !ready.length || (!paused && ready.length === active.length &&
+      ready.every(r => r.included && accounts(r.accounts) === accounts(r.authorized)));
+    update.disabled = false;
+    for (const id of ["schedule-brief", "schedule-summary"]) {
+      el(id).textContent = summary;
+      el(id).hidden = !plan.enabled;
+    }
+    const items = el("schedule-items"), progress = el("schedule-progress");
+    items.replaceChildren();
+    progress.replaceChildren();
+    for (const r of plan.reports) {
+      const row = document.createElement("li"), name = document.createElement("strong"), scope = document.createElement("span");
+      name.textContent = names[r.kind];
+      const validation = r.verified ? "可确认 " + accounts(r.accounts) : r.configured ? "待验证" : "未配置";
+      scope.textContent = r.included ? ["已纳入 " + accounts(r.authorized), r.reason,
+        accounts(r.accounts) !== accounts(r.authorized) && validation].filter(Boolean).join(" · ") : validation;
+      row.append(name, scope);
+      items.append(row);
+      if (!r.included) continue;
+      const line = document.createElement("div");
+      line.textContent = [names[r.kind], phases[r.status], r.target && "目标 " + r.target,
+        r.through ? "实际至 " + r.through : "暂无回执", r.reason].filter(Boolean).join(" · ");
+      progress.append(line);
+      if (r.actual?.length > 1) {
+        const dates = document.createElement("div");
+        dates.textContent = r.actual.map(row => accounts([row]) + " " + (row.through || "暂无回执")).join(" · ");
+        progress.append(dates);
+      }
+      if (r.review) {
+        const note = document.createElement("div");
+        note.textContent = r.review.from + " 至 " + r.review.to + " 适用范围待核实，可按日期手动验证。";
+        progress.append(note);
+      }
+      if (!r.gaps?.length) continue;
+      const details = document.createElement("details"), title = document.createElement("summary");
+      title.textContent = names[r.kind] + "待补 " + r.gaps.length + " 项";
+      details.append(title);
+      details.addEventListener("toggle", () => {
+        if (!details.open || details.childElementCount > 1) return;
+        for (const gap of r.gaps) {
+          const item = document.createElement("div"), button = document.createElement("button");
+          item.textContent = [gap.date, accounts(gap.accounts), gap.reason,
+            gap.nextAttemptAt && "下次 " + timeText(gap.nextAttemptAt) + " 纽约时间"].filter(Boolean).join(" · ");
+          button.type = "button";
+          button.className = "leaps-link";
+          button.textContent = "按日期补齐";
+          button.onclick = () => fillGap(r.kind, {from: gap.date, to: gap.date});
+          item.append(button);
+          details.append(item);
+        }
+      });
+      progress.append(details);
+    }
+    clearTimeout(planTimer);
+    if (plan.enabled) planTimer = setTimeout(loadSchedule, working ? 5000 : 60000);
+  }
+
+  async function loadSchedule() {
+    if (stopped || changing) return;
+    const request = ++planRequest;
+    try {
+      const data = await api(planPath);
+      if (request === planRequest && !stopped) renderPlan(data);
+    } catch (error) {
+      if (request !== planRequest || stopped) return;
+      toggle.disabled = update.disabled = true;
+      el("schedule-state").textContent = "暂时无法读取计划，请刷新核对。";
+      el("schedule-brief").hidden = el("schedule-summary").hidden = true;
+      el("schedule-progress").replaceChildren();
+    }
+  }
+
+  async function changePlan(enabled) {
+    if (!plan || changing || stopped) return;
+    const list = plan.reports.filter(r => r.verified).map(r => names[r.kind] + " · " + accounts(r.accounts)).join("\n");
+    if (!confirm(enabled ? "确认以下全部账户的自动同步范围？退出登录后仍会运行。\n" + list :
+        "关闭自动同步并取消进行中的自动请求？已保存的数据和历史会保留。")) return;
+    ++planRequest;
+    clearTimeout(planTimer);
+    changing = toggle.disabled = update.disabled = true;
+    const headers = {"X-Schedule-Revision": plan.revision};
+    if (enabled) headers["X-Flex-Revision"] = plan.flexRevision;
+    try {
+      const data = await api(planPath, {method: "PUT", headers, body: JSON.stringify({enabled})});
+      if (stopped) return;
+      renderPlan(data);
+      planMessage(enabled ? "已确认自动同步范围。" : "自动同步已关闭。");
+    } catch (error) {
+      if (!stopped) planMessage(error.message + " 请刷新计划后核对。", true);
+    } finally {
+      changing = false;
+    }
+  }
+  toggle.onclick = () => changePlan(!plan.enabled);
+  update.onclick = () => changePlan(true);
+  el("schedule-reload").onclick = () => { planMessage(""); loadSchedule(); };
 
   function clearFields() {
     form.reset();
@@ -99,6 +233,7 @@ window.createFlexConnection = function createFlexConnection(api, changed) {
       revision = status.revision;
       stale = false;
       render();
+      loadSchedule();
     } catch (error) {
       if (request !== generation || stopped) return;
       revision = null;
@@ -187,10 +322,12 @@ window.createFlexConnection = function createFlexConnection(api, changed) {
 
   function stop() {
     stopped = true;
+    ++planRequest;
+    clearTimeout(planTimer);
     ++generation;
     revision = status = null;
     clearFields();
     controls();
   }
-  return {load, stop, clearFields, report, configured, available, label, ready: () => Boolean(status)};
+  return {load, loadSchedule, stop, clearFields, report, configured, available, label, ready: () => Boolean(status)};
 };

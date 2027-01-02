@@ -1,6 +1,7 @@
 package ingestion
 
 import (
+	"database/sql"
 	"io"
 	"log"
 	"net/http"
@@ -19,7 +20,7 @@ func (s *Service) SyncIBKRNAV(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		if err := accounts.SaveNAV(r.Context(), s.db, points); err != nil {
+		if err := s.commitDirect(r.Context(), "nav", navProof(points), func(tx *sql.Tx) error { return accounts.WriteNAV(r.Context(), tx, points) }); err != nil {
 			log.Printf("save IBKR NAV: %v", err)
 			httpx.WriteError(w, http.StatusInternalServerError, "净值保存失败，请重试")
 			return
@@ -75,7 +76,12 @@ func (s *Service) SyncIBKRCashFlow(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		days, err := accounts.SaveCashFlow(r.Context(), s.db, periods)
+		var days int
+		err = s.commitDirect(r.Context(), "cash", cashProof(periods), func(tx *sql.Tx) error {
+			var e error
+			days, e = accounts.WriteCashFlow(r.Context(), tx, periods)
+			return e
+		})
 		if err != nil {
 			log.Printf("save IBKR cash flow: %v", err)
 			httpx.WriteError(w, http.StatusInternalServerError, "资金流水保存失败")
@@ -114,6 +120,16 @@ func (s *Service) UploadStatement(w http.ResponseWriter, r *http.Request) {
 		httpx.MethodNotAllowed(w, "POST")
 		return
 	}
+	kind := "nav"
+	if r.URL.Path == "/api/ibkr/cash-flow/import" {
+		kind = "cash"
+	}
+	unlock, err := s.lockIBKRReport(kind)
+	if err != nil {
+		httpx.WriteError(w, 409, "此项正在同步，请稍后重新提交")
+		return
+	}
+	defer unlock()
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, UploadLimit))
 	if err != nil {
 		httpx.WriteError(w, 400, "请上传不超过 20 MiB 的报表 XML")

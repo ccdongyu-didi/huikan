@@ -94,3 +94,12 @@ func tableOwners(t *testing.T) map[string]string {
 }
 
 func TestTableOwnership(t *testing.T) { tableOwners(t) }
+
+func TestScheduleOwners(t *testing.T) {
+	owners := tableOwners(t)
+	for table, want := range map[string]string{"ibkr_schedule_index": "identity", "ibkr_sync_plans": "ingestion", "ibkr_sync_work": "ingestion", "ibkr_sync_receipts": "ingestion"} {
+		if owners[table] != want {
+			t.Errorf("%s must belong to %s", table, want)
+		}
+	}
+}

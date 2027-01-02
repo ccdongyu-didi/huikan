@@ -6,7 +6,7 @@ import "net/http"
 // workspace header guards against writes from stale tabs, never selects a DB.
 func flexEndpoint(path string) bool {
 	switch path {
-	case "/api/ibkr/flex-config", "/api/ibkr/flex-config/migrate",
+	case schedulePath, "/api/ibkr/flex-config", "/api/ibkr/flex-config/migrate",
 		"/api/import/ibkr/sync", "/api/ibkr/nav/sync", "/api/ibkr/cash-flow/sync", "/api/pmcc/positions/sync",
 		"/api/ibkr/refresh", "/api/ibkr/coverage", "/api/ibkr/sources",
 		"/api/import/ibkr/backfill", "/api/ibkr/nav/backfill":
@@ -22,8 +22,31 @@ func (s *service) handleIngestion(w http.ResponseWriter, r *http.Request) bool {
 		writeError(w, 400, "此请求不接受地址参数")
 		return true
 	}
+	h, _ := r.Context().Value(schedulerKey{}).(*scheduler)
+	u, _ := r.Context().Value(workspaceIdentity{}).(identity)
 	switch r.URL.Path {
+	case schedulePath:
+		if h == nil {
+			writeError(w, 403, "当前空间不支持自动同步")
+			return true
+		}
+		h.settings(w, r, s.ingest(), u)
 	case "/api/ibkr/flex-config", "/api/ibkr/flex-config/migrate":
+		if h != nil && r.Method != "GET" {
+			gate := h.gate(u.ID)
+			gate.Lock()
+			defer gate.Unlock()
+			if r.Method == "DELETE" {
+				s.ingest().HandleFlexConfigWithDisconnect(w, r, func() {
+					gate.stop()
+					store := h.server.identities()
+					if g, e := store.ScheduleFor(r.Context(), u); e == nil {
+						_ = store.ClearSchedule(r.Context(), g)
+					}
+				})
+				return true
+			}
+		}
 		s.ingest().HandleFlexConfig(w, r)
 	case "/api/ibkr/import-activity":
 		s.ingest().GetIBKRImportActivity(w, r)

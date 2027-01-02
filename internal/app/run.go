@@ -2,13 +2,15 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
-
+	"os/signal"
+	"syscall"
 	"time"
 
 	authpolicy "huikan/internal/identity"
@@ -18,6 +20,10 @@ import (
 )
 
 func Run() error {
+	epoch, err := restoreEpoch()
+	if err != nil {
+		return err
+	}
 	store, err := mysqlstore.New(configValue)
 	if err != nil {
 		return err
@@ -44,7 +50,7 @@ func Run() error {
 	} else {
 		defer analytics.Close()
 	}
-	handler, closeMembers, err := workbench.NewHandler(origin, authDB, db, analytics, store.Workspace)
+	handler, closeMembers, err := workbench.ScheduledHandler(origin, authDB, db, analytics, store.Workspace, store.ExistingWorkspace, nil, epoch)
 	if err != nil {
 		return err
 	}
@@ -58,10 +64,21 @@ func Run() error {
 		IdleTimeout:       60 * time.Second,
 	}
 	log.Printf("回看交易日志已启动：http://%s（MySQL）", addr)
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("serve HTTP: %w", err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	served := make(chan error, 1)
+	go func() { served <- server.ListenAndServe() }()
+	select {
+	case err := <-served:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve HTTP: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		closing, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		return server.Shutdown(closing)
 	}
-	return nil
 }
 
 func openIdentity(s *mysqlstore.Store) (*sql.DB, error) {

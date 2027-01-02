@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	assistant "huikan/internal/agent"
 	authpolicy "huikan/internal/identity"
@@ -223,7 +224,11 @@ func runMemberBrowser(t *testing.T, script string) {
 		t.Skip("set HUIKAN_AGENT_TEST_NODE and NODE_PATH for Playwright")
 	}
 	srv := httptest.NewUnstartedServer(nil)
-	srv.Config.Handler = memberFixture(t, "http://"+srv.Listener.Addr().String())
+	app := memberFixture(t, "http://"+srv.Listener.Addr().String())
+	// The overview reads schedule settings in a personal workspace. Expose
+	// the same handler as the app without running a background worker.
+	app.schedule = &scheduler{server: app, now: time.Now}
+	srv.Config.Handler = app
 	srv.Start()
 	defer srv.Close()
 	output, err := exec.Command(node, script, srv.URL).CombinedOutput()

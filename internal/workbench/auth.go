@@ -34,6 +34,7 @@ type identity = authpolicy.Session
 func (a *authServer) identities() authpolicy.Store { return authpolicy.Store{DB: a.db} }
 
 type authServer struct {
+	schedule    *scheduler
 	guestAgents guestAgentPool
 	usage       *usageAPI
 	members     *memberStore
@@ -240,6 +241,9 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "请刷新工作台后重新操作")
 		return
 	}
+	if a.schedule != nil && (p == schedulePath || p == "/api/ibkr/flex-config" || p == "/api/ibkr/flex-config/migrate") {
+		r = r.WithContext(context.WithValue(r.Context(), schedulerKey{}, a.schedule))
+	}
 	ctx := context.WithValue(r.Context(), sessionUserKey{}, u.ID)
 	r = r.WithContext(context.WithValue(ctx, workspaceIdentity{}, u))
 	if !u.Admin {
@@ -309,7 +313,17 @@ func (a *authServer) manage(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/admin/invites/revoke":
 		err = a.identities().Revoke(in.ID)
 	case p == "/api/admin/users" && in.Enabled != nil:
-		err = a.identities().SetEnabled(in.ID, *in.Enabled)
+		if a.schedule != nil {
+			gate := a.schedule.gate(in.ID)
+			gate.Lock()
+			defer gate.Unlock()
+			err = a.identities().SetEnabled(in.ID, *in.Enabled)
+			if err == nil && !*in.Enabled {
+				gate.stop()
+			}
+		} else {
+			err = a.identities().SetEnabled(in.ID, *in.Enabled)
+		}
 	default:
 		http.NotFound(w, r)
 		return

@@ -183,6 +183,7 @@
         <section class="panel ibkr-status-bar" aria-labelledby="ibkr-status-title">
           <div class="ibkr-status-main">
             <h2 class="panel-title" id="ibkr-status-title">IBKR 同步状态</h2>
+            {{if and (not .Demo) (not .Guest)}}<p id="flex-schedule-brief" class="schedule-brief" role="status" hidden></p>{{end}}
             <div id="ibkr-status" class="ibkr-status-meta" role="status">正在读取数据截至日期…</div>
           </div>
           <div class="ibkr-refresh-actions">
@@ -326,7 +327,10 @@
         <div class="import-pane" id="import-pane-status">
           {{if not .Demo}}
           <section class="panel flex-overview" aria-label="我的 Flex 连接">
-            <div><strong id="flex-overview-state">正在读取连接状态…</strong><p class="import-subtitle" id="flex-overview-note"></p></div>
+            <div><strong id="flex-overview-state">正在读取连接状态…</strong><p class="import-subtitle" id="flex-overview-note"></p>
+              <p id="flex-schedule-summary" class="schedule-brief" role="status" hidden></p>
+              <div id="flex-schedule-progress" class="schedule-progress"></div>
+            </div>
             <div class="ibkr-import-actions">
               <button class="button-secondary" type="button" id="flex-open-upload">上传 XML</button>
               <button class="button-secondary" type="button" id="flex-manage">管理连接</button>
@@ -354,6 +358,23 @@
 
         {{if not .Demo}}
         <div class="import-pane" id="import-pane-connection" hidden>
+          <section class="panel flex-settings schedule-settings" aria-labelledby="schedule-title">
+            <div class="panel-heading">
+              <div>
+                <h2 id="schedule-title" class="panel-title">自动同步</h2>
+                <p class="import-subtitle" id="flex-schedule-state" role="status">正在读取计划…</p>
+              </div>
+              <button type="button" class="button-secondary" id="flex-schedule-toggle" role="switch" aria-checked="false" disabled>开启自动同步</button>
+            </div>
+            <p class="import-subtitle">纽约时间 01:30、03:30、05:30、08:30 检查日结报表，已到齐的项目会跳过。周日核对历史缺口。退出登录后仍会运行。</p>
+            <ul class="import-job-list" id="flex-schedule-items"></ul>
+            <p class="import-subtitle" id="flex-schedule-times"></p>
+            <div class="flex-actions">
+              <button class="button-secondary" type="button" id="flex-schedule-update" hidden>重新确认范围</button>
+              <button class="button-secondary" type="button" id="flex-schedule-reload">刷新计划</button>
+            </div>
+            <p class="review-feedback" id="flex-schedule-feedback" role="status" hidden></p>
+          </section>
           <section class="panel flex-settings" aria-labelledby="flex-title">
             <div class="panel-heading">
               <div><h2 class="panel-title" id="flex-title">我的 Flex 连接</h2>

@@ -79,6 +79,9 @@ func (s *Service) Recover() error {
 	if err := s.CloseInterruptedIBKRDirectRuns(); err != nil {
 		return err
 	}
+	if err := pauseScheduledAttempts(context.Background(), s.db, RunRef{}); err != nil {
+		return err
+	}
 	s.resumeNAVBackfill()
 	s.resumeTradeBackfill()
 	s.resumeIBKRRefresh()

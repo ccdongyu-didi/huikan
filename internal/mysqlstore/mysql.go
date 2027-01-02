@@ -112,6 +112,23 @@ func (s *Store) Workspace(suffix string) (*sql.DB, error) {
 	return s.prepare(suffix, tradesDDL)
 }
 
+// ExistingWorkspace never creates a database for a stale scheduler entry.
+func (s *Store) ExistingWorkspace(suffix string) (*sql.DB, error) {
+	name, err := s.DatabaseName(suffix)
+	if err != nil || !strings.HasSuffix(suffix, "_personal") {
+		return nil, errors.New("invalid personal database")
+	}
+	db, err := s.connect(name)
+	if err != nil {
+		return nil, err
+	}
+	if err = db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
 var validSuffix = regexp.MustCompile("^[a-z][a-z0-9_]*$")
 
 func (s *Store) DatabaseName(suffix string) (string, error) {

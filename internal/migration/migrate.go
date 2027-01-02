@@ -160,6 +160,10 @@ func (src legacySource) copyTo(tx *sql.Tx, name string) (int, error) {
 			continue
 		}
 		delete(found, table)
+		// Offline copies cannot grant permission to run a broker query.
+		if table == "ibkr_schedule_index" {
+			continue
+		}
 		n, err := copyRows(db, tx, table, dst)
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", table, err)

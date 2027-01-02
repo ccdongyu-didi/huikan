@@ -130,6 +130,15 @@ func (s *Service) SaveTradeBackfillBatch(ctx context.Context, job *TradeBackfill
 	}
 	defer tx.Rollback()
 	if batch != nil && batch.Status == "done" {
+		if len(batch.Accounts) > 0 {
+			if cfg, e := s.readBackfillScope(ctx, tx, "trades", job.ConfigKey); e != nil {
+				return e
+			} else if cfg != "" {
+				if e = saveProof(ctx, tx, "trades", cfg, tradeProof(batch.Accounts, batch.Range)); e != nil {
+					return e
+				}
+			}
+		}
 		if err := writeTradeArchive(ctx, tx, job.ConfigKey, batch.Range, batch.Accounts, fills); err != nil {
 			return err
 		}
@@ -379,6 +388,38 @@ func tradeBackfillCoverage(batches []TradeBackfillBatch) map[string][]tradeCover
 
 func tradeArchiveCoverage(job *TradeBackfill) map[string][]tradeCoverage {
 	return tradeBackfillCoverage(append(slices.Clone(job.Batches), job.Incremental...))
+}
+
+func sameTradeAccounts(coverage map[string][]tradeCoverage, subjects []AccountCurrency) bool {
+	if len(coverage) != len(subjects) {
+		return false
+	}
+	for _, subject := range subjects {
+		if _, ok := coverage[subject.Account]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// Manual online imports validate a new scope. Scheduled callers must already
+// have checked the entire statement against the active grant before writing.
+func applyOnlineTrades(ctx context.Context, tx *sql.Tx, snap flexSnapshot, dates calendar.Range, ids []string, fills []Fill, result *ImportResult) error {
+	archive, err := readBackfill(ctx, tx)
+	if err != nil {
+		return err
+	}
+	key := flexTradeKey(snap.credentials("trades"))
+	if archive != nil && archive.Status == "running" {
+		return errors.New("成交回填尚未结束")
+	}
+	// IBKR can change the returned account set without changing the query ID.
+	// Start independent coverage, retaining historical executions and ledger rows.
+	if archive == nil || archive.ConfigKey != key || !sameTradeAccounts(tradeArchiveCoverage(archive), tradeProof(ids, dates).Subjects) {
+		archive = &TradeBackfill{ConfigKey: key, Status: "completed"}
+	}
+	archive.Incremental = appendIncrementalTradeCoverage(archive.Incremental, TradeBackfillBatch{Range: dates, Status: "done", Accounts: ids})
+	return applyIncrementalTrades(ctx, tx, archive, dates, ids, fills, result)
 }
 
 func (s *Service) ApplyTradeBackfill(ctx context.Context, job *TradeBackfill) error {

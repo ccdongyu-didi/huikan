@@ -263,3 +263,22 @@ CREATE TABLE IF NOT EXISTS market_closes (
 CREATE TABLE IF NOT EXISTS demo_seed (
     version BIGINT PRIMARY KEY
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS ibkr_sync_receipts (
+    kind VARCHAR(24) PRIMARY KEY,
+    payload LONGTEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS ibkr_sync_plans (
+    grant_id VARCHAR(64) PRIMARY KEY,
+    revoked BIGINT NOT NULL DEFAULT 0,
+    payload LONGTEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS ibkr_sync_work (
+    grant_id VARCHAR(64) NOT NULL,
+    kind VARCHAR(24) NOT NULL,
+    payload LONGTEXT NOT NULL,
+    PRIMARY KEY (grant_id, kind),
+    FOREIGN KEY (grant_id) REFERENCES ibkr_sync_plans(grant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

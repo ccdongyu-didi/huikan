@@ -319,7 +319,25 @@ const ibkrFlexSchema = `CREATE TABLE IF NOT EXISTS ibkr_flex_config (
     updated_at VARCHAR(40) NOT NULL
 )`
 
-const ibkrSyncRunsSchema = `CREATE TABLE IF NOT EXISTS ibkr_sync_attempts (
+const ibkrSyncRunsSchema = `CREATE TABLE IF NOT EXISTS ibkr_sync_receipts (
+    kind VARCHAR(24) PRIMARY KEY,
+    payload LONGTEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ibkr_sync_plans (
+    grant_id VARCHAR(64) PRIMARY KEY,
+    revoked BIGINT NOT NULL DEFAULT 0,
+    payload LONGTEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ibkr_sync_work (
+    grant_id VARCHAR(64) NOT NULL,
+    kind VARCHAR(24) NOT NULL,
+    payload LONGTEXT NOT NULL,
+    PRIMARY KEY (grant_id, kind),
+    FOREIGN KEY (grant_id) REFERENCES ibkr_sync_plans(grant_id)
+);
+CREATE TABLE IF NOT EXISTS ibkr_sync_attempts (
 	run_id TEXT NOT NULL,
 	attempt INTEGER NOT NULL,
 	kind TEXT NOT NULL,
@@ -383,6 +401,15 @@ CREATE TABLE IF NOT EXISTS workspaces (
  owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  folder TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
  demo INTEGER NOT NULL DEFAULT 1 CHECK(demo IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS ibkr_schedule_index (
+    space_key VARCHAR(64) PRIMARY KEY,
+    owner BIGINT NOT NULL,
+    grant_id VARCHAR(64) NOT NULL,
+    revision CHAR(32) NOT NULL,
+    due_at BIGINT NOT NULL,
+
+    FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE
 );
 INSERT INTO workspaces(owner) SELECT id FROM users WHERE admin=0 AND id NOT IN (SELECT owner FROM workspaces);`
 

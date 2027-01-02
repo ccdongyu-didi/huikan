@@ -34,10 +34,13 @@ type entry[T any] struct {
 
 // Store keeps one service (including its ingestion state) per database.
 type Store[T any] struct {
-	connect func(string) (*sql.DB, error)
-	bind    func(*sql.DB, bool, string) (*T, error)
-	mu      sync.Mutex
-	opened  map[string]entry[T]
+	connect   func(string) (*sql.DB, error)
+	bind      func(*sql.DB, bool, string) (*T, error)
+	mu        sync.Mutex
+	lifecycle sync.RWMutex
+	opening   sync.Map
+	Existing  func(string) (*sql.DB, error)
+	opened    map[string]entry[T]
 }
 
 func New[T any](connect func(string) (*sql.DB, error), bind func(*sql.DB, bool, string) (*T, error)) *Store[T] {
@@ -45,6 +48,8 @@ func New[T any](connect func(string) (*sql.DB, error), bind func(*sql.DB, bool, 
 }
 
 func (m *Store[T]) Close() {
+	m.lifecycle.Lock()
+	defer m.lifecycle.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.opened {
@@ -58,28 +63,49 @@ func (m *Store[T]) Open(u identity.Session) (*T, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.open(name, u.Demo, u.MemberFolder(), "")
+	return m.open(name, u.Demo, u.MemberFolder(), "", false)
 }
 
 // OpenGuest uses one dedicated database, disjoint from all member folders.
 func (m *Store[T]) OpenGuest() (*T, error) {
-	return m.open("guest", true, "", calendar.CompletedSession(time.Now()))
+	return m.open("guest", true, "", calendar.CompletedSession(time.Now()), false)
 }
 
-func (m *Store[T]) open(name string, demo bool, folder, guestDate string) (*T, error) {
+func (m *Store[T]) OpenScheduled(g identity.Schedule) (*T, error) {
+	name, err := DatabaseName(g.Folder(), false)
+	if err != nil || g.ID == "" {
+		return nil, errors.New("invalid schedule workspace")
+	}
+	return m.open(name, false, g.Folder(), "", true)
+}
+func (m *Store[T]) open(name string, demo bool, folder, guestDate string, scheduled bool) (*T, error) {
+	m.lifecycle.RLock()
+	defer m.lifecycle.RUnlock()
+	lock, _ := m.opening.LoadOrStore(name, &sync.Mutex{})
+	mu := lock.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if s, ok := m.opened[name]; ok {
+	cached, ok := m.opened[name]
+	m.mu.Unlock()
+	if ok {
+		s := cached
 		if guestDate > s.guestDate {
 			if err := seed(s.db, guestDate, true); err != nil {
 				return nil, err
 			}
 			s.guestDate = guestDate
+			m.mu.Lock()
 			m.opened[name] = s
+			m.mu.Unlock()
 		}
 		return s.service, nil
 	}
-	db, err := m.connect(name)
+	connect := m.connect
+	if scheduled && m.Existing != nil {
+		connect = m.Existing
+	}
+	db, err := connect(name)
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +124,8 @@ func (m *Store[T]) open(name string, demo bool, folder, guestDate string) (*T, e
 		db.Close()
 		return nil, err
 	}
+	m.mu.Lock()
 	m.opened[name] = entry[T]{db, s, guestDate}
+	m.mu.Unlock()
 	return s, nil
 }

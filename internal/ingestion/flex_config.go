@@ -12,9 +12,10 @@ import (
 const adminBinding = "administrator/trades"
 
 type flexConnection struct {
-	binding string
-	mu      sync.Mutex
-	active  int
+	binding   string
+	mu        sync.Mutex
+	active    int
+	scheduled int
 }
 
 // New deliberately leaves online requests disabled. Only the server's
@@ -196,7 +197,7 @@ func (s *Service) editConnection(ctx context.Context, edit flexEdit) error {
 	}
 	s.flex.mu.Lock()
 	defer s.flex.mu.Unlock()
-	if s.flex.active > 0 {
+	if s.flex.active > 0 || s.flex.scheduled > 0 && !edit.disconnect {
 		return errFlexBusy
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -213,6 +214,12 @@ func (s *Service) editConnection(ctx context.Context, edit flexEdit) error {
 	}
 	next := flexRecord{state: "disconnected", format: flexFormat, revision: old.revision + 1}
 	if edit.disconnect {
+		if _, err = tx.ExecContext(ctx, "UPDATE ibkr_sync_plans SET revoked=1"); err != nil {
+			return errFlexStorage
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM ibkr_sync_receipts"); err != nil {
+			return errFlexStorage
+		}
 		if old.revision == 0 || old.state == "disconnected" {
 			return errFlexRevision
 		}
@@ -247,6 +254,11 @@ func (s *Service) editConnection(ctx context.Context, edit flexEdit) error {
 		}
 		next.state = "connected"
 		for _, kind := range flexKinds {
+			if values.scopeKey(kind) != before.scopeKey(kind) {
+				if _, err = tx.ExecContext(ctx, "DELETE FROM ibkr_sync_receipts WHERE kind=?", kind); err != nil {
+					return errFlexStorage
+				}
+			}
 			if values.credentials(kind) == before.credentials(kind) && values.currency(kind) == before.currency(kind) {
 				next.verified |= old.verified & flexBit(kind)
 			}

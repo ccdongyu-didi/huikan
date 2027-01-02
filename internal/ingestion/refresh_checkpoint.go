@@ -116,7 +116,7 @@ func (stage RefreshStage) clone() RefreshStage {
 
 // A crash must never leave committed rows without the account receipts needed
 // to validate the next retry. Network and XML parsing finish before BeginTx.
-func (s *Service) commitRefreshBatch(ctx context.Context, job *Refresh, stage *RefreshStage, write func(*sql.Tx) error) (err error) {
+func (s *Service) commitRefreshBatch(ctx context.Context, job *Refresh, stage *RefreshStage, proof reportProof, write func(*sql.Tx) error) (err error) {
 	before := stage.clone()
 	defer func() {
 		if err != nil {
@@ -131,6 +131,9 @@ func (s *Service) commitRefreshBatch(ctx context.Context, job *Refresh, stage *R
 	}
 	defer tx.Rollback()
 	if err = write(tx); err != nil {
+		return err
+	}
+	if err = saveProof(ctx, tx, stage.Kind, stage.scope, proof); err != nil {
 		return err
 	}
 	if err = saveRefreshTx(ctx, tx, job); err != nil {
@@ -152,6 +155,9 @@ func (s *Service) CloseInterruptedMemberRuns() error {
 		return err
 	}
 	defer tx.Rollback()
+	if err = pauseScheduledAttempts(ctx, tx, RunRef{}); err != nil {
+		return err
+	}
 	if err = closeInterruptedDirect(ctx, tx); err != nil {
 		return err
 	}
@@ -216,7 +222,7 @@ func sameAccounts(expected []ScopeReceipt, received map[AccountCurrency]string) 
 // Use dates from the same report configuration only. A previous account's
 // ledger (or an unrelated manual upload) cannot shorten a new query's range.
 func (s *Service) latestFlexDate(ctx context.Context, stage *RefreshStage) (string, bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind,payload FROM ibkr_sync_attempts WHERE (kind='refresh' OR kind=?)
+	rows, err := s.db.QueryContext(ctx, `SELECT kind,payload FROM ibkr_sync_attempts WHERE (kind='refresh' OR kind='scheduled' OR kind=?)
   AND json_extract(payload,?)=? ORDER BY started_at DESC`, stage.Kind, "$.scopeKeys."+stage.Kind, stage.scope)
 	if err != nil {
 		return "", false, err
@@ -228,7 +234,15 @@ func (s *Service) latestFlexDate(ctx context.Context, stage *RefreshStage) (stri
 		if err = rows.Scan(&kind, &raw); err != nil {
 			return "", false, err
 		}
-		if kind == "refresh" {
+		if kind == "scheduled" {
+			var run ScheduledRun
+			if err = json.Unmarshal([]byte(raw), &run); err != nil {
+				return "", false, err
+			}
+			if run.Status == "completed" || run.Status == "partial" {
+				latest = max(latest, run.Through)
+			}
+		} else if kind == "refresh" {
 			job, err := decodeRefresh(raw)
 			if err != nil {
 				return "", false, err

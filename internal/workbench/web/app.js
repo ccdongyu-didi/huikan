@@ -879,7 +879,7 @@
           button.setAttribute("aria-pressed", String(selected));
           $("#" + button.getAttribute("aria-controls")).hidden = !selected;
         }
-        if (activeImportPane === "status") loadIBKRSourceStatus();
+        if (activeImportPane === "status") { loadIBKRSourceStatus(); flex.loadSchedule(); }
         if (activeImportPane === "connection") {
           flex.load();
           $("#flex-title").scrollIntoView({block: "nearest"});
@@ -2041,7 +2041,7 @@
           showIBKRCoverage();
           if (activeImportPane === "history") loadIBKRRunHistory();
         }
-      }) : null;
+      }, openScopedImport) : null;
 
       function manageFlex() {
         if (!flexEnabled) return;
@@ -2147,9 +2147,9 @@
             groups.get(item.runId).push(item);
           }
           const issuesOnly = $("#ibkr-history-issues-only").checked;
-          const labels = {...ibkrSourceNames, refresh: "一键增量同步", xml: "成交 XML", "positions-xml": "持仓 XML",
+          const labels = {...ibkrSourceNames, scheduled: "自动同步", refresh: "一键增量同步", xml: "成交 XML", "positions-xml": "持仓 XML",
             "nav-history": "净值历史回填", "trade-history": "成交历史回填"};
-          const dateTime = new Intl.DateTimeFormat("zh-CN", {dateStyle: "medium", timeStyle: "short"});
+          const dateTime = new Intl.DateTimeFormat("zh-CN", {timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short"});
           const entries = [];
           for (const attempts of groups.values()) {
             const latest = attempts[0];
@@ -2158,7 +2158,7 @@
             entry.className = "ibkr-history-entry";
             entry.open = entries.length === 0;
             const title = document.createElement("summary");
-            title.textContent = [labels[latest.kind], dateTime.format(new Date(latest.startedAt)),
+            title.textContent = [labels[latest.kind], ibkrSourceNames[latest.result.report], dateTime.format(new Date(latest.startedAt)) + " 纽约时间",
               latest.kind === "refresh" ? refreshSummary(latest.result) : runStates[latest.result.status], attempts.length > 1 && `${attempts.length} 次尝试`].filter(Boolean).join(" · ");
             entry.append(title);
             for (const [index, item] of attempts.entries()) {
@@ -2166,8 +2166,9 @@
               const result = item.result;
               const header = document.createElement("p");
               const range = result.range ? rangeText(result.range) : result.target;
-              const trigger = item.attempt === 1 ? "首次运行" : `重试 ${item.attempt - 1}`;
-              header.textContent = [trigger, dateTime.format(new Date(item.startedAt)), range && `请求 ${range}`,
+              const trigger = ({scheduled: "定时同步", retry: "自动重试", compensation: "历史补偿"})[result.origin] ||
+                (item.attempt === 1 ? "首次运行" : `重试 ${item.attempt - 1}`);
+              header.textContent = [trigger, dateTime.format(new Date(item.startedAt)) + " 纽约时间", result.report && "目标 " + result.target, range && `请求 ${range}`,
                 result.through && `实际至 ${result.through}`, item.kind === "refresh" ? refreshSummary(result) : runStates[result.status], result.error].filter(Boolean).join(" · ");
               attempt.append(header);
               const rows = document.createElement("ul");

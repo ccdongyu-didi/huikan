@@ -106,6 +106,16 @@ func FetchFlexReport(ctx context.Context, client *http.Client, endpoint string, 
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	params := url.Values{"t": {config.Token}, "q": {config.QueryID}, "v": {"3"}, "fd": {from.Format("20060102")}, "td": {to.Format("20060102")}}
 	fetch := func(path string) ([]byte, error) {
+		if path == "SendRequest" && endpoint == ibkrFlexEndpoint {
+			if err := waitForToken(ctx, config.Token); err != nil {
+				return nil, err
+			}
+		}
+		if check, ok := ctx.Value(outboundCheck{}).(func() error); ok {
+			if err := check(); err != nil {
+				return nil, err
+			}
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+path+"?"+params.Encode(), nil)
 		if err != nil {
 			return nil, errors.New("无法构建 IBKR 请求")
@@ -117,7 +127,7 @@ func FetchFlexReport(ctx context.Context, client *http.Client, endpoint string, 
 		}
 		defer res.Body.Close()
 		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-			return nil, fmt.Errorf("%w（HTTP %d）", errFlexTemporary, res.StatusCode)
+			return nil, &flexResponseError{res.StatusCode, fmt.Errorf("%w（HTTP %d）", errFlexTemporary, res.StatusCode)}
 		}
 		if res.StatusCode == http.StatusForbidden {
 			return nil, errFlexForbidden
@@ -153,6 +163,9 @@ func FetchFlexReport(ctx context.Context, client *http.Client, endpoint string, 
 	for {
 		data, err = fetch("GetStatement")
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil, &flexResponseError{1019, fmt.Errorf("%w：等待报表超时", errFlexTemporary)}
+			}
 			return nil, err
 		}
 		var root struct{ XMLName xml.Name }
@@ -173,13 +186,13 @@ func FetchFlexReport(ctx context.Context, client *http.Client, endpoint string, 
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, fmt.Errorf("%w：报表仍在生成", errFlexTemporary)
+			return nil, &flexResponseError{1019, fmt.Errorf("%w：报表仍在生成", errFlexTemporary)}
 		case <-timer.C:
 		}
 	}
 }
 
-func flexError(code int) error {
+func flexReason(code int) error {
 	switch code {
 	case 1001, 1004, 1005, 1006, 1007, 1008, 1009, 1018, 1021:
 		return fmt.Errorf("%w（错误码 %d）", errFlexTemporary, code)

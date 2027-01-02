@@ -54,6 +54,9 @@ func (a Store) SetEnabled(id int64, enabled bool) error {
 			return e
 		}
 		if !enabled {
+			if _, e := tx.Exec("UPDATE ibkr_schedule_index SET grant_id='',revision=?,due_at=0 WHERE owner=?", randomKey(24), id); e != nil {
+				return e
+			}
 			_, e := tx.Exec("DELETE FROM sessions WHERE user_id=?", id)
 			return e
 		}

@@ -53,3 +53,13 @@ CREATE TABLE IF NOT EXISTS guest_visit_visitors (
     expires_ms BIGINT NOT NULL,
     INDEX guest_visit_visitors_expiry (expires_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS ibkr_schedule_index (
+    space_key VARCHAR(64) PRIMARY KEY,
+    owner BIGINT NOT NULL,
+    grant_id VARCHAR(64) NOT NULL,
+    revision CHAR(32) NOT NULL,
+    due_at BIGINT NOT NULL,
+    INDEX ibkr_due(due_at, space_key),
+    FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

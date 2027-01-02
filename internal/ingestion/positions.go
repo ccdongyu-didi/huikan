@@ -221,7 +221,7 @@ func (s *Service) FetchPositions(ctx context.Context, config FlexCredentials, da
 	if err != nil {
 		return PositionSyncResult{}, err
 	}
-	if err = s.SavePositionReport(ctx, batch.snapshots, batch.events); err != nil {
+	if err = s.commitDirect(ctx, "positions", positionProof(batch), func(tx *sql.Tx) error { return writePositionReport(ctx, tx, batch.snapshots, batch.events) }); err != nil {
 		log.Printf("save PMCC positions: %v", err)
 		return PositionSyncResult{}, errPositionSave
 	}
@@ -284,10 +284,16 @@ func (s *Service) refreshPositionStage(ctx context.Context, job *Refresh, stage 
 	for _, receipt := range result.Receipts {
 		scope[receipt.AccountCurrency] = receipt.Through
 	}
+	proof := positionProof(batch)
+	for _, key := range proof.Subjects {
+		if _, ok := scope[key]; !ok {
+			scope[key] = ""
+		}
+	}
 	if !sameAccounts(stage.Receipts, scope) {
 		return errFlexScope
 	}
-	if err = s.commitRefreshBatch(ctx, job, stage, func(tx *sql.Tx) error {
+	if err = s.commitRefreshBatch(ctx, job, stage, proof, func(tx *sql.Tx) error {
 		if err := writePositionReport(ctx, tx, batch.snapshots, batch.events); err != nil {
 			return err
 		}

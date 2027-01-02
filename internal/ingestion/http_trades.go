@@ -1,6 +1,7 @@
 package ingestion
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -62,11 +63,19 @@ func (s *Service) ImportIBKR(w http.ResponseWriter, r *http.Request) {
 	s.FinishIBKRImport(w, r, fills, seen, result, nil)
 }
 
-func (s *Service) FinishIBKRImport(w http.ResponseWriter, r *http.Request, fills []Fill, seen map[[2]string]Execution, result ImportResult, syncRange *calendar.Range) {
+func (s *Service) FinishIBKRImport(w http.ResponseWriter, r *http.Request, fills []Fill, seen map[[2]string]Execution, result ImportResult, syncRange *calendar.Range, ids ...string) {
 	if seen != nil {
 		for i := range fills {
 			fills[i].Source = seen[[2]string{fills[i].Source.Account, fills[i].ID}]
 		}
+	}
+	if snap := directFlex(r); snap.revision > 0 && syncRange != nil {
+		ctx := r.Context()
+		err := s.commitDirect(ctx, "trades", tradeProof(ids, *syncRange), func(tx *sql.Tx) error {
+			return applyOnlineTrades(ctx, tx, snap, *syncRange, ids, fills, &result)
+		})
+		finishTradeResponse(w, result, err)
+		return
 	}
 	items, open, pending, err := matchIBKR(fills)
 	if err != nil {
@@ -75,7 +84,12 @@ func (s *Service) FinishIBKRImport(w http.ResponseWriter, r *http.Request, fills
 	}
 	result.OpenContracts = open
 	result.Pending = pending
-	if err := s.saveIBKR(r.Context(), items, &result, syncRange, r.Header.Get("X-IBKR-Preview") == "1"); err != nil {
+	err = s.saveIBKR(r.Context(), items, &result, syncRange, r.Header.Get("X-IBKR-Preview") == "1")
+	finishTradeResponse(w, result, err)
+}
+
+func finishTradeResponse(w http.ResponseWriter, result ImportResult, err error) {
+	if err != nil {
 		if errors.Is(err, ledger.ErrConflictingMatch) {
 			httpx.WriteError(w, http.StatusConflict, err.Error())
 			return

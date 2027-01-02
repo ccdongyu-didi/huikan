@@ -131,7 +131,11 @@ func (s *Service) TrackIBKRImport(w http.ResponseWriter, r *http.Request, kind s
 	}
 	release, err := s.lockIBKRReport(lockKind)
 	if err != nil {
-		httpx.WriteError(response, http.StatusConflict, err.Error())
+		if kind == "xml" || kind == "positions-xml" {
+			httpx.WriteError(response, http.StatusConflict, "此项正在同步，请稍后重新提交")
+		} else {
+			httpx.WriteError(response, http.StatusConflict, err.Error())
+		}
 	} else {
 		defer release()
 		setRange := func(dates calendar.Range) {

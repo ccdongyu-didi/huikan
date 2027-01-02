@@ -86,6 +86,8 @@ func guestRequest(r *http.Request) bool {
 // New handlers stay private until their use of credentials and storage is reviewed.
 func memberAllowed(path string, method string, demo bool) bool {
 	switch path {
+	case schedulePath:
+		return !demo && (method == http.MethodGet || method == http.MethodPut)
 	case "/api/ibkr/flex-config":
 		return !demo && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
 	case "/api/import/ibkr/sync", "/api/ibkr/nav/sync", "/api/ibkr/cash-flow/sync", "/api/pmcc/positions/sync":

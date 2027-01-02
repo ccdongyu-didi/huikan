@@ -383,7 +383,7 @@ func (s *Service) refreshIBKRStage(ctx context.Context, job *Refresh, stage *Ref
 				key := AccountCurrency{Account: point.Account, Currency: point.Currency}
 				byAccount[key] = max(byAccount[key], point.Date)
 			}
-			err = s.saveDailyRefresh(ctx, job, stage, dates, byAccount, func(tx *sql.Tx) (int, error) {
+			err = s.saveDailyRefresh(ctx, job, stage, dates, byAccount, navProof(points), func(tx *sql.Tx) (int, error) {
 				return len(points), accounts.WriteNAV(ctx, tx, points)
 			})
 		case "cash":
@@ -403,7 +403,7 @@ func (s *Service) refreshIBKRStage(ctx context.Context, job *Refresh, stage *Ref
 					return errors.New("资金报表未覆盖增量批次的起始日期")
 				}
 			}
-			err = s.saveDailyRefresh(ctx, job, stage, dates, byAccount, func(tx *sql.Tx) (int, error) {
+			err = s.saveDailyRefresh(ctx, job, stage, dates, byAccount, cashProof(periods), func(tx *sql.Tx) (int, error) {
 				return accounts.WriteCashFlow(ctx, tx, periods)
 			})
 		}
@@ -414,7 +414,7 @@ func (s *Service) refreshIBKRStage(ctx context.Context, job *Refresh, stage *Ref
 	return nil
 }
 
-func (s *Service) saveDailyRefresh(ctx context.Context, job *Refresh, stage *RefreshStage, dates calendar.Range, byAccount map[AccountCurrency]string, write func(*sql.Tx) (int, error)) error {
+func (s *Service) saveDailyRefresh(ctx context.Context, job *Refresh, stage *RefreshStage, dates calendar.Range, byAccount map[AccountCurrency]string, proof reportProof, write func(*sql.Tx) (int, error)) error {
 	if !sameAccounts(stage.Receipts, byAccount) {
 		return errFlexScope
 	}
@@ -426,7 +426,7 @@ func (s *Service) saveDailyRefresh(ctx context.Context, job *Refresh, stage *Ref
 	if stage.Kind == "nav" {
 		required = ibkrPositionTarget(dates.To, dates.To)
 	}
-	err := s.commitRefreshBatch(ctx, job, stage, func(tx *sql.Tx) error {
+	err := s.commitRefreshBatch(ctx, job, stage, proof, func(tx *sql.Tx) error {
 		count, err := write(tx)
 		if err != nil {
 			return err
@@ -479,7 +479,7 @@ func (s *Service) saveTradeRefresh(ctx context.Context, job *Refresh, stage *Ref
 	}
 	batch := TradeBackfillBatch{Range: dates, Status: "done", Accounts: accounts}
 	archive.Incremental = appendIncrementalTradeCoverage(archive.Incremental, batch)
-	return s.commitRefreshBatch(ctx, job, stage, func(tx *sql.Tx) error {
+	return s.commitRefreshBatch(ctx, job, stage, tradeProof(accounts, dates), func(tx *sql.Tx) error {
 		result := ImportResult{Skipped: skipped}
 		if err := applyIncrementalTrades(ctx, tx, archive, dates, accounts, fills, &result); err != nil {
 			return err
@@ -520,7 +520,9 @@ func applyIncrementalTrades(ctx context.Context, tx *sql.Tx, archive *TradeBackf
 				return err
 			}
 			history = slices.DeleteFunc(history, func(fill Fill) bool {
-				return fill.Item.Date > dates.To || (window.afterGap && fill.Source.Position == "O")
+				// Earlier batches may supply the opening leg of a later close.
+				// Recompute through the end of the now contiguous archive.
+				return window.afterGap && fill.Source.Position == "O"
 			})
 			closed, open, pending, err := matchIBKR(history)
 			if err != nil {

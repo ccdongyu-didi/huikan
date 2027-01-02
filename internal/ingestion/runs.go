@@ -97,7 +97,15 @@ func (s *Service) CloseInterruptedIBKRDirectRuns() error {
 func closeInterruptedDirect(ctx context.Context, db ibkrRunWriter) error {
 	_, err := db.ExecContext(ctx, `UPDATE ibkr_sync_attempts
 		SET payload=json_set(payload, '$.status', 'paused', '$.error', '服务重启前请求未结束，请先核对实际覆盖再补齐')
-		WHERE kind NOT IN ('refresh','nav-history','trade-history') AND json_extract(payload, '$.status')='running'`)
+		WHERE kind NOT IN ('refresh','nav-history','trade-history','scheduled') AND json_extract(payload, '$.status')='running'`)
+	return err
+}
+
+// Only close the log entry. The persistent request count and original gap
+// belong to the plan and are reconciled independently at the next scan.
+func pauseScheduledAttempts(ctx context.Context, db ibkrRunWriter, ref RunRef) error {
+	_, err := db.ExecContext(ctx, `UPDATE ibkr_sync_attempts SET payload=json_set(payload, '$.status', 'paused', '$.error', '自动请求已中断，将按有效授权核对覆盖')
+   WHERE kind='scheduled' AND json_extract(payload,'$.status')='running' AND (?='' OR (run_id=? AND attempt=?))`, ref.ID, ref.ID, ref.Attempt)
 	return err
 }
 

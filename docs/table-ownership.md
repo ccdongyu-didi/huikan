@@ -37,6 +37,7 @@
 | `users` | id | Identity | identity/store、identity/admin | 登录与管理。禁用、强制改密须同时撤销相应会话 |
 | `invites` | id | Identity | identity/admin、identity/store | 注册与管理。邀请码摘要唯一，认领与建用户同事务 |
 | `sessions` | digest | Identity | identity/store、identity/admin | 会话认证。引用 users，登出、过期与撤销后失效 |
+| `ibkr_schedule_index` | space_key | Identity | identity/schedule | 稳定空间、身份、授权编号、确认版本和下次检查秒数。禁止存放报表和凭据 |
 | `workspaces` | owner | Identity | identity/store | 认证与选库。owner 引用 users，folder 唯一，demo 决定当前空间 |
 | `guest_events` | visit_key,seq | GuestAnalytics | guestanalytics/store | 单日访问内按序号去重。无用户或交易关联，仅管理端查询，过期分批清理 |
 | `guest_visit_visitors` | visit_key | GuestAnalytics | guestanalytics/store | 每次访问首次写入时固定浏览器派生编号或未知，与事件同事务。按访问日保留 30 个北京时间自然日，不关联账号或交易 |
@@ -61,6 +62,9 @@
 
 | 表 | 主键 | 目标责任方 | 当前写入 | 主要读取与不变量 |
 | --- | --- | --- | --- | --- |
+| `ibkr_sync_receipts` | kind | Ingestion | ingestion/schedule_receipts | 每项当前查询的写入范围和逐账户覆盖证据，独立于运行列表 |
+| `ibkr_sync_plans` | grant_id | Ingestion | ingestion/schedule | 授权范围、启用基准和撤销状态，仅与有效索引匹配才可执行 |
+| `ibkr_sync_work` | grant_id, kind | Ingestion | ingestion/schedule | 每项进度及按原目标日去重的缺口、预算和下次处理时间 |
 | `ibkr_flex_config` | id=1 | Ingestion | ingestion/flex_config | 空间绑定密文、编辑版本与验证状态。断开保留版本，禁止恢复旧凭据 |
 | `ibkr_sync_status` | id=1 | Ingestion | ingestion/trades | Flex、来源状态及覆盖证据。同步状态与实际数据分开判断 |
 | `ibkr_import_history` | id | Ingestion | ingestion/trades | 成交导入历史。与成交结果共用导入事务 |

@@ -306,3 +306,37 @@ func TestMySQLFlexSchema(t *testing.T) {
 		db.Close()
 	}
 }
+
+func TestMySQLScheduleUpgrade(t *testing.T) {
+	s := disposableMySQL(t)
+	for i := 0; i < 3; i++ {
+		sys, err := s.System()
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := s.Workspace("trades")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, table := range []string{"ibkr_schedule_index", "ibkr_sync_work", "ibkr_sync_receipts", "ibkr_sync_plans"} {
+			dst := db
+			if table == "ibkr_schedule_index" {
+				dst = sys
+			}
+			checkRowCount(t, dst, table, 0)
+			if i == 0 {
+				if _, err = dst.Exec("DROP TABLE " + table); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if i == 0 {
+			if _, err = db.Exec("INSERT INTO ibkr_sync_attempts VALUES ('test',1,'refresh','2025-09-09','{}')"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		checkRowCount(t, db, "ibkr_sync_attempts", 1)
+		db.Close()
+		sys.Close()
+	}
+}

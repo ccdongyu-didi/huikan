@@ -128,10 +128,10 @@ func decodeFlexSyncRange(w http.ResponseWriter, r *http.Request, fallback calend
 }
 
 func (s *Service) importFlexTrades(w http.ResponseWriter, r *http.Request, report []byte, dates calendar.Range) {
-	fills, _, skipped, err := ParseTradeBackfillBatch(report, dates)
+	fills, ids, skipped, err := ParseTradeBackfillBatch(report, dates)
 	if err != nil {
 		httpx.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.FinishIBKRImport(w, r, fills, nil, ImportResult{Skipped: skipped}, &dates)
+	s.FinishIBKRImport(w, r, fills, nil, ImportResult{Skipped: skipped}, &dates, ids...)
 }

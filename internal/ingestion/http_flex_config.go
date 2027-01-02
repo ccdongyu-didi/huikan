@@ -43,6 +43,9 @@ func decodeFlexPatch(r io.Reader) (map[string]string, bool) {
 }
 
 func (s *Service) HandleFlexConfig(w http.ResponseWriter, r *http.Request) {
+	s.HandleFlexConfigWithDisconnect(w, r, nil)
+}
+func (s *Service) HandleFlexConfigWithDisconnect(w http.ResponseWriter, r *http.Request, disconnected func()) {
 	w.Header().Set("Cache-Control", "no-store")
 	migrate := r.URL.Path == "/api/ibkr/flex-config/migrate"
 	if s.flex.binding == "" || migrate && s.flex.binding != adminBinding {
@@ -107,6 +110,9 @@ func (s *Service) HandleFlexConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		httpx.WriteError(w, code, err.Error())
 		return
+	}
+	if edit.disconnect && disconnected != nil {
+		disconnected()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -153,6 +153,51 @@ async function afterRestart(browser) {
   assert.equal(await p.isVisible("#flex-migrate"),false);
 }
 
+// Use deterministic snapshots to exercise intermediate states between scans.
+// The surrounding test enables and disables the real plan through the server.
+async function scheduleStates(p) {
+  const path = "**/api/ibkr/schedule";
+  const next = "2026-12-16T13:30:00Z";
+  const reports = ["trades","nav","cash","positions"].map(kind => ({
+    kind, configured:true, verified:true, included:true, accounts:[{account:"C"}],
+    authorized:[{account:"C"}], target:"2026-12-15", through:"2026-12-15", status:"done"
+  }));
+  const plan = {revision:"old", enabled:true, reports, total:4, complete:3, nextAttemptAt:next};
+  const last = reports[3];
+  Object.assign(last,{through:"2026-12-14",status:"waiting",reason:"等待券商发布"});
+  await p.route(path,r=>r.request().method()==="GET" ? r.fulfill({json:plan}) :
+    r.fulfill({status:409,json:{error:"授权范围或连接已变化"}}));
+  async function show(phrase){
+    await p.click("#flex-schedule-reload");
+    await p.waitForFunction(text => document.querySelector("#flex-schedule-state").textContent.includes(text),phrase);
+    assert.match(await p.innerText("#flex-schedule-times"),/纽约时间/);
+    await clean(p);
+  }
+  await show("等待券商发布");
+  assert.match(await p.innerText("#flex-schedule-state"),/3\/4/);
+  Object.assign(last,{through:last.target,status:"done",reason:"",gaps:["2026-12-10","2026-12-11"].map(date=>({
+    date,accounts:last.accounts,reason:"等待券商发布",nextAttemptAt:next
+  }))});
+  Object.assign(plan,{complete:4,gapCount:2});
+  await show("历史待补 2 项");
+  assert.match(await p.innerText("#flex-schedule-state"),/4\/4/);
+  await p.click(tab("status"));
+  await p.click("#flex-schedule-progress summary");
+  await p.locator("#flex-schedule-progress button").first().waitFor();
+  assert.equal(await p.locator("#flex-schedule-progress button").count(),2);
+  await clean(p);
+  await p.click(tab("connection"));
+  Object.assign(last,{status:"paused",reason:"连接凭据失效，请在管理连接中更新"});
+  await show("连接凭据失效");
+  await confirmClick(p,"#flex-schedule-toggle");
+  await p.locator("#flex-schedule-feedback").getByText(/刷新计划/).waitFor();
+  await p.unroute(path);
+  const reload=p.waitForResponse(r=>r.url().endsWith("/api/ibkr/schedule"));
+  await p.click("#flex-schedule-reload");
+  await reload;
+  await p.locator('#flex-schedule-toggle[aria-checked="true"]:enabled').waitFor();
+}
+
 async function fresh(browser) {
   for (const [name,width,token] of [["admin",1360,"71000111"],["one",390,"71000222"],["two",1280,"71000333"]]) {
     const p=await workbench(browser,name,width);
@@ -191,6 +236,18 @@ async function fresh(browser) {
     assert.equal(nav.length,1);
     assert.equal(nav[0].nav,Number(token.slice(-3)));
     await manage(p,"2 项已配置");
+    await p.waitForFunction(()=>!document.getElementById("flex-schedule-toggle").disabled &&
+      document.getElementById("flex-schedule-state").textContent.includes("2 项"));
+    assert.equal(await p.getAttribute("#flex-schedule-toggle","aria-checked"),"false");
+    await confirmClick(p,"#flex-schedule-toggle");
+    await p.locator('#flex-schedule-toggle[aria-checked="true"]').waitFor();
+    await p.reload();
+    await manage(p,"2 项已配置");
+    await p.locator('#flex-schedule-toggle[aria-checked="true"]').waitFor();
+    await clean(p);
+    if (name!=="two") await scheduleStates(p);
+    await confirmClick(p,"#flex-schedule-toggle");
+    await p.locator('#flex-schedule-toggle[aria-checked="false"]:enabled').waitFor();
     await save(p,{positionsQueryId:"610004",cashFlowQueryId:"610003"});
     await state(p,"4 项已配置");
     await p.click(tab("history-sync"));
@@ -208,6 +265,20 @@ async function fresh(browser) {
     const xml='<FlexQueryResponse><FlexStatements><FlexStatement accountId="C"><Trades><Trade currency="USD" levelOfDetail="EXECUTION" assetCategory="OPT" conid="4321" underlyingSymbol="AAPL" expiry="20251017" strike="100" multiplier="100" putCall="C" ibCommissionCurrency="USD" tradeID="123" dateTime="20250909;110000" buySell="BUY" openCloseIndicator="O" quantity="2" tradePrice="2" ibCommission="-2"/></Trades></FlexStatement></FlexStatements></FlexQueryResponse>';
     await p.setInputFiles("#ibkr-files",{name:"sample.xml",mimeType:"application/xml",buffer:Buffer.from(xml)});
     await p.waitForSelector("#ibkr-upload-confirm");
+    if (name==="one") {
+      let submissions=0;
+      const upload="**/api/import/ibkr";
+      await p.route(upload,r=>{
+        submissions++;
+        return r.fulfill({status:409,json:{error:"此项正在同步，请稍后重新提交"}});
+      });
+      await p.click("#ibkr-upload-confirm");
+      await p.locator("#ibkr-upload-feedback").getByText(/稍后重新提交/).waitFor();
+      await p.locator("#ibkr-upload-confirm:enabled").waitFor();
+      assert.equal(submissions,1);
+      assert.doesNotMatch(await p.innerText("#ibkr-upload-preview"),/导入结果/);
+      await p.unroute(upload);
+    }
     await p.click("#ibkr-upload-confirm");
     await p.locator("#ibkr-upload-preview").getByText(/导入结果/).waitFor();
     await p.click(tab("status"));

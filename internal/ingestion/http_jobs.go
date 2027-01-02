@@ -191,6 +191,11 @@ func (s *Service) GetIBKRSyncRuns(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch item.Kind {
+		case "scheduled":
+			var run ScheduledRun
+			if err = json.Unmarshal([]byte(payload), &run); err == nil {
+				item.Result, err = json.Marshal(run)
+			}
 		case "refresh":
 			var job *Refresh
 			job, err = decodeRefresh(payload)
