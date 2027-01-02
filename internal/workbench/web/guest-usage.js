@@ -4,6 +4,34 @@
   const storageKey = "huikan.guest.visit", idle = 30 * 60000;
   const day = ms => Math.floor((ms + 8 * 3600000) / 86400000);
   const randomID = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,"0")).join("");
+  const visitorKey = "huikan.guest.visitor";
+  function readVisitor(today) {
+    const raw = localStorage.getItem(visitorKey);
+    if (!raw) return;
+    let saved;
+    try { saved = JSON.parse(raw); } catch { return; }
+    if (Number.isInteger(saved?.start) && today >= saved.start && today < saved.start + 30 &&
+        typeof saved.id === "string" && /^[a-f0-9]{32}$/.test(saved.id)) return saved.id;
+  }
+  async function browserID() {
+    try {
+      const existing = readVisitor(day(Date.now()));
+      if (existing) return existing;
+      // Two new tabs may both see an empty store. Recheck under the origin lock.
+      const create = () => {
+        const start = day(Date.now());
+        const shared = readVisitor(start);
+        if (shared) return shared;
+        const id = randomID();
+        localStorage.setItem(visitorKey, JSON.stringify({id,start}));
+        return readVisitor(start);
+      };
+      return navigator.locks ? await navigator.locks.request(visitorKey, create) : create();
+    } catch {
+      // Storage may be blocked. Keep the visit and omit the optional field.
+      return undefined;
+    }
+  }
   function source() {
     try {
       const url = new URL(document.referrer);
@@ -12,7 +40,7 @@
     return "direct";
   }
   let visit, view, entered, visible = !document.hidden, clock = Date.now(), activeAt = clock;
-  let busy = false, failures = 0, retry = 0, lastPulse = clock;
+  let busy = false, failures = 0, retry = 0, lastPulse = clock, visitor;
   const valid = now => visit && day(visit.last) === day(now) && now >= visit.last && now - visit.last < idle;
   function save() {
     try { sessionStorage.setItem(storageKey,JSON.stringify(visit)); } catch {}
@@ -25,6 +53,7 @@
     }
   } catch {}
   function start(now) {
+    visitor = undefined;
     visit = {id:randomID(),source:source(),device:matchMedia("(pointer:coarse)").matches || innerWidth<700 ? "mobile" : "desktop",
       seq:0,active:0,last:now,queue:[]};
     busy = false; retry = failures = 0; entered = null;
@@ -49,8 +78,12 @@
     if (!urgent) busy = true;
     let remove = false;
     try {
+      // Keep the browser value out of the tab's persisted retry queue.
+      visitor ??= browserID();
+      const browser = await visitor;
+      if (visit !== v || !valid(Date.now())) return;
       const res = await fetch("/telemetry/guest", {method:"POST",credentials:"omit",referrerPolicy:"no-referrer",
-        keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({id,source,device,events})});
+        keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({id,source,device,events,visitor:browser})});
       remove = res.status===204 || res.status===400;
     } catch {}
     if (v!==visit) return;

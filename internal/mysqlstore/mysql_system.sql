@@ -46,3 +46,10 @@ CREATE TABLE IF NOT EXISTS guest_events (
     PRIMARY KEY (visit_key, seq),
     INDEX guest_events_time (occurred_ms)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS guest_visit_visitors (
+    visit_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    visitor_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin,
+    expires_ms BIGINT NOT NULL,
+    INDEX guest_visit_visitors_expiry (expires_ms)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

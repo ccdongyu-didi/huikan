@@ -33,6 +33,8 @@ func (d fixtureDriver) Open(name string) (driver.Conn, error) {
 }
 
 var fixtureDialect = strings.NewReplacer(
+	"DELETE FROM guest_visit_visitors WHERE expires_ms <= ? LIMIT 1000", "DELETE FROM guest_visit_visitors WHERE rowid IN (SELECT rowid FROM guest_visit_visitors WHERE expires_ms <= ? LIMIT 1000)",
+	"ON DUPLICATE KEY UPDATE visit_key=visit_key", "ON CONFLICT DO NOTHING",
 	"DELETE FROM guest_events WHERE occurred_ms < ? LIMIT 1000", "DELETE FROM guest_events WHERE rowid IN (SELECT rowid FROM guest_events WHERE occurred_ms < ? LIMIT 1000)",
 	"ON DUPLICATE KEY UPDATE seq=seq", "ON CONFLICT DO NOTHING",
 	"AS incoming ON DUPLICATE KEY UPDATE", "ON CONFLICT DO UPDATE SET", "incoming.", "excluded.",
@@ -373,6 +375,10 @@ CREATE TABLE IF NOT EXISTS guest_events (
  PRIMARY KEY (visit_key,seq)
 );
 CREATE INDEX IF NOT EXISTS guest_events_time ON guest_events(occurred_ms);
+CREATE TABLE IF NOT EXISTS guest_visit_visitors (
+ visit_key TEXT PRIMARY KEY, visitor_key TEXT, expires_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS guest_visit_visitors_expiry ON guest_visit_visitors(expires_ms);
 CREATE TABLE IF NOT EXISTS workspaces (
  owner INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
  folder TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),

@@ -39,6 +39,7 @@
 | `sessions` | digest | Identity | identity/store、identity/admin | 会话认证。引用 users，登出、过期与撤销后失效 |
 | `workspaces` | owner | Identity | identity/store | 认证与选库。owner 引用 users，folder 唯一，demo 决定当前空间 |
 | `guest_events` | visit_key,seq | GuestAnalytics | guestanalytics/store | 单日访问内按序号去重。无用户或交易关联，仅管理端查询，过期分批清理 |
+| `guest_visit_visitors` | visit_key | GuestAnalytics | guestanalytics/store | 每次访问首次写入时固定浏览器派生编号或未知，与事件同事务。按访问日保留 30 个北京时间自然日，不关联账号或交易 |
 
 ## 三、业务库
 

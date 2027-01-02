@@ -18,6 +18,8 @@
   const options = { source: sources, device: devices, depth: depths, feature: { ...features, login: "点击登录" } };
   const narrow = matchMedia("(max-width: 820px)");
   const reset = $("u-reset");
+  const visitorFilter = $("u-visitor");
+  let selectedVisitor;
   const fields = Object.keys(options);
   const dialog = $("u-detail");
   const plot = $("u-trend");
@@ -31,7 +33,7 @@
     label.innerHTML = `<select id="u-${id}" aria-label="${title}"><option value="">全部${title}</option>${
       Object.entries(options[id]).map(([key, value]) => `<option value="${key}">${value}</option>`).join("")
     }</select><span></span>`;
-    reset.before(label);
+    visitorFilter.before(label);
     $("u-" + id).onchange = () => load();
   });
 
@@ -44,6 +46,12 @@
       if (select.value) q.set(id, select.value);
     }
     reset.hidden = !q.toString();
+    visitorFilter.hidden = !selectedVisitor;
+    if (selectedVisitor) {
+      q.set("visitor", selectedVisitor.key);
+      visitorFilter.textContent = "游客 #" + selectedVisitor.label + " ×";
+      visitorFilter.setAttribute("aria-label", "取消筛选游客 #" + selectedVisitor.label);
+    }
     return q;
   }
 
@@ -176,21 +184,31 @@
     </div>`).join("");
   }
 
+  function visitorCell(v) {
+    if (!v.visitorKey) return '<span class="visitor muted">未识别</span>';
+    const name = "游客 #" + (selectedVisitor?.label || v.visitorLabel.toUpperCase());
+    const summary = `<b>${name}</b><small>${count(v.visitorVisits)} 次访问 · ${count(v.visitorDays)} 天</small>`;
+    return selectedVisitor ? `<span class="visitor">${summary}</span>` :
+      `<button class="visitor" data-visitor="${v.visitorKey}" title="只看${name}的访问">${summary}</button>`;
+  }
+
   function visits(r) {
     $("u-count").textContent = `共 ${count(r.total)} 次`;
     $("visits-header").hidden = !r.total;
     $("u-table").innerHTML = !r.total ? `<p class="empty u-empty">${reset.hidden
-      ? "这个时段还没有游客访问记录。" : "没有符合筛选条件的访问记录。"}</p>` :
-      `<div class="u-visit u-head"><span>访问编号 / 来源</span><span>进入 / 最近操作</span><span>活跃时长</span>
-        <span>浏览 / 操作</span><span>体验深度</span><span>最近使用</span></div>` +
-      r.visits.map(v => `<button class="u-visit" data-key="${v.key}" aria-haspopup="dialog">
+      && !selectedVisitor ? "这个时段还没有游客访问记录。" : "没有符合筛选条件的访问记录。"}</p>` :
+      `<div class="visit-row u-head"><span>游客编号 / 使用情况</span>
+        <div class="u-visit"><span>访问编号 / 来源</span><span>进入 / 最近操作</span><span>活跃时长</span>
+        <span>浏览 / 操作</span><span>体验深度</span><span>最近使用</span></div></div>` +
+      r.visits.map(v => `<div class="visit-row">${visitorCell(v)}
+        <button class="u-visit" data-key="${v.key}" aria-haspopup="dialog">
         <span class="visit-id"><b>#${v.key.slice(0, 8).toUpperCase()}</b><small>${sources[v.source]} · ${devices[v.device]}</small></span>
         <span class="timestamps">${cn(v.start).slice(5)}<small>最近 ${cn(v.last).slice(11)}</small></span>
         <span class="active-time">${duration(v.active)}</span>
         <span class="steps">${v.pages} 页 / ${v.actions} 次</span>
         <span class="visit-depth">${depth(v)}${v.gap ? '<small class="warning">记录不全</small>' : ""}</span>
         <span class="latest">${labels[v.latest] || "其他操作"}</span>
-      </button>`).join("");
+      </button></div>`).join("");
     $("u-footer").hidden = $("u-page").hidden = r.total <= 20;
     $("u-back").disabled = $("u-prev").disabled = offset === 0;
     $("u-forward").disabled = $("u-next").disabled = offset + 20 >= r.total;
@@ -207,6 +225,18 @@
     const metrics = [["访问次数", count(r.total)], ["深度体验率", percent(r.deep, r.total)],
       ["平均活跃时长", active], ["登录点击率", percent(r.login, r.total)]];
     $("u-metrics").innerHTML = metrics.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("");
+    if (r.total) {
+      const summary = document.createElement("dd");
+      summary.className = "visitor-total";
+      summary.textContent = r.visitorCount
+        ? `${count(r.visitorCount)} 位游客（按浏览器估算）` : `${count(r.total)} 次访问全部未识别`;
+      if (r.visitorCount && r.unidentifiedVisits) {
+        const missing = document.createElement("span");
+        missing.textContent = `另有 ${count(r.unidentifiedVisits)} 次未识别`;
+        summary.append(missing);
+      }
+      $("u-metrics").firstElementChild.append(summary);
+    }
     visits(r);
     box.querySelector(".insights").hidden = !r.total;
     if (!r.total) return;
@@ -249,8 +279,22 @@
     }
   }
   $("u-table").onclick = e => {
+    const button = e.target.closest("[data-visitor]");
+    if (button) {
+      const v = report.visits.find(item => item.visitorKey === button.dataset.visitor);
+      selectedVisitor = {key: v.visitorKey, label: v.visitorLabel.toUpperCase(), offset};
+      load();
+      visitorFilter.focus();
+      return;
+    }
     const visit = e.target.closest("[data-key]");
     if (visit) detail(visit.dataset.key);
+  };
+  visitorFilter.onclick = async () => {
+    const previous = selectedVisitor;
+    selectedVisitor = undefined;
+    await load(previous.offset);
+    $("u-table").querySelector(`[data-visitor="${previous.key}"]`)?.focus();
   };
   const ranges = box.querySelectorAll("[data-days]");
   for (const button of ranges) {
@@ -261,6 +305,7 @@
     };
   }
   reset.onclick = () => {
+    selectedVisitor = undefined;
     for (const id of fields) $("u-" + id).value = "";
     load();
   };

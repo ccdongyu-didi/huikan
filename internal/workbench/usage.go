@@ -76,7 +76,7 @@ func (u *usageAPI) ingest(w http.ResponseWriter, r *http.Request) {
 	var b guestanalytics.Batch
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&b) != nil || dec.Decode(&struct{}{}) != io.EOF || !guestanalytics.Key.MatchString(b.ID) {
+	if dec.Decode(&b) != nil || dec.Decode(&struct{}{}) != io.EOF || !b.ValidIDs() {
 		writeError(w, 400, "无效的使用记录")
 		return
 	}
@@ -122,6 +122,13 @@ func (u *usageAPI) query(w http.ResponseWriter, r *http.Request) {
 	case path == "visits" || path == "overview":
 		q := r.URL.Query()
 		f := guestanalytics.Filter{Days: 7, Depth: q.Get("depth"), Device: q.Get("device"), Source: q.Get("source"), Feature: q.Get("feature")}
+		if q.Has("visitor") {
+			f.Visitor = q.Get("visitor")
+			if len(q["visitor"]) != 1 || !guestanalytics.Key.MatchString(f.Visitor) {
+				writeError(w, 400, "游客编号无效")
+				return
+			}
+		}
 		if q.Has("days") {
 			f.Days, _ = strconv.Atoi(q.Get("days"))
 		}

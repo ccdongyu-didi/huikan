@@ -66,6 +66,11 @@ main > section > .text-tabs { row-gap: 0; }
 .select.selected { color: var(--accent-ink); font-weight: 550; }
 #u-reset { color: var(--accent-ink); font-size: 12px; min-height: 34px; }
 #u-reset:hover { text-decoration: underline; }
+#u-visitor {
+  font: 550 13px var(--nums); color: var(--accent-ink); background: var(--canvas); border-radius: 8px;
+  padding: 6px 10px; overflow-wrap: anywhere; text-align: left; scroll-margin-top: calc(var(--nav-height) + 16px);
+}
+#u-visitor:hover { color: var(--ink); }
 #u-status:not(:empty) { margin-top: 16px; }
 #u-status:has(+ #u-results:not([hidden])) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #u-results[aria-busy=true] { opacity: .55; transition: opacity .16s .1s; }
@@ -74,6 +79,8 @@ main > section > .text-tabs { row-gap: 0; }
 .u-metrics dt { font-size: 13px; color: var(--quiet); }
 .u-metrics dd { font: 620 clamp(25px,2.6vw,34px)/1.14 var(--nums); letter-spacing: -.045em; margin-top: 7px; }
 .u-metrics dd small { font: 510 14px var(--face); letter-spacing: normal; color: var(--body-text); }
+.u-metrics .visitor-total { font: 400 12px/1.55 var(--face); letter-spacing: normal; color: var(--quiet); padding-right: 8px; text-wrap: pretty; }
+.visitor-total span { display: inline-block; }
 
 /* Trends and feature use share a row on desktop and a view switch on mobile. */
 .insights {
@@ -114,12 +121,24 @@ main > section > .text-tabs { row-gap: 0; }
 #visits-title { scroll-margin-top: 24px; }
 .u-empty { border-top: 1px solid var(--line); }
 .visits:has(.u-empty) { padding-top: 0; }
+.visit-row {
+  display: grid; grid-template-columns: minmax(136px,1fr) minmax(0,5.6fr); gap: 15px;
+  align-items: center; border-bottom: 1px solid var(--line);
+}
+.visitor { text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.visitor b { font: 570 13px var(--nums); color: var(--body-text); }
+.visitor small { display: block; margin-top: 2px; font-size: 12px; color: var(--quiet); }
+button.visitor { padding-block: 10px; }
+button.visitor b { color: var(--accent-ink); }
+button.visitor:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .u-visit {
   display: grid; grid-template-columns: 1.25fr 1.12fr .9fr 1fr .91fr 1.12fr; column-gap: 12px;
   padding-block: 13px; align-items: center; width: 100%; text-align: left;
-  border-bottom: 1px solid var(--line); color: var(--body-text); font-size: 13px;
+  color: var(--body-text); font-size: 13px;
 }
-.u-head { padding: 14px 0 10px; color: var(--quiet); font-size: 12px; }
+.u-head, .u-head .u-visit { color: var(--quiet); font-size: 12px; }
+.u-head { padding: 14px 0 10px; }
+.u-head .u-visit { padding: 0; }
 .u-visit small { display: block; font-size: 12px; margin-top: 2px; color: var(--quiet); }
 .u-visit .warning { color: var(--accent-ink); }
 .visit-id b { color: var(--ink); font: 580 14px var(--nums); letter-spacing: -.015em; }
@@ -207,7 +226,7 @@ main > section > .text-tabs button::after { bottom: -1px; }
 .search .icon { width: 16px; }
 
 @media (max-width: 980px) {
-  .u-visit { grid-template-columns: 1.14fr 1.1fr .98fr minmax(128px,1fr) .8fr 1.18fr; gap: 9px; }
+  .u-visit { grid-template-columns: 1.1fr 1.14fr .88fr 1fr .85fr 1fr; gap: 9px; }
   .insights { column-gap: 32px; }
   .u-metrics > div + div { padding-left: 25px; }
 }
@@ -232,8 +251,11 @@ main > section > .text-tabs button::after { bottom: -1px; }
   .u-metrics > div + div { padding-left: 18px; }
   .u-metrics { margin: 18px 0 24px; }
   .visits { padding-top: 14px; }
+  .visit-row { grid-template-columns: minmax(0,1fr); gap: 0; padding-top: 6px; }
+  .visitor { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block: 10px; }
+  .visitor small { flex: none; margin: 0; }
   .u-head { display: none; }
-  button.u-visit { font-size: 13px; row-gap: 7px; grid-template-columns: 1.2fr 1.15fr 1.35fr; }
+  button.u-visit { padding-top: 0; font-size: 13px; row-gap: 7px; grid-template-columns: 1.2fr 1.15fr 1.35fr; }
   .active-time::before { content: "活跃 "; color: var(--quiet); }
   .active-time, .visit-depth { text-align: right; }
   .latest { grid-area: 2 / 2; justify-content: flex-start; gap: 8px; }

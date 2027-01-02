@@ -139,6 +139,13 @@ func TestMySQLMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	personal := filepath.Join(dir, "personal.db")
+	// Legacy system databases have visits but no browser attribution.
+	if _, err = auth.Exec("DROP TABLE guest_visit_visitors"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = auth.Exec("INSERT INTO guest_events VALUES('legacy',1,1,1,0,'overview','direct','desktop')"); err != nil {
+		t.Fatal(err)
+	}
 	for _, file := range []string{filepath.Join(dir, "demo.db"), personal} {
 		source, err := openDatabase(file)
 		if err != nil {
@@ -196,6 +203,10 @@ func TestMySQLMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer auth.Close()
+	var events, visitors int
+	if err = auth.QueryRow("SELECT (SELECT COUNT(*) FROM guest_events), (SELECT COUNT(*) FROM guest_visit_visitors)").Scan(&events, &visitors); err != nil || events != 1 || visitors != 0 {
+		t.Fatal("unexpected migrated visits", events, visitors, err)
+	}
 	restored, err := (authpolicy.Store{DB: auth}).Resolve(key)
 	if err != nil || restored.MemberFolder() != user.MemberFolder() {
 		t.Fatal("member session lost", err)

@@ -4,27 +4,33 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math/bits"
 	"sort"
 	"time"
 )
 
 type Visit struct {
-	Key     string  `json:"key"`
-	Source  string  `json:"source"`
-	Device  string  `json:"device"`
-	Start   int64   `json:"start"`
-	Last    int64   `json:"last"`
-	Active  int64   `json:"active"`
-	Pages   int     `json:"pages"`
-	Actions int     `json:"actions"`
-	Latest  string  `json:"latest"`
-	Depth   string  `json:"depth"`
-	Login   bool    `json:"login"`
-	Gap     bool    `json:"gap"`
-	Events  []Event `json:"events,omitempty"`
+	Key           string  `json:"key"`
+	VisitorKey    string  `json:"visitorKey,omitempty"`
+	VisitorLabel  string  `json:"visitorLabel,omitempty"`
+	VisitorVisits int     `json:"visitorVisits,omitempty"`
+	VisitorDays   int     `json:"visitorDays,omitempty"`
+	Source        string  `json:"source"`
+	Device        string  `json:"device"`
+	Start         int64   `json:"start"`
+	Last          int64   `json:"last"`
+	Active        int64   `json:"active"`
+	Pages         int     `json:"pages"`
+	Actions       int     `json:"actions"`
+	Latest        string  `json:"latest"`
+	Depth         string  `json:"depth"`
+	Login         bool    `json:"login"`
+	Gap           bool    `json:"gap"`
+	Events        []Event `json:"events,omitempty"`
 }
 
 type Filter struct {
+	Visitor                        string
 	Days                           int
 	Offset                         int
 	Source, Device, Depth, Feature string
@@ -35,15 +41,17 @@ type Daily struct {
 	Count int    `json:"count"`
 }
 type Report struct {
-	Total    int            `json:"total"`
-	Deep     int            `json:"deep"`
-	Login    int            `json:"login"`
-	Active   int64          `json:"active"`
-	Daily    []Daily        `json:"daily"`
-	Features map[string]int `json:"features"`
-	Review   [3]int         `json:"review"`
-	Risk     [3]int         `json:"risk"`
-	Visits   []Visit        `json:"visits,omitempty"`
+	Total              int            `json:"total"`
+	VisitorCount       int            `json:"visitorCount"`
+	UnidentifiedVisits int            `json:"unidentifiedVisits"`
+	Deep               int            `json:"deep"`
+	Login              int            `json:"login"`
+	Active             int64          `json:"active"`
+	Daily              []Daily        `json:"daily"`
+	Features           map[string]int `json:"features"`
+	Review             [3]int         `json:"review"`
+	Risk               [3]int         `json:"risk"`
+	Visits             []Visit        `json:"visits,omitempty"`
 }
 
 type session struct {
@@ -106,7 +114,8 @@ func (v *session) finish() {
 }
 
 func (r *Report) include(v *session, f Filter, start time.Time) {
-	if v.Start == 0 || f.Feature != "" && !v.seen[f.Feature] || f.Source != "" && v.Source != f.Source ||
+	if v.Start == 0 || f.Visitor != "" && f.Visitor != v.VisitorKey ||
+		f.Feature != "" && !v.seen[f.Feature] || f.Source != "" && v.Source != f.Source ||
 		f.Device != "" && v.Device != f.Device || f.Depth != "" && v.Depth != f.Depth {
 		return
 	}
@@ -133,14 +142,52 @@ func (r *Report) include(v *session, f Filter, start time.Time) {
 	r.Visits = append(r.Visits, v.Visit)
 }
 
+// Count across the full filtered result, even when only one page is returned.
+func (r *Report) page(offset int, start time.Time) {
+	type stats struct {
+		visits int
+		days   uint32 // One bit per Beijing date in the 1/7/30-day report.
+	}
+	visitors := make(map[string]stats)
+	prefixes := make(map[string]int)
+	for i := range r.Visits {
+		v := &r.Visits[i]
+		if v.VisitorKey == "" {
+			r.UnidentifiedVisits++
+			continue
+		}
+		s := visitors[v.VisitorKey]
+		if s.visits == 0 {
+			prefixes[v.VisitorKey[:8]]++
+		}
+		s.visits++
+		s.days |= 1 << ((v.Start - start.UnixMilli()) / 86400000)
+		visitors[v.VisitorKey] = s
+	}
+	r.VisitorCount = len(visitors)
+	first := min(offset, len(r.Visits))
+	r.Visits = r.Visits[first:min(first+20, len(r.Visits))]
+	for i := range r.Visits {
+		v := &r.Visits[i]
+		if v.VisitorKey != "" {
+			s := visitors[v.VisitorKey]
+			v.VisitorVisits, v.VisitorDays = s.visits, bits.OnesCount32(s.days)
+			v.VisitorLabel = v.VisitorKey[:8]
+			if prefixes[v.VisitorLabel] > 1 {
+				v.VisitorLabel = v.VisitorKey
+			}
+		}
+	}
+}
+
 // Group a bounded date range in one pass. Only the selected visit exposes its events.
 func scan(rows *sql.Rows, details bool, emit func(*session)) error {
 	defer rows.Close()
 	var v *session
 	for rows.Next() {
-		var key, source, device string
+		var key, source, device, visitor string
 		var e Event
-		if err := rows.Scan(&key, &source, &device, &e.Seq, &e.At, &e.Active, &e.Code); err != nil {
+		if err := rows.Scan(&key, &source, &device, &e.Seq, &e.At, &e.Active, &e.Code, &visitor); err != nil {
 			return err
 		}
 		if v == nil || key != v.Key {
@@ -148,7 +195,10 @@ func scan(rows *sql.Rows, details bool, emit func(*session)) error {
 				v.finish()
 				emit(v)
 			}
-			v = &session{Visit: Visit{Key: key, Device: device, Source: source}, seen: map[string]bool{}, pageSet: map[string]bool{}}
+			if !Key.MatchString(visitor) {
+				visitor = ""
+			}
+			v = &session{Visit: Visit{Key: key, VisitorKey: visitor, Device: device, Source: source}, seen: map[string]bool{}, pageSet: map[string]bool{}}
 		}
 		v.add(e, details)
 	}
@@ -162,13 +212,15 @@ func scan(rows *sql.Rows, details bool, emit func(*session)) error {
 	return nil
 }
 
-const columns = "SELECT visit_key,source_code,device,seq,occurred_ms,active_ms,action_code FROM guest_events "
+const columns = `SELECT e.visit_key,source_code,device,seq,occurred_ms,active_ms,action_code,COALESCE(v.visitor_key,'')
+	FROM guest_events e LEFT JOIN guest_visit_visitors v ON e.visit_key=v.visit_key AND v.expires_ms>?
+	`
 
 var ErrRange = errors.New("记录过多，请缩短查询范围")
 
 func (s Store) List(ctx context.Context, now time.Time, f Filter) (Report, error) {
 	r := Report{Features: map[string]int{}}
-	if f.Days != 1 && f.Days != 7 && f.Days != 30 || f.Offset < 0 {
+	if f.Days != 1 && f.Days != 7 && f.Days != 30 || f.Offset < 0 || f.Visitor != "" && !Key.MatchString(f.Visitor) {
 		return r, ErrInvalid
 	}
 	end := day(now).AddDate(0, 0, 1)
@@ -176,7 +228,7 @@ func (s Store) List(ctx context.Context, now time.Time, f Filter) (Report, error
 	for i := 0; i < f.Days; i++ {
 		r.Daily = append(r.Daily, Daily{Date: start.AddDate(0, 0, i).Format("2006-01-02")})
 	}
-	rows, err := s.DB.QueryContext(ctx, columns+"WHERE occurred_ms>=? AND occurred_ms<? ORDER BY visit_key,seq LIMIT 500001", start.UnixMilli(), end.UnixMilli())
+	rows, err := s.DB.QueryContext(ctx, columns+"WHERE occurred_ms>=? AND occurred_ms<? ORDER BY e.visit_key,seq LIMIT 500001", now.UnixMilli(), start.UnixMilli(), end.UnixMilli())
 	if err != nil {
 		return r, err
 	}
@@ -198,8 +250,7 @@ func (s Store) List(ctx context.Context, now time.Time, f Filter) (Report, error
 		}
 		return a.Last > b.Last
 	})
-	first := min(f.Offset, len(r.Visits))
-	r.Visits = r.Visits[first:min(first+20, len(r.Visits))]
+	r.page(f.Offset, start)
 	return r, nil
 }
 func (s Store) Detail(ctx context.Context, key string, now time.Time) (Visit, error) {
@@ -207,7 +258,7 @@ func (s Store) Detail(ctx context.Context, key string, now time.Time) (Visit, er
 	if !Key.MatchString(key) {
 		return v, ErrInvalid
 	}
-	rows, err := s.DB.QueryContext(ctx, columns+"WHERE visit_key=? AND occurred_ms>=? ORDER BY seq", key, day(now).AddDate(0, 0, -89).UnixMilli())
+	rows, err := s.DB.QueryContext(ctx, columns+"WHERE e.visit_key=? AND occurred_ms>=? ORDER BY seq", now.UnixMilli(), key, day(now).AddDate(0, 0, -89).UnixMilli())
 	if err != nil {
 		return v, err
 	}
