@@ -372,7 +372,7 @@ function setupAccountStress({ budget, chartMonthTicks, chartDateLabels, el, apiR
     const { target, date, source, spot, nav, covered, contracts, unknown, message } = data;
     const status = [date !== target && `目标日 ${target}（美东）不可用`, data.fallbackReason,
       date && (covered && date !== target ? `已回溯至 ${date} 的持仓和收盘价（美东）` : `估值 ${date}（美东）`),
-      source, message, date && !(nav > 0) && "缺少同日正美元净值，净值影响待核对"];
+      source, data.quoteStatus?.stale && "过期行情回用", data.quoteStatus?.persistence === "failed" && "本次行情未保存", message, date && !(nav > 0) && "缺少同日正美元净值，净值影响待核对"];
     el("stress-status").textContent = status.filter(Boolean).join(" · ");
     const coverage = `${covered}/${contracts.length}`;
     const rate = contracts.length && !unknown.length ? ` · ${(100 * covered / contracts.length).toFixed(1)}%` : "";

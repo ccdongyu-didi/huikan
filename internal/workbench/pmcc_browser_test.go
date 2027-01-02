@@ -7,13 +7,10 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
-
-	"huikan/internal/market"
 )
 
 func TestPMCCBrowser(t *testing.T) {
-	mockQuotes(t, snapshotHTTP)
+	mockOfflineQuotes(t)
 	node := os.Getenv("HUIKAN_AGENT_TEST_NODE")
 	if node == "" {
 		t.Skip("set HUIKAN_AGENT_TEST_NODE and NODE_PATH for Playwright")
@@ -22,14 +19,7 @@ func TestPMCCBrowser(t *testing.T) {
 	if w := submit("/api/pmcc/positions/import", snapshot); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
-	now := time.Now().UTC()
-	target := latestCompletedSession()
-	date, _ := time.Parse(time.DateOnly, target)
-	key := market.NewRange("SPY", date.AddDate(0, -1, 0).Format(time.DateOnly), target)
-	if recent := market.RecentSPY(now); recent.To == target {
-		key = recent
-	}
-	quotes.Primary.Store(key, []spyCandle{{Date: target, Close: 658}}, now)
+	mockDaily(t, "SPY", "Nasdaq", latestCompletedSession(), 658)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch p := r.URL.Path; {
 		case p == "/api/me":

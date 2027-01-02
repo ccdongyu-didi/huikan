@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"log"
 	"math"
 	"net/http"
 	"strings"
@@ -31,7 +30,7 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 		writeError(w, http.StatusBadRequest, "请输入有效的美股标的代码")
 		return
 	}
-	now := time.Now().UTC()
+	now := quotes.Now()
 	from, to := now.AddDate(0, -13, 0), now
 	if query.Get("from") != "" || query.Get("to") != "" {
 		var fromErr, toErr error
@@ -49,6 +48,10 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 	var candles []spyCandle
 	var source string
 	var stale bool
+	last := calendar.CompletedSession(now)
+	display := max(req.From, query.Get("from"))
+	dates := calendar.Sessions(display, min(req.To, last))
+	var coverage market.Coverage
 	// Journal previews in the demo space stay local. Its dedicated market chart
 	// still accepts other symbols and uses the original market sources.
 	if u, _ := r.Context().Value(workspaceIdentity{}).(identity); guestRequest(r) || (u.Demo && withSessions) {
@@ -58,33 +61,38 @@ func serveMarketCandles(w http.ResponseWriter, r *http.Request, symbol string) {
 			writeError(w, 400, "请选择模拟交易中的标的")
 			return
 		}
+		origins := map[string]market.Origin{}
+		for _, date := range dates {
+			origins[date] = market.Origin{Source: source}
+		}
+		coverage = market.Summarize(dates, origins, nil)
+		if len(dates) == 0 {
+			candles = []spyCandle{}
+		}
 	} else {
-		var err error
-		candles, source, stale, err = quotes.ChartCandles(r.Context(), req, now)
-		if err != nil {
-			log.Printf("load %s daily candles: %v", symbol, err)
-			writeError(w, http.StatusBadGateway, "暂时无法获取 "+symbol+" 日线，请检查标的或稍后重试")
+		result := quotes.Chart(r.Context(), req, display, now)
+		candles, source, stale, coverage = result.Candles, result.Source, result.Stale, result.Coverage
+		if err := result.ChartError(); err != nil {
+			payload := map[string]any{"error": err.Error(), "reason": result.Failure, "coverage": coverage}
+			if coverage.RetryAt != "" {
+				payload["retryAt"] = coverage.RetryAt
+			}
+			writeJSON(w, http.StatusBadGateway, payload)
 			return
 		}
 	}
 	var missingSession string
-	if last := calendar.CompletedSession(now); req.From <= last && last <= req.To && (len(candles) == 0 || candles[len(candles)-1].Date < last) {
+	if display <= last && last <= req.To && coverage.ByDate[last].Source == "" {
 		missingSession = last
 	}
-	// The journal needs trading dates even when the quote source omitted a bar.
-	// Never count a weekend or an unfinished session as a missing close.
-	var sessions []string
-	if withSessions {
-		sessions = calendar.Sessions(max(req.From, query.Get("from")), min(req.To, calendar.CompletedSession(now)))
+	payload := map[string]any{"symbol": symbol, "source": source, "candles": candles, "stale": stale, "coverage": coverage}
+	if missingSession != "" {
+		payload["missingSession"] = missingSession
 	}
-	writeJSON(w, http.StatusOK, struct {
-		Symbol         string      `json:"symbol"`
-		Source         string      `json:"source"`
-		Candles        []spyCandle `json:"candles"`
-		Stale          bool        `json:"stale"`
-		MissingSession string      `json:"missingSession,omitempty"`
-		Sessions       []string    `json:"sessions,omitempty"`
-	}{symbol, source, candles, stale, missingSession, sessions})
+	if withSessions {
+		payload["sessions"] = dates
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // Anchor the sample chart to the demo valuation. Overlapping date ranges

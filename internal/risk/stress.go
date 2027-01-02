@@ -23,7 +23,29 @@ type Point struct {
 	Groups  map[string]float64 `json:"groups"`
 }
 
+type QuoteStatus struct {
+	Date        string `json:"date"`
+	Stale       bool   `json:"stale"`
+	Reason      string `json:"reason,omitempty"`
+	Persistence string `json:"persistence,omitempty"`
+}
+
+type Quote struct {
+	Price  float64
+	Source string
+	Status *QuoteStatus
+}
+
+func (a *Stress) ApplyQuote(q Quote) {
+	a.Spot, a.Source, a.QuoteStatus = q.Price, q.Source, q.Status
+}
+
+func (a Stress) readFailed() bool {
+	return a.QuoteStatus != nil && a.QuoteStatus.Reason == "read_failed"
+}
+
 type Stress struct {
+	QuoteStatus *QuoteStatus `json:"quoteStatus,omitempty"`
 	Book
 	FallbackReason string   `json:"fallbackReason,omitempty"`
 	Target         string   `json:"target"`

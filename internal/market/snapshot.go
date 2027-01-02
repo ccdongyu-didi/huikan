@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/csv"
 	"errors"
-	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"huikan/internal/calendar"
@@ -22,60 +19,11 @@ type VIXClose struct {
 	Value float64
 }
 
-type snapshotCache struct {
-	sync.Mutex
-	checked    time.Time
-	vix        []VIXClose
-	vixStale   bool
-	candles    []Candle
-	priceStale bool
-}
-
-// Snapshot fetches only the SPY and VIX series used by LEAPS.
-func (c *Client) Snapshot(parent context.Context) ([]VIXClose, bool, []Candle, bool) {
-	snap := &c.snapshot
-	snap.Lock()
-	defer snap.Unlock()
-	now := time.Now().UTC()
-	ttl := 10 * time.Minute
-	if len(snap.vix) == 0 || snap.vixStale || snap.priceStale || len(snap.candles) == 0 || snap.candles[len(snap.candles)-1].Date < calendar.CompletedSession(now) {
-		ttl = 30 * time.Second
-	}
-	if now.Sub(snap.checked) < ttl {
-		return snap.vix, snap.vixStale, snap.candles, snap.priceStale
-	}
-	type candleUpdate struct {
-		candles []Candle
-		stale   bool
-	}
-	priceResult := make(chan candleUpdate, 1)
-	go func() {
-		key := RecentSPY(now)
-		candles, stale, err := c.Candles(parent, key, now)
-		if err != nil {
-			log.Printf("load market signal SPY candles: %v", err)
-		}
-		priceResult <- candleUpdate{candles, stale}
-	}()
-
-	vix, err := c.loadVIX(parent)
-	if err != nil {
-		log.Printf("load VIX: %v", err)
-		snap.vixStale = len(snap.vix) > 0
-	} else {
-		snap.vix, snap.vixStale = vix, false
-	}
-	price := <-priceResult
-	snap.candles, snap.priceStale = price.candles, price.stale
-	snap.checked = time.Now()
-	return snap.vix, snap.vixStale, snap.candles, snap.priceStale
-}
-
 func RecentSPY(now time.Time) Range {
 	return Range{"SPY", now.AddDate(0, -13, 0).Format(time.DateOnly), calendar.CompletedSession(now)}
 }
 
-func (c *Client) loadVIX(ctx context.Context) ([]VIXClose, error) {
+func loadVIX(ctx context.Context, client *http.Client) ([]VIXClose, error) {
 	const url = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -83,13 +31,13 @@ func (c *Client) loadVIX(ctx context.Context) ([]VIXClose, error) {
 	}
 	request.Header.Set("Accept", "text/csv, text/plain, */*")
 	request.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-	response, err := c.http.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
+		return nil, httpFailure(response)
 	}
 	return readVIX(io.LimitReader(response.Body, 2<<20))
 }
@@ -114,15 +62,50 @@ func readVIX(source io.Reader) ([]VIXClose, error) {
 		if dateErr != nil || valueErr != nil || value <= 0 || !finite(value) {
 			continue
 		}
-		byDate[date.Format(time.DateOnly)] = value
+		key := date.Format(time.DateOnly)
+		if prev, ok := byDate[key]; ok && prev != value {
+			value = 0
+		}
+		byDate[key] = value
 	}
 	if len(byDate) == 0 {
 		return nil, errors.New("no VIX closing prices")
 	}
 	history := make([]VIXClose, 0, len(byDate))
 	for date, value := range byDate {
-		history = append(history, VIXClose{AsOf: date, Value: value})
+		if value > 0 {
+			history = append(history, VIXClose{AsOf: date, Value: value})
+		}
 	}
 	slices.SortFunc(history, func(a, b VIXClose) int { return strings.Compare(a.AsOf, b.AsOf) })
 	return history, nil
+}
+
+// Research runs independent public requests. Local values only remove dates
+// from the caller's needs and never enter the shared transport or cache.
+func (c *Client) Research(parent context.Context, now time.Time, local map[string]Day, reference bool) (Series, Series) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	spy := RecentSPY(now)
+	vx := Range{"VIX", "2000-01-03", spy.To}
+	if reference {
+		vx.To = min(vx.To, "2025-12-31")
+	}
+	missing := func(key Range) []string {
+		var dates []string
+		for _, d := range calendar.Sessions(key.From, key.To) {
+			day := local[d]
+			if (key.Symbol == "SPY" && day.Close == nil) || (key.Symbol == "VIX" && day.VIX == nil) {
+				dates = append(dates, d)
+			}
+		}
+		return dates
+	}
+	ch := make(chan Series, 1)
+	go func() { ch <- c.resolve(ctx, volatility, vx, missing(vx), now).Series }()
+	var prices Series
+	if !reference {
+		prices = c.resolve(ctx, study, spy, missing(spy), now).Series
+	}
+	return prices, <-ch
 }

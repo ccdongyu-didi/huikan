@@ -144,6 +144,17 @@ func TestAgentRange(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO agent_memories(owner,kind,body,source) VALUES(1,'规则','VIX ≥ 30','确认')"); err != nil {
 		t.Fatal(err)
 	}
+	// Warm the public VIX cache for the same date. Agent evidence remains local.
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "cdn-api.cboe.com" {
+			return nil, http.ErrNotSupported
+		}
+		return marketResponse("DATE,OPEN,HIGH,LOW,CLOSE\n10/30/2026,30,31,29,30\n"), nil
+	})})
+	_, vol := quotes.Research(context.Background(), quoteTime("2026-10-30"), nil, false)
+	if len(vol.Candles) != 1 {
+		t.Fatal("public fixture missing")
+	}
 	if !strings.Contains(ask().Text, "无法判断 13") {
 		t.Fatal("missing quotes")
 	}

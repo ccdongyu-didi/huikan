@@ -40,7 +40,7 @@ const assert = require("node:assert/strict");
       else assert.ok(layout.besideTools);
     };
     const visible = (selector) => page.waitForSelector(selector);
-    let noData = true,
+    let restored = false, noData = true,
       release;
     const hold = new Promise((r) => (release = r));
     await page.route("**/api/market/candles?*", async (route) => {
@@ -56,10 +56,16 @@ const assert = require("node:assert/strict");
           date = d.toISOString().slice(0, 10);
         if (!d.getUTCDay() || d.getUTCDay() === 6 || date === "2026-01-01") continue;
         sessions.push(date);
-        if (date !== "2026-01-07") candles.push({ date, close: 600 + candles.length * 0.25 });
+        if (restored || date !== "2026-01-07") candles.push({ date, close: 600 + candles.length * 0.25 });
       }
       const empty = symbol === "MSFT" && noData;
-      await route.fulfill({ json: empty ? { candles: [] } : { sessions, candles, source: "Test" } });
+      const byDate = Object.fromEntries(candles.map(c => [c.date, {source: c.date === "2026-01-15" ? "Cboe" : "Nasdaq"}]));
+      const gaps = restored || !sessions.includes("2026-01-07") ? [] : [
+        {date:"2026-01-07", reason:"rate_limited", retryAt:new Date(Date.now()+600000).toISOString()}
+      ];
+      // Another source is already eligible while this one remains throttled.
+      const retryAt = gaps.length ? new Date(Date.now()-1000).toISOString() : undefined;
+      await route.fulfill({ json: empty ? { candles: [] } : { sessions, candles, source: "多来源", coverage:{byDate,gaps,retryAt} } });
     });
     let fail = false;
     await page.route("**/api/trades/*", async (route) => {
@@ -89,6 +95,13 @@ const assert = require("node:assert/strict");
     await page.click("#result");
     assert.match(await page.innerText("#outcome"), /\+\$199\.00/);
     await visible("#log-follow [data-log=signal]");
+    assert.match(await page.innerText("#stockInfo"), /Cboe/);
+    restored = true;
+    await page.click(".quote-meta button");
+    await page.waitForFunction(() => document.querySelectorAll(".line.active").length === 1);
+    assert.doesNotMatch(await page.innerText(".quote-meta"), /缺行情|重试/);
+    assert.match(await page.innerText("#outcome"), /199/);
+    restored = false;
     await page.press("#scenery", "End");
     assert.ok((await page.getAttribute("#scenery", "aria-valuetext")) > "2026-01-16");
     await page.click("#result");

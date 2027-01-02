@@ -80,7 +80,7 @@
 
 | 表 | 主键 | 目标责任方 | 当前写入 | 主要读取与不变量 |
 | --- | --- | --- | --- | --- |
-| `market_closes` | symbol, session | Market | market/store | 风险与策略估值共享。保留来源、实际交易日及正式行情对临时昨收的替换规则 |
+| `market_closes` | symbol, session | Market | market/store | 本空间真实估值独占写入，只保存采集时已收盘的新鲜批次。按 Nasdaq、Yahoo Finance、Cboe、已核实的 SPY 昨收保护同日金额和来源。表无采集时刻，旧行不补造 |
 | `leaps_daily` | date | Market | market/store | LEAPS、Agent 的 VIX 核对、PMCC 行情读取。保留 SPY 日线及 VIX 各字段缺失语义 |
 | `pmcc_strategies` | id | Strategy/PMCC | wb/pmcc | 策略档案、滚仓和情景。档案与腿归属同事务 |
 | `pmcc_strategy_legs` | open_id | Strategy/PMCC | wb/pmcc | 策略归属及 query/risk 未报送账户提示。一次开仓只有一个归属 |

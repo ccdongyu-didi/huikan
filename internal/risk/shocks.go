@@ -60,19 +60,26 @@ func (a *Stress) PriceBudget() {
 
 type BudgetScenarios struct {
 	Current, Fallback *Stress
+	ReadFailure       *QuoteStatus
 }
 
 // SelectBudget keeps partial current-day diagnostics apart from a complete
 // historical valuation. Only query older dates if necessary.
 func SelectBudget(target, latest string, nav float64, candidates func() ([]string, error), snapshot func(string, bool) (Stress, error)) (BudgetScenarios, error) {
 	var result BudgetScenarios
-	if latest == target && finite(nav) && nav > 0 {
-		a, err := snapshot(target, false)
-		if err != nil {
-			return result, err
-		}
+	// The latest position report can arrive independently of NAV. A confirmed
+	// empty book stops fallback even if the two report dates differ.
+	a, err := snapshot(target, false)
+	if err != nil {
+		return result, err
+	}
+	if a.Date != "" && len(a.Contracts) == 0 && len(a.Unknown) == 0 {
 		result.Current = &a
-		if a.CompleteBudget() && *a.NAV == nav {
+		return result, nil
+	}
+	if latest == target && finite(nav) && nav > 0 {
+		result.Current = &a
+		if a.readFailed() || (a.CompleteBudget() && *a.NAV == nav) {
 			return result, nil
 		}
 	}
@@ -84,6 +91,10 @@ func SelectBudget(target, latest string, nav float64, candidates func() ([]strin
 		a, err := snapshot(date, true)
 		if err != nil {
 			return result, err
+		}
+		if a.readFailed() {
+			result.ReadFailure = a.QuoteStatus
+			break
 		}
 		if a.CompleteBudget() {
 			result.Fallback = &a

@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"huikan/internal/calendar"
 )
 
 type pmccResidualLeg struct {
@@ -70,7 +72,8 @@ func (s *service) handlePMCCResidual(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请选择有效的 PMCC 策略")
 		return
 	}
-	target := latestCompletedSession()
+	now := quotes.Now()
+	target := calendar.CompletedSession(now)
 	ctx := r.Context()
 	archiveKey := s.ingest().TradeArchiveKey(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -106,7 +109,7 @@ func (s *service) handlePMCCResidual(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			quoteCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-			price, source, quoteErr := s.pmccScenarioSpot(r.WithContext(quoteCtx), position.Asset, baseline)
+			price, source, quoteErr := s.pmccScenarioSpot(r.WithContext(quoteCtx), position.Asset, baseline, now)
 			cancel()
 			if quoteErr == nil {
 				report.Spot, report.Source = &price, source

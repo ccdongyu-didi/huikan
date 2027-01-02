@@ -52,7 +52,7 @@
           throw new Error("连接中断，请刷新后核对当前状态。", { cause: error });
         }
         const payload = response.status === 204 ? null : await response.json().catch(() => null);
-        if (!response.ok) throw Object.assign(new Error(payload?.error || `服务端请求失败（${response.status}）`), {status: response.status});
+        if (!response.ok) throw Object.assign(new Error(payload?.error || `服务端请求失败（${response.status}）`), {status: response.status, retryAt: payload?.retryAt});
         return payload;
       }
 
@@ -2334,6 +2334,13 @@
       let spyHistoryFetched = 0;
       let spyRequestKey = "";
       let spyRequestNumber = 0;
+      let spyController;
+      function cancelSPYRequest() {
+        spyRequestNumber++;
+        spyController?.abort();
+        spyController = undefined;
+        spyRequestKey = "";
+      }
       let spyCustomRange;
       let spyRenderedWidth = 0;
       let spyPriceWindow = "";
@@ -2439,8 +2446,7 @@
           agent?.refresh();
         },
         segment(date) {
-          ++spyRequestNumber;
-          spyRequestKey = "";
+          cancelSPYRequest();
           selectedSPYDay = date;
           loadSPY();
         },
@@ -2448,8 +2454,7 @@
           selectSPYDay(date);
         },
         leave(restore) {
-          ++spyRequestNumber;
-          spyRequestKey = "";
+          cancelSPYRequest();
           $("#spy-view").classList.remove("chain-on");
           if (agentReset) agentReset.hidden = !agentFocus;
           clearSPYChart();
@@ -2480,8 +2485,7 @@
       });
       function clearAgentFocus() {
         chain.reset();
-        ++spyRequestNumber;
-        spyRequestKey = "";
+        cancelSPYRequest();
         $("#chain-expand").hidden = true;
         agentFocus = undefined;
         selectedSPYSide = "";
@@ -2527,6 +2531,7 @@
         $("#spy-chart").replaceChildren();
         $("#spy-chart").scrollLeft = 0;
         $("#spy-visible-dates").textContent = "";
+        $("#spy-gaps").hidden = true;
         $("#spy-price-readout").hidden = true;
         $("#spy-details").hidden = true;
         $("#spy-pan").hidden = true;
@@ -2540,12 +2545,14 @@
           params.set("to", queryRange.to);
         }
         const key = params.toString();
-        if (!force && spyHistoryKey === key && !spyHistory.stale && !spyHistory.missingSession && Date.now() - spyHistoryFetched < 5 * 60000) {
+        if (!force && spyHistoryKey === key && !spyHistory.stale && !spyHistory.missingSession && !spyHistory.coverage?.gaps?.length && Date.now() - spyHistoryFetched < 30000) {
           renderSPY();
           return;
         }
         if (spyRequestKey === key && (!agentFocus || chain.active)) return;
-        const request = ++spyRequestNumber;
+        cancelSPYRequest();
+        const request = spyRequestNumber;
+        spyController = new AbortController();
         spyRequestKey = key;
         if (spyHistoryKey !== key) {
           clearSPYChart();
@@ -2558,23 +2565,29 @@
         $("#spy-status").textContent = "正在读取 " + spySymbol + " 日线…";
         $("#spy-retry").hidden = true;
         try {
-          const history = await apiRequest("/api/market/candles?" + key);
+          const history = await apiRequest("/api/market/candles?" + key, {signal: spyController.signal});
           if (request !== spyRequestNumber) return;
           $("#spy-chart").removeAttribute("aria-busy");
           $("#spy-chart").style.minHeight = "";
+          const restore = force && spyHistoryKey === key ? $("#spy-chart").scrollLeft : null;
           spyHistory = history;
           spyHistoryKey = key;
           spyHistoryFetched = Date.now();
           renderSPY();
+          if (restore != null) $("#spy-chart").scrollLeft = restore;
         } catch (error) {
           if (request !== spyRequestNumber) return;
           $("#spy-chart").removeAttribute("aria-busy");
           $("#spy-chart").style.minHeight = "";
           if (chain.active) updateSPYReview();
           $("#spy-status").textContent = error.message + (chain.active ? " · 成交时间线仍可查看" : "");
+          marketRetry($("#spy-retry"), error.retryAt);
           $("#spy-retry").hidden = false;
         } finally {
-          if (request === spyRequestNumber) spyRequestKey = "";
+          if (request === spyRequestNumber) {
+            spyController = undefined;
+            spyRequestKey = "";
+          }
         }
       }
 
@@ -2598,7 +2611,9 @@
         const index = history.findIndex((candle) => candle.date === date);
         if (index < 0) return null;
         const close = history[index].close;
-        const previous = history[index - 1]?.close;
+        const prior = history[index - 1];
+        const interrupted = prior && spyHistory?.coverage?.gaps?.some(g => g.date > prior.date && g.date < date);
+        const previous = interrupted ? null : prior?.close;
         return { close, change: previous > 0 ? (close - previous) / previous : null };
       }
 
@@ -2696,7 +2711,8 @@
         }
         values.push([event ? "成交日标的收盘" : "标的收盘", spyCloseText(close)]);
         $("#spy-action").textContent = title;
-        $("#spy-observation").textContent = note;
+        const gap = spyHistory?.coverage?.gaps?.find(g => g.date === date);
+        $("#spy-observation").textContent = [note, close != null ? marketDaySource(spyHistory, date) : gap && marketGapText(gap)].filter(Boolean).join(" · ");
         $("#spy-values").innerHTML = values.map(([label,value]) =>
           `<div><dt>${label}</dt><dd>${escapeHTML(value)}</dd></div>`).join("");
       }
@@ -2723,7 +2739,7 @@
         const quote = spyTimeAxis?.candles.some(c => c.date === date) && spyDailyQuote(spyHistory.candles, date);
         $("#spy-price-readout").hidden = !quote;
         if (quote) {
-          $("#spy-price-close").textContent = date + " · 收盘 " + spyCloseText(quote.close) + " · 较前收";
+          $("#spy-price-close").textContent = date + " · 收盘 " + spyCloseText(quote.close) + " · " + marketDaySource(spyHistory, date) + " · 较前收";
           const change = $("#spy-price-change");
           change.textContent = quote.change === null ? "—（无上一交易日收盘价）" : pnlPercent.format(quote.change);
           change.className = quote.change > 0 ? "positive" : quote.change < 0 ? "negative" : "";
@@ -2892,9 +2908,20 @@
         const latest = history.at(-1)?.date;
         const start = custom?.from || (latest && spyRangeStart(latest, months));
         const candles = history.filter((candle) => candle.date >= start && (!custom || candle.date <= custom.to));
-        const missing = spyHistory.missingSession;
+        const gaps = spyHistory.coverage?.gaps || [];
+        const missing = spyHistory.missingSession || gaps[0]?.date;
+        const reason = gaps.find(g => g.date === missing);
+        const gapLabel = reason ? "（" + marketGapText(reason) + "，共缺 " + gaps.length + " 日）" : "";
         // A viewport redraw must retain the retry action for a missing trade date.
-        if (!viewportOnly) $("#spy-retry").hidden = !spyHistory.stale && !missing;
+        if (!viewportOnly) {
+          const retry = $("#spy-retry");
+          marketRetry(retry, marketRetryAt(spyHistory.coverage));
+          retry.hidden = !spyHistory.stale && !missing;
+          const details = $("#spy-gaps");
+          details.hidden = !gaps.length;
+          details.querySelector("summary").textContent = "缺失交易日（" + gaps.length + "）";
+          details.querySelector("div").textContent = gaps.map(g => g.date + " " + marketGapText(g)).join(" · ");
+        }
         if (!candles.length) {
           chain.checkDates(candles);
           $("#spy-chart").replaceChildren();
@@ -2904,7 +2931,7 @@
           $("#spy-details").hidden = true;
           $("#spy-pan").hidden = true;
           $("#spy-visible-dates").textContent = "";
-          $("#spy-status").textContent = missing ? `${spySymbol} 暂缺 ${missing} 的完整日 K，请稍后重试。` : spySymbol + " 在所选日期内暂无日 K。";
+          $("#spy-status").textContent = missing ? `${spySymbol} 暂缺 ${missing} 的完整日 K` + gapLabel + `，请稍后重试。` : spySymbol + " 在所选日期内暂无日 K。";
           return;
         }
         spyDays = spyTradeDays(agentFocus && !chain.active ? trades.filter(t => reviewTradeKey(t) === agentFocus.key) : trades, $("#spy-position").value);
@@ -3076,7 +3103,7 @@
           return;
         }
         if (!selectedSPYDay) chart.scrollLeft = chart.scrollWidth;
-        $("#spy-status").textContent = (chain.active ? "交易链路 · " : agentFocus?.clipped ? "仅当前平仓 · 早期开仓超出 366 天范围 · " : agentFocus ? "仅当前平仓 · " : "") + `${spySymbol} · ${candles[0].date} 至 ${candles.at(-1).date} · ${candles.length} 根日 K · ${tradeDates.length} 个成交日${localScale ? " · 价格轴随可见日期缩放" : ""} · 行情来源 ${spyHistory.source || "Nasdaq"}${spyHistory.stale ? "（缓存）" : ""}${missing ? " · 暂缺 " + missing + " 的完整日 K" : ""}`;
+        $("#spy-status").textContent = (chain.active ? "交易链路 · " : agentFocus?.clipped ? "仅当前平仓 · 早期开仓超出 366 天范围 · " : agentFocus ? "仅当前平仓 · " : "") + `${spySymbol} · ${candles[0].date} 至 ${candles.at(-1).date} · ${candles.length} 根日 K · ${tradeDates.length} 个成交日${localScale ? " · 价格轴随可见日期缩放" : ""} · 行情来源 ${spyHistory.source || "Nasdaq"}${spyHistory.stale ? "（缓存）" : ""}${missing ? " · 暂缺 " + missing + " 的完整日 K" + gapLabel : ""}`;
         $("#spy-details").hidden = false;
         const options = candles.map(({ date }) => new Option(date, date));
         $("#spy-trade-day").replaceChildren(...options);

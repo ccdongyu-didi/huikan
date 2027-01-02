@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"huikan/internal/ingestion"
-	"huikan/internal/market"
 )
 
 func stressFixture(t *testing.T) (*service, pmccPositionDay) {
@@ -194,7 +193,7 @@ func TestAccountStress(t *testing.T) {
 }
 
 func TestStressSelectsSnapshotUnderlyings(t *testing.T) {
-	mockQuotes(t, snapshotHTTP)
+	mockOfflineQuotes(t)
 	s, day := stressFixture(t)
 	for id, symbol := range map[string]string{"1": "MSFT", "2": "QQQ", "3": "MSFT", "4": "SPY"} {
 		pos := day.Positions[id]
@@ -208,8 +207,7 @@ func TestStressSelectsSnapshotUnderlyings(t *testing.T) {
 		}
 	}
 	save()
-	key := market.NewRange("MSFT", "2025-11-18", day.Date)
-	quotes.Primary.Store(key, []spyCandle{{Date: day.Date, Close: 100}}, time.Now())
+	mockDaily(t, "MSFT", "Nasdaq", day.Date, 100)
 	read := func(query string) accountStress {
 		t.Helper()
 		w := serveAPI(t, s, "GET", "/api/risk/stress?account=A&view=heatmap"+query, "")
@@ -312,11 +310,7 @@ func TestStressFallbackUsesPersistedSession(t *testing.T) {
 	if _, err := s.db.Exec("INSERT INTO ibkr_daily_nav VALUES ('A','2025-12-18','USD',10000,'test'),('A','2025-12-19','USD',12000,'test')"); err != nil {
 		t.Fatal(err)
 	}
-	key := market.NewRange("SPY", "2025-11-19", latest.Date)
-	mockOfflineQuotes(t)
-	for _, cache := range []*market.CandleCache{&quotes.Primary, &quotes.Yahoo} {
-		cache.Store(key, []spyCandle{{Date: d.Date, Close: 100}}, time.Now())
-	}
+	mockDaily(t, "SPY", "Nasdaq", d.Date, 100)
 	read := func() accountStress {
 		w := serveAPI(t, s, "GET", "/api/risk/stress?account=A&view=heatmap&days=30&path=linear", "")
 		var a accountStress
@@ -333,9 +327,7 @@ func TestStressFallbackUsesPersistedSession(t *testing.T) {
 	if err := s.db.QueryRow("SELECT source FROM market_closes WHERE symbol='SPY' AND session=?", d.Date).Scan(&source); err != nil || source != "Nasdaq" {
 		t.Fatal(source, err)
 	}
-	if err := s.marketStore().SaveCloses(context.Background(), key, []spyCandle{{Date: latest.Date, Close: 101}}, "Yahoo Finance"); err != nil {
-		t.Fatal(err)
-	}
+	mockDaily(t, "SPY", "Yahoo Finance", latest.Date, 101)
 	if a = read(); a.Date != latest.Date || a.Spot != 101 || a.Covered != 4 || *a.NAV != 12000 {
 		t.Fatal(a.Date, a.Spot, a.Covered)
 	}

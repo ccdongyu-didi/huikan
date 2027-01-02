@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"net/http"
 	"regexp"
+	"sort"
 	"time"
 
 	"huikan/internal/calendar"
@@ -27,99 +27,108 @@ func ValidSymbol(symbol string) bool { return symbolPattern.MatchString(symbol) 
 
 func finite(x float64) bool { return !math.IsNaN(x) && !math.IsInf(x, 0) }
 
-// SessionClose keeps database access on ctx even when the network budget expires.
+// CloseResult distinguishes a usable observation with a persistence warning
+// from a missing session and a failed read (which must stop historical search).
+type CloseResult struct {
+	Price                       float64
+	Source, Reason, Persistence string
+	Stale                       bool
+}
+
+const selectClose = "SELECT close,source FROM market_closes WHERE symbol=? AND session=?"
+
+var errCloseReadback = errors.New("cannot verify stored close")
+
+func readClose(row *sql.Row) (CloseResult, error) {
+	v := CloseResult{Persistence: "stored"}
+	if err := row.Scan(&v.Price, &v.Source); err != nil {
+		return CloseResult{}, err
+	}
+	if !finite(v.Price) || v.Price <= 0 || v.Source == "" {
+		return CloseResult{}, errCloseReadback
+	}
+	return v, nil
+}
+
 func (s Store) SessionClose(ctx, network context.Context, symbol, date string) (float64, string, error) {
+	v, err := s.LookupClose(ctx, network, symbol, date, s.Client.Now())
+	return v.Price, v.Source, err
+}
+
+// LookupClose uses the frozen business time across all historical candidates.
+func (s Store) LookupClose(ctx, network context.Context, symbol, date string, now time.Time) (CloseResult, error) {
 	end, dateErr := time.Parse(time.DateOnly, date)
-	now := time.Now().UTC()
 	if !ValidSymbol(symbol) || dateErr != nil || !calendar.IsSession(date) || date > calendar.CompletedSession(now) {
-		return 0, "", errors.New("请核对标的与已收盘的持仓快照日期")
+		return CloseResult{Reason: "invalid_session"}, errors.New("请核对标的与已收盘的持仓快照日期")
+	}
+	readFailure := func() (CloseResult, error) {
+		log.Printf("market use=valuation date=%s status=read_failed", date)
+		return CloseResult{Reason: "read_failed"}, errors.New("本地行情读取异常，无法核实同日收盘价")
 	}
 	key := Range{symbol, end.AddDate(0, -1, 0).Format(time.DateOnly), date}
-	primary := network
-	cancel := func() {}
 	if symbol == "SPY" {
 		var local sql.NullFloat64
-		if err := s.DB.QueryRowContext(ctx, "SELECT close FROM leaps_daily WHERE date = ?", date).Scan(&local); err == nil &&
-			local.Valid && finite(local.Float64) && local.Float64 > 0 {
-			return local.Float64, "本地 CSV", nil
+		err := s.DB.QueryRowContext(ctx, "SELECT close FROM leaps_daily WHERE date = ?", date).Scan(&local)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return readFailure()
+		}
+		if local.Valid && finite(local.Float64) && local.Float64 > 0 {
+			return CloseResult{Price: local.Float64, Source: "本地 CSV", Persistence: "local"}, nil
 		}
 		if recent := RecentSPY(now); recent.To == date {
 			key = recent
 		}
 	}
-	var stored float64
-	var source string
-	if err := s.DB.QueryRowContext(ctx, "SELECT close,source FROM market_closes WHERE symbol=? AND session=?", symbol, date).Scan(&stored, &source); err == nil && finite(stored) && stored > 0 {
-		return stored, source, nil
+	stored, err := readClose(s.DB.QueryRowContext(ctx, selectClose, symbol, date))
+	if err == nil {
+		return stored, nil
 	}
-	if Source(symbol) == "Nasdaq" {
-		primary, cancel = context.WithTimeout(network, 3*time.Second)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return readFailure()
 	}
-	candles, _, err := s.Client.Candles(primary, key, now)
-	cancel()
-	use := func(rows []Candle, feed string, fetchErr error) (float64, string) {
-		if fetchErr != nil {
-			var status quoteHTTPError
-			switch {
-			case errors.As(fetchErr, &status) && status.status == http.StatusTooManyRequests:
-				return 0, feed + " 请求受限（HTTP 429）"
-			case errors.Is(fetchErr, context.DeadlineExceeded):
-				return 0, feed + " 请求超时"
-			}
-			return 0, feed + " 请求失败"
-		}
-		// Store the whole completed range, even when the requested session is missing.
-		if err := s.SaveCloses(ctx, key, rows, feed); err != nil && ctx.Err() == nil {
-			log.Printf("保存 %s 收盘价失败: %v", symbol, err)
-		}
-		if price, ok := closeOnSession(rows, date); ok {
-			return price, feed
-		}
-		if n := len(rows); n > 0 && rows[n-1].Date < date {
-			return 0, feed + " 仅到 " + rows[n-1].Date
-		}
-		return 0, feed + " 暂无当日收盘价"
+	if network.Err() != nil {
+		return CloseResult{Reason: "timeout"}, fmt.Errorf("缺少 %s 的 %s 收盘价（网络时限已到）", date, symbol)
 	}
-	price, reason := use(candles, Source(symbol), err)
-	if price > 0 {
-		return price, reason, nil
+	r := s.Client.resolve(network, valuation, key, []string{date}, now)
+	if ctx.Err() != nil {
+		return CloseResult{}, ctx.Err()
 	}
-	if Source(symbol) == "Nasdaq" {
-		// Reserve up to four seconds of the shared ten-second valuation
-		// budget for Cboe, even if both earlier providers stall.
-		yahooCtx, stop := context.WithTimeout(network, 3*time.Second)
-		daily, yahooErr := s.Client.YahooCandles(yahooCtx, key)
-		stop()
-		price, backup := use(daily, "Yahoo Finance", yahooErr)
-		if price > 0 {
-			return price, backup, nil
-		}
-		reason += "，" + backup
-		equities, _, cboeErr := s.Client.cboeEquityCandles(network, key, now)
-		price, backup = use(equities, "Cboe", cboeErr)
-		if price > 0 {
-			return price, backup, nil
-		}
-		reason += "，" + backup
-		if symbol == "SPY" && date == calendar.CompletedSession(now) &&
-			!errors.Is(yahooErr, quoteHTTPError{"Yahoo Finance", http.StatusTooManyRequests}) {
-			if previous, err := s.Client.yahooSPYPreviousClose(network, date, time.Now()); err == nil {
-				price, source := use([]Candle{{Date: date, Close: previous}}, "Yahoo Finance 昨收", nil)
-				return price, source, nil
-			}
-			reason += "，未能核实 SPY 昨收价"
+	if errors.Is(network.Err(), context.Canceled) {
+		return CloseResult{}, network.Err()
+	}
+	v := CloseResult{Persistence: "none"}
+	if len(r.Candles) > 0 {
+		v.Price, v.Source, v.Stale = r.Candles[0].Close, r.Source, r.Stale
+	}
+	if !s.ReadOnly && len(r.save) > 0 {
+		saved, err := s.saveCloses(ctx, key, r.save)
+		if errors.Is(err, errCloseReadback) {
+			return readFailure()
+		} else if err != nil {
+			v.Persistence = "failed"
+		} else if saved.Price > 0 {
+			v = saved
 		}
 	}
-	return 0, "", fmt.Errorf("缺少 %s 的 %s 收盘价（%s）", date, symbol, reason)
+	log.Printf("market use=valuation date=%s persistence=%s", date, v.Persistence)
+	if v.Price == 0 {
+		v.Reason = r.Coverage.Gaps[0].Reason
+		return v, r.missingPrice(symbol, date)
+	}
+	return v, nil
 }
 
-func (s Store) SaveCloses(ctx context.Context, key Range, rows []Candle, source string) error {
-	if len(rows) == 0 || s.ReadOnly {
-		return nil
+// Only observations verified by the resolver can enter this transaction.
+// Sort rows to keep overlapping MySQL updates in a consistent lock order.
+func (s Store) saveCloses(ctx context.Context, key Range, rows map[string]candidate) (CloseResult, error) {
+	dates := make([]string, 0, len(rows))
+	for d := range rows {
+		dates = append(dates, d)
 	}
+	sort.Strings(dates)
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return CloseResult{}, err
 	}
 	defer tx.Rollback()
 	// Saving a whole response must not downgrade a better close on another
@@ -132,28 +141,42 @@ func (s Store) SaveCloses(ctx context.Context, key Range, rows []Candle, source 
 close=CASE WHEN `+replace+` THEN incoming.close ELSE market_closes.close END,
 source=CASE WHEN `+replace+` THEN incoming.source ELSE market_closes.source END`)
 	if err != nil {
-		return err
+		return CloseResult{}, err
 	}
 	defer stmt.Close()
-	completed := calendar.CompletedSession(time.Now())
-	for _, c := range rows {
-		if c.Date < key.From || c.Date > key.To || c.Date > completed || !calendar.IsSession(c.Date) || !finite(c.Close) || c.Close <= 0 {
+	now := s.Client.Now()
+	var saved CloseResult
+	for _, d := range dates {
+		x := rows[d]
+		switch x.Source {
+		case nasdaq, yahoo, cboe:
+		case previous:
+			if key.Symbol != "SPY" || d != key.To {
+				continue
+			}
+		default:
 			continue
 		}
-		if _, err = stmt.ExecContext(ctx, key.Symbol, c.Date, c.Close, source); err != nil {
-			return err
+		if d != x.Date || d < key.From || d > min(key.To, x.through) || !calendar.IsSession(d) || !finite(x.Close) || x.Close <= 0 ||
+			x.Stale || x.acquired.IsZero() || x.through != calendar.CompletedSession(x.acquired) || now.Before(x.acquired) || now.Sub(x.acquired) >= x.ttl {
+			continue
+		}
+		if _, err = stmt.ExecContext(ctx, key.Symbol, d, x.Close, x.Source); err != nil {
+			return CloseResult{}, err
+		}
+		if d == key.To {
+			// A competing writer may have installed a higher-priority quote.
+			// Read the winning pair while this transaction still owns the row.
+			saved, err = readClose(tx.QueryRowContext(ctx, selectClose, key.Symbol, d))
+			if err != nil {
+				return CloseResult{}, errCloseReadback
+			}
+			if saved.Source == x.Source && saved.Price == x.Close {
+				saved.Persistence = "saved"
+			}
 		}
 	}
-	return tx.Commit()
-}
-
-func closeOnSession(candles []Candle, date string) (float64, bool) {
-	for _, candle := range candles {
-		if candle.Date == date && finite(candle.Close) && candle.Close > 0 {
-			return candle.Close, true
-		}
-	}
-	return 0, false
+	return saved, tx.Commit()
 }
 
 func ReadDays(ctx context.Context, db *sql.DB, latest string) (map[string]Day, error) {

@@ -5,8 +5,7 @@ import (
 	"huikan/internal/market"
 )
 
-var snapshotHTTP = httpx.NewClient()
-var quotes = market.NewClient(snapshotHTTP)
+var quotes = market.NewClient(httpx.NewClient())
 
 func (s *service) marketStore() market.Store {
 	return market.Store{DB: s.db, Client: quotes, ReadOnly: s.demo}

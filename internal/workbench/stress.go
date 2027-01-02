@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	accounts "huikan/internal/account"
+	"huikan/internal/calendar"
 	"huikan/internal/market"
 	"huikan/internal/risk"
 	"huikan/internal/riskapp"
@@ -16,16 +18,17 @@ import (
 type accountStress = risk.Stress
 type stressBook = risk.Book
 
-func (s *service) valuation() riskapp.Service {
-	return riskapp.Service{Queries: s.queries(), Close: s.stressSpot}
-}
+func (s *service) valuation() riskapp.Service { return s.valuationAt(quotes.Now()) }
 
-func (s *service) stressSpot(ctx, network context.Context, symbol, date string) (float64, string, error) {
-	if s.demo && symbol == "SPY" {
-		// The demo 650 call is fictional and must not be calibrated against live quotes.
-		return 640, "测试空间模拟收盘价", nil
-	}
-	return s.marketStore().SessionClose(ctx, network, symbol, date)
+func (s *service) valuationAt(asOf time.Time) riskapp.Service {
+	store := s.marketStore()
+	return riskapp.Service{Queries: s.queries(), Close: func(ctx, network context.Context, symbol, date string) (risk.Quote, error) {
+		if s.demo && symbol == "SPY" {
+			return risk.Quote{Price: 640, Source: "测试空间模拟收盘价"}, nil
+		}
+		v, err := store.LookupClose(ctx, network, symbol, date, asOf)
+		return risk.Quote{Price: v.Price, Source: v.Source, Status: &risk.QuoteStatus{Date: date, Reason: v.Reason, Stale: v.Stale, Persistence: v.Persistence}}, err
+	}}
 }
 
 func (s *service) handleAccountStress(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +73,8 @@ func (s *service) handleAccountStress(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "请选择有效的持仓标的")
 		return
 	}
-	result, err := s.valuation().Stress(r.Context(), account, currency, latestCompletedSession(), symbol, radius, q.Has("amount"), grid)
+	now := quotes.Now()
+	result, err := s.valuationAt(now).Stress(r.Context(), account, currency, calendar.CompletedSession(now), symbol, radius, q.Has("amount"), grid)
 	if err != nil {
 		if errors.Is(err, risk.ErrSpan) {
 			writeError(w, 400, err.Error())

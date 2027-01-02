@@ -73,3 +73,31 @@ function accountSeriesPath(points, metric, x, y) {
 }
 
 if (typeof module !== "undefined") module.exports = { accountSeriesPath };
+
+// Old responses carry a single source. Only call this for an actual bar.
+function marketDaySource(history, date) {
+  const origin = history.coverage?.byDate?.[date];
+  const name = origin?.source ?? history.source ?? "";
+  return name + ((origin?.stale ?? history.stale) ? "（过期回用）" : "");
+}
+
+function marketGapText(gap) {
+  return ({
+    incomplete_ohlc: "四价不全", rate_limited: "请求受限", timeout: "请求超时",
+    wrong_symbol: "标的不符", invalid_response: "响应无效", upstream_error: "来源故障",
+  })[gap?.reason] || "未取得行情";
+}
+
+function marketRetryAt(coverage) {
+  // Older servers only supplied per-gap retry times.
+  return coverage?.retryAt || coverage?.gaps?.map(g => g.retryAt).filter(Boolean).sort()[0];
+}
+
+function marketRetry(button, retryAt) {
+  clearTimeout(button.retryTimer);
+  const wait = Date.parse(retryAt) - Date.now();
+  button.disabled = wait > 0;
+  button.dataset.label ||= button.textContent;
+  button.textContent = wait > 0 ? new Date(retryAt).toLocaleTimeString() + " 后可重试" : button.dataset.label;
+  if (wait > 0) button.retryTimer = setTimeout(() => marketRetry(button, retryAt), Math.min(wait, 2147483647));
+}

@@ -15,11 +15,11 @@ func TestStressFallbackKeepsTargetAndSymbol(t *testing.T) {
 			t.Fatal(date, symbol)
 		}
 		return Stress{Target: date, Date: date, Book: Book{Symbol: "ABC", Contracts: []Contract{heatLeg("2026-04-17", "C", 100, 6, 1)}}}, nil
-	}, func(symbol, date string) (float64, string, error) {
+	}, func(symbol, date string) (Quote, error) {
 		if date == target {
-			return 0, "", errors.New("missing close")
+			return Quote{}, errors.New("missing close")
 		}
-		return 100, "local", nil
+		return Quote{Price: 100, Source: "local"}, nil
 	})
 	if err != nil || got.Date != "2026-01-05" || got.Target != target || got.FallbackReason != "missing close" || got.Covered != 1 {
 		t.Fatal(got, err)

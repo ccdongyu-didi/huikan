@@ -7,6 +7,37 @@ import (
 	"huikan/internal/account"
 )
 
+func TestBudgetLatestSnapshotBeforeNAV(t *testing.T) {
+	const target = "2025-12-22"
+	for _, tc := range []struct {
+		name   string
+		latest Stress
+		stop   bool
+	}{
+		{"empty", Stress{Date: "2025-12-19"}, true},
+		{"missing", Stress{}, false},
+		{"unknown", Stress{Date: target, Book: Book{Unknown: []string{"pending"}}}, false},
+		{"open", Stress{Date: target, Book: Book{Contracts: []Contract{{ID: "1"}}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checked, searched := false, false
+			got, err := SelectBudget(target, "2025-12-18", 10000, func() ([]string, error) {
+				searched = true
+				return nil, nil
+			}, func(date string, historical bool) (Stress, error) {
+				if searched || historical || date != target {
+					t.Fatal("unexpected snapshot", date, historical)
+				}
+				checked = true
+				return tc.latest, nil
+			})
+			if err != nil || !checked || searched == tc.stop || (got.Current != nil) != tc.stop {
+				t.Fatal(got, checked, searched, err)
+			}
+		})
+	}
+}
+
 func TestBudgetWarning(t *testing.T) {
 	p := []account.AdjustedPoint{{NAVPoint: account.NAVPoint{Date: "2025-12-17", NAV: 100}}, {NAVPoint: account.NAVPoint{Date: "2025-12-18", NAV: 80}}}
 	for _, flow := range []float64{-20, 20} {

@@ -206,6 +206,10 @@ function setupRiskBudget({ el, apiRequest, escapeHTML, onChange }) {
     status.textContent = floor == null ? "设置最低净值后，查看 SPY 下跌 10% 后的余量" :
       room === 0 ? "已触及底线" : room < 0 ? "已跌破底线 · 缺口 " + usd(-room) : (fallback ? "历史情景 · " : "") + summary({worst,periods});
     const notes = [], problems = [];
+    if (stress?.source) notes.push(stress.source);
+    if (stress?.quoteStatus?.stale) notes.push("过期行情回用");
+    if (stress?.quoteStatus?.persistence === "failed") problems.push("本次行情未保存");
+    if (report.readFailure) problems.push(report.readFailure.date + " 本地行情读取异常，已停止回溯");
     if (fallback) {
       notes.push("情景基准净值 " + dollars.format(fallback.nav));
       problems.push("目标日待核对 · " + budgetResults(report).issues.join("，"));

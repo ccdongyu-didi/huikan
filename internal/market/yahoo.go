@@ -13,29 +13,13 @@ import (
 	"time"
 
 	"huikan/internal/calendar"
-	"huikan/internal/httpx"
 )
 
 func yahooSymbol(symbol string) string {
 	return strings.ReplaceAll(symbol, ".", "-")
 }
 
-func (c *Client) YahooCandles(ctx context.Context, key Range) ([]Candle, error) {
-	c.Yahoo.Lock()
-	entry, cached := c.Yahoo.entries[key]
-	c.Yahoo.Unlock()
-	ttl := 10 * time.Minute
-	if cached && len(entry.candles) > 0 && entry.candles[len(entry.candles)-1].Date < key.To && calendar.IsSession(key.To) {
-		ttl = time.Minute
-	}
-	if cached && time.Since(entry.fetched) < ttl {
-		return entry.candles, nil
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
-	defer cancel()
-	client, closeClient := httpx.WithSystemProxy(ctx, c.http)
-	defer closeClient()
+func fetchYahoo(ctx context.Context, client *http.Client, key Range) ([]Candle, error) {
 	// The feed's end boundary is exclusive.
 	from, err := time.Parse(time.DateOnly, key.From)
 	if err != nil {
@@ -62,13 +46,12 @@ func (c *Client) YahooCandles(ctx context.Context, key Range) ([]Candle, error) 
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, quoteHTTPError{"Yahoo Finance", response.StatusCode}
+		return nil, httpFailure(response)
 	}
 	candles, err := ReadYahooFallbackCloses(io.LimitReader(response.Body, 1<<20), key)
 	if err != nil {
 		return nil, err
 	}
-	c.Yahoo.Store(key, candles, time.Now())
 	return candles, nil
 }
 
@@ -91,7 +74,10 @@ func ReadYahooFallbackCloses(reader io.Reader, key Range) ([]Candle, error) {
 		return nil, errors.New("missing Yahoo Finance history")
 	}
 	result := payload.Chart.Result[0]
-	if result.Meta.Symbol != yahooSymbol(key.Symbol) || result.Meta.Currency != "USD" || result.Meta.DataGranularity != "1d" ||
+	if result.Meta.Symbol != yahooSymbol(key.Symbol) {
+		return nil, errSymbol
+	}
+	if result.Timestamp == nil || result.Meta.Currency != "USD" || result.Meta.DataGranularity != "1d" ||
 		len(result.Indicators.Quote) != 1 || len(result.Indicators.Quote[0].Close) != len(result.Timestamp) {
 		return nil, errors.New("invalid Yahoo Finance daily quote")
 	}
@@ -108,9 +94,6 @@ func ReadYahooFallbackCloses(reader io.Reader, key Range) ([]Candle, error) {
 			Open: yahooDailyPrice(quote.Open, i), High: yahooDailyPrice(quote.High, i), Low: yahooDailyPrice(quote.Low, i),
 		})
 	}
-	if len(candles) == 0 {
-		return nil, errors.New("no usable Yahoo Finance closes")
-	}
 	sort.Slice(candles, func(i, j int) bool { return candles[i].Date < candles[j].Date })
 	return candles, nil
 }
@@ -124,11 +107,7 @@ func yahooDailyPrice(values []*float64, index int) float64 {
 
 // A one-day intraday response identifies the session whose previousClose
 // we can use. Never treat its live quote as a completed daily candle.
-func (c *Client) yahooSPYPreviousClose(ctx context.Context, target string, now time.Time) (float64, error) {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	client, closeClient := httpx.WithSystemProxy(ctx, c.http)
-	defer closeClient()
+func fetchPrevious(ctx context.Context, client *http.Client, target string, now time.Time) (float64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://query1.finance.yahoo.com/v8/finance/chart/SPY?interval=5m&range=1d", nil)
 	if err != nil {
 		return 0, err
@@ -140,7 +119,7 @@ func (c *Client) yahooSPYPreviousClose(ctx context.Context, target string, now t
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, quoteHTTPError{"Yahoo Finance", resp.StatusCode}
+		return 0, httpFailure(resp)
 	}
 	return ReadSPYPreviousClose(io.LimitReader(resp.Body, 1<<20), target, now)
 }
@@ -168,15 +147,21 @@ func ReadSPYPreviousClose(r io.Reader, target string, now time.Time) (float64, e
 		!finite(m.PreviousClose) || m.PreviousClose <= 0 || len(result.Timestamp) == 0 {
 		return 0, invalid
 	}
-	// US regular trading hours fall on the same UTC and New York date.
-	quote := time.Unix(m.RegularMarketTime, 0).UTC()
-	session := quote.Format(time.DateOnly)
-	if quote.After(now.Add(time.Minute)) || !calendar.IsSession(session) ||
-		calendar.CompletedSession(quote.Truncate(24*time.Hour)) != target {
+	// Both the quote and every bar must attest to the next regular session.
+	// A New York evening quote may already be tomorrow in UTC.
+	quote := time.Unix(m.RegularMarketTime, 0)
+	open, close, ok := calendar.RegularHours(quote)
+	if !ok || calendar.PreviousSession(open).Format(time.DateOnly) != target {
+		return 0, invalid
+	}
+	inSession := func(t time.Time) bool {
+		return !t.Before(open) && !t.After(close) && !t.After(now.Add(time.Minute))
+	}
+	if !inSession(quote) {
 		return 0, invalid
 	}
 	for _, ts := range result.Timestamp {
-		if time.Unix(ts, 0).UTC().Format(time.DateOnly) != session {
+		if !inSession(time.Unix(ts, 0)) {
 			return 0, invalid
 		}
 	}

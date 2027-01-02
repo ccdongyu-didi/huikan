@@ -34,7 +34,11 @@ func TestLEAPSFallbackUsesRawClosesForMissingCompletedSessions(t *testing.T) {
 	local := 99.0
 	days := map[string]leaps.Day{key.From: {Date: key.From, Close: &local}}
 	sources := map[string]string{key.From: "本地 CSV"}
-	mergeLEAPSCloses(days, sources, candles, key.To, "Yahoo Finance")
+	origins := map[string]market.Origin{}
+	for _, row := range candles {
+		origins[row.Date] = market.Origin{Source: "Yahoo Finance"}
+	}
+	mergeLEAPSCloses(days, sources, market.Series{Candles: candles, Coverage: market.Coverage{ByDate: origins}}, key.To)
 	if *days[key.From].Close != local || sources[key.From] != "本地 CSV" ||
 		*days["2026-01-05"].Close != 102 || sources["2026-01-05"] != "Yahoo Finance" || len(days) != 2 {
 		t.Fatalf("backup source must only fill gaps with raw completed prices: %v, %v", days, sources)

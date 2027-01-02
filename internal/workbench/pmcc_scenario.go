@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
+	"huikan/internal/calendar"
 	"huikan/internal/optionpricing"
 	"huikan/internal/positions"
 )
@@ -132,7 +134,8 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := latestCompletedSession()
+	now := quotes.Now()
+	target := calendar.CompletedSession(now)
 	shock, validShock := pmccScenarioAssumption(args.Range, .10, .01, .50)
 	if args.Amount != nil && (args.Range != nil || !finite(*args.Amount) || *args.Amount < .01) {
 		writeError(w, http.StatusBadRequest, "请选择一种涨跌范围单位，美元涨跌额至少为 $0.01")
@@ -187,7 +190,7 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 	if args.Spot != nil {
 		spot = *args.Spot
 	} else {
-		spot, source, err = s.pmccScenarioSpot(r, symbol, baseline)
+		spot, source, err = s.pmccScenarioSpot(r, symbol, baseline, now)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err.Error()+"，请手填同一美东交易日的标的价后重算")
 			return
@@ -212,8 +215,18 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *service) pmccScenarioSpot(r *http.Request, symbol, date string) (float64, string, error) {
-	return s.marketStore().SessionClose(r.Context(), r.Context(), symbol, date)
+func (s *service) pmccScenarioSpot(r *http.Request, symbol, date string, now time.Time) (float64, string, error) {
+	if s.demo && symbol == "SPY" {
+		return 640, "测试空间模拟收盘价", nil
+	}
+	q, err := s.marketStore().LookupClose(r.Context(), r.Context(), symbol, date, now)
+	if q.Stale {
+		q.Source += "（过期回用）"
+	}
+	if q.Persistence == "failed" {
+		q.Source += "（本次行情未保存）"
+	}
+	return q.Price, q.Source, err
 }
 
 func calculatePMCCScenario(spot, span, rate, yield float64, american bool, position pmccScenarioPosition) ([]pmccScenarioPoint, error) {

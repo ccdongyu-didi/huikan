@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"huikan/internal/calendar"
 	"huikan/internal/query"
 	"huikan/internal/risk"
 	"huikan/internal/riskapp"
@@ -30,7 +31,8 @@ func (s *service) handleBudget(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		err = s.queries().CheckBudgetAccount(ctx, id)
 	} else {
-		budget, err = s.valuation().Budget(ctx, id, latestCompletedSession())
+		now := quotes.Now()
+		budget, err = s.valuationAt(now).Budget(ctx, id, calendar.CompletedSession(now))
 	}
 
 	if errors.Is(err, sql.ErrNoRows) {

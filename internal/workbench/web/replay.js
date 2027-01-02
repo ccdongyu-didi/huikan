@@ -22,7 +22,7 @@ function createJournalReplay({
   const shift = (date, num) => new Date(Date.parse(date) + num * 86400000).toISOString().slice(0, 10);
   const max = (a, b) => (a > b ? a : b),
     min = (a, b) => (a < b ? a : b);
-  let shown = false,
+  let selectedDate, loading = false, shown = false,
     series,
     observer,
     timer;
@@ -80,15 +80,23 @@ function createJournalReplay({
     draw();
   };
   updateResult();
-  function unavailable(message, retry = false) {
-    status.textContent = message;
-    if (retry) {
-      const button = document.createElement("button");
-      button.className = "hot";
-      button.textContent = "重试行情";
-      button.onclick = load;
-      status.append(button);
+  function unavailable(message, retry = false, retryAt) {
+    if (series) {
+      meta.textContent = message;
+      retryButton(meta, retryAt);
+      return;
     }
+    status.textContent = message;
+    if (retry) retryButton(status, retryAt);
+  }
+  function retryButton(target, retryAt) {
+    if (loading || target.querySelector("button")) return;
+    const button = document.createElement("button");
+    button.className = "hot";
+    button.textContent = "重试行情";
+    marketRetry(button, retryAt);
+    button.onclick = () => { button.remove(); load(); };
+    target.append(button);
   }
   async function load() {
     if (!spySymbolPattern.test(symbol) || !Number.isFinite(Date.parse(last))) {
@@ -102,12 +110,15 @@ function createJournalReplay({
     const to = min(min(localDateString(), shift(last, 15)), shift(from, 366));
     const params = new URLSearchParams({ symbol, from, to, sessions: "1" });
     let history;
+    loading = true;
     try {
       history = await apiRequest("/api/market/candles?" + params, { signal });
     } catch (e) {
-      if (!signal.aborted) unavailable(e.message, true);
+      loading = false;
+      if (!signal.aborted) unavailable(e.message, true, e.retryAt);
       return;
     }
+    loading = false;
     if (signal.aborted) return;
     const prices = new Map();
     for (const bar of history?.candles || []) {
@@ -120,7 +131,7 @@ function createJournalReplay({
       .sort();
     const exit = dates.indexOf(last);
     if (exit < 0 || !dates.slice(0, exit + 1).some((date) => prices.has(date))) {
-      return unavailable("暂无平仓前日线，仍可查看交易结果。", true);
+      return unavailable("暂无平仓前日线，仍可查看交易结果。", true, marketRetryAt(history.coverage));
     }
     const entry = dates.indexOf(first),
       period = entry === -1 ? 10 : exit - entry;
@@ -133,7 +144,7 @@ function createJournalReplay({
     status.hidden = true;
     updateResult();
     draw();
-    if (window.ResizeObserver) {
+    if (!observer && window.ResizeObserver) {
       observer = new ResizeObserver(draw);
       observer.observe(el);
     }
@@ -159,7 +170,9 @@ function createJournalReplay({
     if (pts.length > values.length) issues.push(`${pts.length - values.length} 日缺行情，未连线`);
     if (shown && cap === close) issues.push("暂无区间内的平仓后日线");
     meta.textContent = issues.join(" · ");
-    readout.title = history.source || "";
+    const gaps = history.coverage?.gaps || [];
+    if (gaps.length || history.stale || pts.length > values.length)
+      retryButton(meta, marketRetryAt(history.coverage));
     const pad = 4,
       top = 44,
       zone = Math.max(w < 520 ? 92 : 120, w * 0.21);
@@ -258,7 +271,12 @@ function createJournalReplay({
       index = clamp(i, 0, cap);
       const p = pts[index],
         cx = x(index);
-      const text = p.value ? money(p.value) : "缺行情";
+      selectedDate = p.date;
+      const gap = history.coverage?.gaps?.find(g => g.date === p.date);
+      const origin = p.value ? marketDaySource(history, p.date) : "";
+      const text = p.value ? [money(p.value), origin].filter(Boolean).join(" · ") :
+        "缺行情" + (gap ? " · " + marketGapText(gap) : "");
+      readout.title = origin;
       el.setAttribute("aria-valuemax", cap + 1);
       el.setAttribute("aria-valuenow", index + 1);
       el.setAttribute("aria-valuetext", p.date + " " + text);
@@ -329,7 +347,8 @@ function createJournalReplay({
       show(start, true);
     };
     pause();
-    show(close);
+    const selected = pts.findIndex(p => p.date === selectedDate);
+    show(selected < 0 ? close : selected);
   }
   load();
   return { destroy };

@@ -11,7 +11,7 @@ var ErrSpan = errors.New("请调整范围，最低目标价须大于零且各点
 // EvaluateStress fixes the selected symbol on the first snapshot. Unlike the
 // budget, stress may show partial coverage with explicit contract diagnostics.
 func EvaluateStress(ctx context.Context, target, symbol string, radius float64, absolute bool, grid Grid,
-	snapshot func(cutoff, symbol string) (Stress, error), quote func(symbol, date string) (float64, string, error)) (Stress, error) {
+	snapshot func(cutoff, symbol string) (Stress, error), quote func(symbol, date string) (Quote, error)) (Stress, error) {
 	var result Stress
 	for cutoff := target; ; {
 		a, err := snapshot(cutoff, symbol)
@@ -30,7 +30,13 @@ func EvaluateStress(ctx context.Context, target, symbol string, radius float64, 
 			break
 		}
 		if len(a.Contracts) > 0 {
-			a.Spot, a.Source, err = quote(symbol, a.Date)
+			q, err := quote(symbol, a.Date)
+			a.ApplyQuote(q)
+			if a.readFailed() && err != nil {
+				result.Message = err.Error()
+				result.QuoteStatus = q.Status
+				return result, nil
+			}
 			if err != nil {
 				a.Message = err.Error()
 			} else {
@@ -63,6 +69,7 @@ func EvaluateStress(ctx context.Context, target, symbol string, radius float64, 
 				result.Book = a.Book
 				result.Spot = a.Spot
 				result.Source = a.Source
+				result.QuoteStatus = a.QuoteStatus
 			}
 		}
 		day, err := time.Parse(time.DateOnly, a.Date)

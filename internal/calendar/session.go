@@ -119,6 +119,17 @@ func CompletedSession(now time.Time) string {
 	return day.Format(time.DateOnly)
 }
 
+// RegularHours returns the scheduled New York trading window for the local
+// date containing t. The close includes the closing print on shortened days.
+func RegularHours(t time.Time) (open, close time.Time, ok bool) {
+	y, m, d := t.In(newYork).Date()
+	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	if !IsSession(day.Format(time.DateOnly)) {
+		return time.Time{}, time.Time{}, false
+	}
+	return time.Date(y, m, d, 9, 30, 0, 0, newYork), sessionClose(day), true
+}
+
 func sessionClose(day time.Time) time.Time {
 	hour := 16
 	// Early-close sessions keep their daily bar. Before the scheduled close use

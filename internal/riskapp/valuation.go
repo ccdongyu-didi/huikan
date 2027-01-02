@@ -15,7 +15,7 @@ import (
 
 type Service struct {
 	Queries query.Service
-	Close   func(ctx, network context.Context, symbol, date string) (float64, string, error)
+	Close   func(ctx, network context.Context, symbol, date string) (risk.Quote, error)
 }
 
 const networkBudget = 10 * time.Second
@@ -27,20 +27,21 @@ func (s Service) Stress(ctx context.Context, account, currency, target, symbol s
 		func(date, symbol string) (risk.Stress, error) {
 			return s.Queries.Snapshot(ctx, account, currency, date, symbol)
 		},
-		func(symbol, date string) (float64, string, error) { return s.Close(ctx, network, symbol, date) })
+		func(symbol, date string) (risk.Quote, error) { return s.Close(ctx, network, symbol, date) })
 }
 
 var ErrSnapshot = errors.New("持仓读取失败")
 
 type BudgetReport struct {
-	Account  string              `json:"account"`
-	Target   string              `json:"target"`
-	Date     string              `json:"date"`
-	NAV      *float64            `json:"nav,omitempty"`
-	Floor    *int64              `json:"floor,omitempty"`
-	Warning  *risk.BudgetWarning `json:"warning"`
-	Stress   *risk.Stress        `json:"stress,omitempty"`
-	Fallback *risk.Stress        `json:"fallback,omitempty"`
+	ReadFailure *risk.QuoteStatus   `json:"readFailure,omitempty"`
+	Account     string              `json:"account"`
+	Target      string              `json:"target"`
+	Date        string              `json:"date"`
+	NAV         *float64            `json:"nav,omitempty"`
+	Floor       *int64              `json:"floor,omitempty"`
+	Warning     *risk.BudgetWarning `json:"warning"`
+	Stress      *risk.Stress        `json:"stress,omitempty"`
+	Fallback    *risk.Stress        `json:"fallback,omitempty"`
 }
 
 // Budget keeps the latest balance and target diagnostics even when only an
@@ -63,12 +64,16 @@ func (s Service) Budget(ctx context.Context, id, target string) (BudgetReport, e
 	res, err := risk.SelectBudget(target, out.Date, b.NAV.Float64,
 		func() ([]string, error) { return s.Queries.BudgetDates(ctx, id, target) },
 		func(date string, historical bool) (risk.Stress, error) {
+			if !historical && (out.Date != target || out.NAV == nil || *out.NAV <= 0) {
+				// Check for an empty book without fetching a price we can't use.
+				return s.Queries.Snapshot(ctx, id, "USD", target, "SPY")
+			}
 			return s.budgetSnapshot(ctx, network, id, date, historical)
 		})
 	if err != nil {
 		return out, ErrSnapshot
 	}
-	out.Stress, out.Fallback = res.Current, res.Fallback
+	out.Stress, out.Fallback, out.ReadFailure = res.Current, res.Fallback, res.ReadFailure
 	return out, nil
 }
 
@@ -81,9 +86,10 @@ func (s Service) budgetSnapshot(ctx, network context.Context, id, date string, h
 	if historical && (len(a.Unknown) > 0 || slices.ContainsFunc(a.Contracts, func(c risk.Contract) bool { return c.Reason != "" })) {
 		return a, nil
 	}
-	a.Spot, a.Source, err = s.Close(ctx, network, "SPY", date)
+	q, err := s.Close(ctx, network, "SPY", date)
+	a.ApplyQuote(q)
 	if err != nil {
-		a.Message = "缺少同日 SPY 收盘价"
+		a.Message = err.Error()
 	} else {
 		a.PriceBudget()
 	}

@@ -99,12 +99,28 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
     if (current) {
       const notes = [current.date + "（美东收盘）", report.currentSource];
       if (current.date !== latestSession) notes.push("截至 " + latestSession + " 的收盘行情尚未补齐");
-      else if (report.recentStale && report.currentSource === "Nasdaq") notes.push("使用缓存行情");
+      if (report.recentStale) notes.push("SPY 含过期回用行情");
       if (current.vix == null) notes.push("同日 VIX 缺失");
       else if (report.vixStale) notes.push("VIX 来源含缓存");
       source.textContent = notes.join(" · ");
     } else {
       source.textContent = `尚无已确认收盘行情。最近应有交易日为 ${latestSession}（美东），可导入 CSV。`;
+    }
+    for (const [name, coverage] of [["SPY", report.spyCoverage], ["VIX", report.vixCoverage]]) {
+      if (!coverage) continue;
+      source.append(" · " + name + " " + (coverage.through ? "至 " + coverage.through : "未取得"));
+      const gaps = coverage.gaps || [];
+      if (!gaps.length) continue;
+      const detail = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = name + " 缺 " + gaps.length + " 段 · " + gaps[0].from + " 起";
+      detail.append(summary);
+      for (const g of gaps) {
+        const line = document.createElement("div");
+        line.textContent = g.from + (g.from === g.to ? "" : " 至 " + g.to) + " · " + marketGapText(g);
+        detail.append(line);
+      }
+      source.append(detail);
     }
     el("ma-legend").textContent = "MA" + settings.trendWindow;
     const metrics = [
@@ -188,7 +204,9 @@ function setupLEAPS({ $, apiRequest, escapeHTML, money, chartMonthTicks, chartDa
       line.setAttribute("x2", px);
       const met = key !== "all" && day.signals?.includes(key);
       const text = day.date + "（美东） · 收盘 " + dollars(day.close) + " · MA" +
-        report.settings.trendWindow + " " + dollars(day.trend) + (met ? " · 条件满足" : "");
+        report.settings.trendWindow + " " + dollars(day.trend) + (met ? " · 条件满足" : "") +
+        (day.source ? " · SPY " + day.source + (day.stale ? "（过期回用）" : "") : "") +
+        (day.vixSource ? " · VIX " + day.vixSource + (day.vixStale ? "（过期回用）" : "") : "");
       svg.setAttribute("aria-valuenow", cursor + 1);
       svg.setAttribute("aria-valuetext", text);
       el("price-detail").textContent = text;

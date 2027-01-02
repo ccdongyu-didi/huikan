@@ -89,7 +89,7 @@ func checkValuationQueries(t *testing.T, s *service) {
 	}
 	app := s.valuation()
 	calls := 0
-	app.Close = func(ctx, network context.Context, symbol, date string) (float64, string, error) {
+	app.Close = func(ctx, network context.Context, symbol, date string) (risk.Quote, error) {
 		calls++
 		if symbol != "SPY" || date != day || s.db.Stats().InUse != 0 {
 			t.Fatalf("quote scope %s %s, pool: %+v", symbol, date, s.db.Stats())
@@ -97,7 +97,7 @@ func checkValuationQueries(t *testing.T, s *service) {
 		if err := s.db.PingContext(ctx); err != nil {
 			t.Fatal(err)
 		}
-		return 100, "fixture", nil
+		return risk.Quote{Price: 100, Source: "fixture"}, nil
 	}
 	b, err := app.Budget(ctx, "A", target)
 	if err != nil || b.Date != target || b.Target != target || b.NAV == nil || *b.NAV != 8000 || b.Floor == nil || *b.Floor != 0 || b.Stress == nil || b.Stress.Target != target || b.Fallback == nil || b.Fallback.Date != day || !b.Fallback.CompleteBudget() || *b.Fallback.NAV != 10000 {

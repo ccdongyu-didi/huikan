@@ -74,6 +74,21 @@ func TestMemberIsolation(t *testing.T) {
 		return call("", "", "/api/auth/register", body, 204).Result().Cookies()[0].Value
 	}
 	one, two := signup("one"), signup("two")
+	const chart = "/api/market/candles?symbol=SPY&from=2025-12-18&to=2025-12-18"
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected request %s", r.URL.Host)
+		return nil, http.ErrNotSupported
+	})})
+	call("", "", chart, "", 401)
+	if !strings.Contains(call(one, "2-true", chart+"&sessions=1", "", 200).Body.String(), "模拟日线") {
+		t.Fatal("non-simulated journal")
+	}
+	t.Run("demo standalone chart", func(t *testing.T) {
+		mockDaily(t, "SPY", "Nasdaq", "2025-12-18", 102)
+		if !strings.Contains(call(one, "2-true", chart, "", 200).Body.String(), "Nasdaq") {
+			t.Fatal("missing public chart")
+		}
+	})
 	const sw = "/api/workspace/switch"
 	const trades = "/api/trades"
 	const agent = "/api/agent"
@@ -131,6 +146,8 @@ func TestMemberIsolation(t *testing.T) {
 	call(one, "", "/api/import/ibkr", "{}", 403)
 	call(one, "2-true", sw, "{}", 204)
 	call(one, "2-true", trades, "{}", 409)
+	call(one, "2-true", chart, "", 409)
+	call(one, "2-true", "/api/leaps/research", "", 409)
 	snapshot := `{"op":"ask","question":"风险概览","account":"PRIVATE","today":"2026-12-22","consent":true}`
 	call(one, "2-true", agent, snapshot, 409)
 	call(two, "2-true", sw, "{}", 409)

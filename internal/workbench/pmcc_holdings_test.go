@@ -15,7 +15,6 @@ import (
 	"huikan/internal/calendar"
 	"huikan/internal/ingestion"
 	"huikan/internal/ledger"
-	"huikan/internal/market"
 )
 
 func pmccTestLeg(id, side, expiration string, quantity float64) pmccLeg {
@@ -207,8 +206,7 @@ func TestPMCCPositionImportUpdatesExistingStrategy(t *testing.T) {
 		t.Fatalf("historical snapshot import failed: %s", w.Body.String())
 	}
 	olderSession := olderDate.Format(time.DateOnly)
-	oldKey := market.NewRange("SPY", olderDate.AddDate(0, -1, 0).Format(time.DateOnly), olderSession)
-	quotes.Primary.Store(oldKey, []spyCandle{{Date: olderSession, Close: 658}}, time.Now().UTC())
+	mockDaily(t, "SPY", "Nasdaq", olderSession, 658)
 	if result := getResidual(); result.Legs[0].Total == nil || *result.Legs[0].Total != 11000 ||
 		result.Legs[0].Intrinsic == nil || *result.Legs[0].Intrinsic != 800 || result.Date != olderSession {
 		t.Fatalf("residual should use latest available snapshot and same-day spot: %+v", result)
@@ -241,21 +239,12 @@ func TestPMCCPositionImportUpdatesExistingStrategy(t *testing.T) {
 	if status.Total == nil || *status.Total != 999 || status.LongQuantity != 1 || status.SnapshotDate != target {
 		t.Fatalf("valuation does not use persisted snapshot: %+v", status)
 	}
-	now := time.Now().UTC()
-	key := market.NewRange("SPY", date.AddDate(0, -1, 0).Format(time.DateOnly), target)
-	if recent := market.RecentSPY(now); recent.To == target {
-		key = recent
-	}
-	cacheFallback := func(candle spyCandle) {
-		quotes.Yahoo.Store(key, []spyCandle{candle}, now)
-	}
-	cacheFallback(spyCandle{Date: olderSession, Close: 658})
-	quotes.Primary.Store(key, []spyCandle{{Date: date.AddDate(0, 0, -1).Format(time.DateOnly), Close: 658}}, now)
+	mockDaily(t, "SPY", "Yahoo Finance", olderSession, 658)
 	missing := getResidual().Legs[0]
 	if missing.Total == nil || *missing.Total != 11000 || missing.Intrinsic != nil || missing.Reason == "" {
 		t.Fatalf("missing same-day underlying should retain verified total: %+v", missing)
 	}
-	cacheFallback(spyCandle{Date: target, Close: 658})
+	mockDaily(t, "SPY", "Yahoo Finance", target, 658)
 	fallback := getResidual()
 	if fallback.Date != target || fallback.Source != "Yahoo Finance" || fallback.Spot == nil || *fallback.Spot != 658 {
 		t.Fatalf("expected same-day backup close: %+v", fallback)
@@ -266,7 +255,7 @@ func TestPMCCPositionImportUpdatesExistingStrategy(t *testing.T) {
 		scenario.Source != "Yahoo Finance" || scenario.Date != target || scenario.BasePrice != 658 {
 		t.Fatalf("scenario should reprice with same-day backup close: %d %s", auto.Code, auto.Body.String())
 	}
-	quotes.Primary.Store(key, []spyCandle{{Date: target, Close: 658}}, now)
+	mockOfflineQuotes(t)
 	leg := getResidual().Legs[0]
 	if leg.Intrinsic == nil || *leg.Intrinsic != 800 || leg.TimeValue == nil || *leg.TimeValue != 10200 {
 		t.Fatalf("same-day residual breakdown: %+v", leg)

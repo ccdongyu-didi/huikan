@@ -714,6 +714,7 @@
           </div>
         </section>
         <p class="review-feedback" id="spy-status" role="status"></p>
+        <details class="review-feedback" id="spy-gaps" hidden><summary>缺失交易日</summary><div></div></details>
         <p class="spy-price-readout" id="spy-price-readout" aria-live="polite" hidden>
           <span id="spy-price-close"></span> <strong id="spy-price-change"></strong>
         </p>
@@ -811,7 +812,7 @@
           <div class="panel-heading">
             <div>
               <h2 class="panel-title" id="leaps-market-title">指标与信号明细 <span class="leaps-scope-label">{{if .Guest}}内置历史行情 · 仅支持 SPY{{else}}仅支持 SPY{{end}}</span></h2>
-              <p class="panel-subtitle" id="leaps-market-source">以最近完整美股交易日为准。</p>
+              <div class="panel-subtitle" id="leaps-market-source">以最近完整美股交易日为准。</div>
             </div>
             <button class="button-secondary" id="leaps-refresh" type="button">刷新行情</button>
           </div>

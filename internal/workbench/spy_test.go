@@ -14,6 +14,11 @@ import (
 	"huikan/internal/market"
 )
 
+func chartResult(key market.Range, now time.Time) ([]spyCandle, string, bool, error) {
+	result := quotes.Chart(context.Background(), key, key.From, now)
+	return result.Candles, result.Source, result.Stale, result.ChartError()
+}
+
 func TestChartFallsBackAfterNasdaqFailure(t *testing.T) {
 	for symbol, ticker := range map[string]string{"QQQ": "QQQ", "MSFT": "MSFT", "IWM": "IWM", "BRK.B": "BRK-B"} {
 		t.Run(symbol, func(t *testing.T) {
@@ -25,7 +30,7 @@ func TestChartFallsBackAfterNasdaqFailure(t *testing.T) {
 				t.Fatal("accepted SPY quotes for another symbol")
 			}
 			mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				if r.URL.Host == "api.nasdaq.com" {
+				if r.URL.Host == "api.nasdaq.com" || r.URL.Host == "cdn.cboe.com" {
 					return nil, io.ErrUnexpectedEOF
 				}
 				if r.URL.Host != "query1.finance.yahoo.com" || r.URL.Path != "/v8/finance/chart/"+ticker {
@@ -33,7 +38,7 @@ func TestChartFallsBackAfterNasdaqFailure(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload))}, nil
 			})})
-			candles, source, stale, err := quotes.ChartCandles(context.Background(), key, time.Now())
+			candles, source, stale, err := chartResult(key, time.Now())
 			if err != nil || source != "Yahoo Finance" || stale || len(candles) != 1 || candles[0].Close != 108 {
 				t.Fatalf("chart fallback: %v %s stale=%v err=%v", candles, source, stale, err)
 			}
@@ -42,21 +47,18 @@ func TestChartFallsBackAfterNasdaqFailure(t *testing.T) {
 }
 
 func TestSPYChartUsesCompleteBackupCandlesWhenPrimaryIsEmpty(t *testing.T) {
-	mockQuotes(t, snapshotHTTP)
-	key := market.NewRange("SPY", "2025-11-24", "2025-12-05")
-	now := time.Now()
+	mockOfflineQuotes(t)
 	const payload = `{"chart":{"result":[{
 		"meta":{"symbol":"SPY","currency":"USD","dataGranularity":"1d"},
 		"timestamp":[1764858600,1764945000],
 		"indicators":{"quote":[{"open":[105,107],"high":[109,110],"low":[104,null],"close":[108,109]}]}
 	}]}}`
-	candles, err := market.ReadYahooFallbackCloses(strings.NewReader(payload), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	quotes.Primary.Store(key, []spyCandle{}, now)
-	quotes.Yahoo.Store(key, candles, now)
-
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "query1.finance.yahoo.com" {
+			return marketResponse(payload), nil
+		}
+		return nil, io.ErrUnexpectedEOF
+	})})
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/api/market/candles?symbol=SPY&from=2025-12-04&to=2025-12-05", nil)
 	serveMarketCandles(w, r, "")
@@ -130,11 +132,10 @@ func TestDecodeIndexCandlesKeepsActualOHLCInRange(t *testing.T) {
 }
 
 func TestChartReportsMissingCompletedSession(t *testing.T) {
-	mockQuotes(t, snapshotHTTP)
+	mockOfflineQuotes(t)
 	now := time.Now().UTC()
 	last := calendar.CompletedSession(now)
-	key := market.NewRange("MSFT", now.AddDate(0, -13, 0).Format(time.DateOnly), now.Format(time.DateOnly))
-	quotes.Primary.Store(key, []spyCandle{{Date: key.From}}, now)
+	mockDaily(t, "MSFT", "Nasdaq", calendar.Sessions(now.AddDate(0, -1, 0).Format(time.DateOnly), last)[0], 100)
 	w := httptest.NewRecorder()
 	serveMarketCandles(w, httptest.NewRequest("GET", "/api/market/candles?symbol=MSFT", nil), "")
 	var result struct{ MissingSession string }
@@ -162,6 +163,54 @@ func TestSPYPreviousCloseSession(t *testing.T) {
 	}
 }
 
+func TestSPYPreviousCloseTradingHours(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, quote, bar string
+		valid                    bool
+	}{
+		{"UTC midnight", "2025-12-18", "2025-12-18 19:10", "2025-12-18 19:10", false},
+		{"prior evening bar", "2025-12-18", "2025-12-19 10:00", "2025-12-18 19:10", false},
+		{"pre-market", "2025-12-18", "2025-12-19 09:29", "2025-12-19 09:25", false},
+		{"early close", "2025-11-26", "2025-11-28 13:01", "2025-11-28 12:55", false},
+		{"after holiday", "2025-11-26", "2025-11-28 12:59", "2025-11-28 09:30", true},
+		{"after weekend", "2025-12-19", "2025-12-22 10:00", "2025-12-22 09:30", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stamp := func(v string) time.Time {
+				t.Helper()
+				d, err := time.ParseInLocation("2006-01-02 15:04", v, calendar.NewYork())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return d
+			}
+			quote, bar := stamp(tc.quote), stamp(tc.bar)
+			body := previousCloseBody(quote.Unix(), bar.Unix(), 99)
+			price, err := market.ReadSPYPreviousClose(strings.NewReader(body), tc.target, quote)
+			if (err == nil) != tc.valid || (tc.valid && price != 99) {
+				t.Fatal(price, err)
+			}
+		})
+	}
+}
+
+func TestSPYPreviousCloseRejectsSameNewYorkDate(t *testing.T) {
+	s, _ := stressFixture(t)
+	mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("interval") == "5m" {
+			stamp := time.Date(2025, 12, 19, 0, 10, 0, 0, time.UTC).Unix()
+			return marketResponse(previousCloseBody(stamp, stamp, 99)), nil
+		}
+		return nil, io.ErrUnexpectedEOF
+	})})
+	quotes.Clock = func() time.Time { return time.Date(2025, 12, 19, 0, 15, 0, 0, time.UTC) }
+	ctx := context.Background()
+	if v, err := s.marketStore().LookupClose(ctx, ctx, "SPY", "2025-12-18", quotes.Now()); err == nil || v.Price != 0 {
+		t.Fatalf("accepted unverified previous close %+v", v)
+	}
+	countCloses(t, s, 0)
+}
+
 func TestSPYCloseSourcePriority(t *testing.T) {
 	s, _ := stressFixture(t)
 	checkMarketStore(t, s)
@@ -180,10 +229,14 @@ func checkMarketStore(t *testing.T, s *service) {
 	t.Helper()
 	ctx := context.Background()
 	const date = "2025-12-18"
-	key := market.NewRange("SPY", date, "2025-12-21")
+	mockDaily(t, "SPY", "Nasdaq", date, 999)
 	demo := (&service{db: s.db, demo: true}).marketStore()
-	if err := demo.SaveCloses(ctx, key, []market.Candle{{Date: date, Close: 999}}, "Nasdaq"); err != nil {
-		t.Fatal(err)
+	if price, _, err := demo.SessionClose(ctx, ctx, "SPY", date); err != nil || price != 999 {
+		t.Fatal(price, err)
+	}
+	var n int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM market_closes").Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
 	}
 	if err := demo.SaveDays(ctx, []market.Day{{Date: date}}); err == nil {
 		t.Fatal("demo import accepted")
@@ -204,9 +257,32 @@ func checkMarketStore(t *testing.T, s *service) {
 		{"Cboe", 99, 102, "Nasdaq"},
 		{"Yahoo Finance", 103, 102, "Nasdaq"},
 	} {
-		rows := []market.Candle{{Date: date, Close: tc.price}, {Date: "2025-12-17", Close: 50}, {Date: "2025-12-19", Close: 0}, {Date: "2025-12-20", Close: 88}}
-		if err := store.SaveCloses(ctx, key, rows, tc.source); err != nil {
-			t.Fatal(err)
+		// Simulate a competing writer between the local miss and the
+		// verified response, including a lower priority previous close.
+		var prior float64
+		var src string
+		if err := s.db.QueryRow("SELECT close,source FROM market_closes WHERE symbol='SPY' AND session=?", date).Scan(&prior, &src); err == nil {
+			if _, err = s.db.Exec("DELETE FROM market_closes WHERE symbol='SPY' AND session=?", date); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp, err := dailyResponse("SPY", tc.source, date, tc.price, r)
+			if err == nil && src != "" {
+				if _, e := s.db.Exec("INSERT INTO market_closes(symbol,session,close,source) VALUES ('SPY',?,?,?)", date, prior, src); e != nil {
+					t.Error(e)
+				}
+			}
+			return resp, err
+		})})
+		quotes.Clock = func() time.Time { return time.Date(2025, 12, 19, 16, 0, 0, 0, time.UTC) }
+		store = s.marketStore()
+		wantState := "saved"
+		if tc.wantSource != tc.source || tc.want != tc.price {
+			wantState = "stored"
+		}
+		if v, err := store.LookupClose(ctx, ctx, "SPY", date, quotes.Now()); err != nil || v.Price != tc.want || v.Source != tc.wantSource || v.Persistence != wantState {
+			t.Fatal(tc, v, err)
 		}
 		var n int
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM market_closes WHERE symbol='SPY'").Scan(&n); err != nil || n != 1 {
@@ -238,6 +314,7 @@ func checkMarketStore(t *testing.T, s *service) {
 
 func mockQuotes(t *testing.T, client *http.Client) {
 	t.Helper()
+	t.Setenv("NO_PROXY", "*")
 	old := quotes
 	quotes = market.NewClient(client)
 	t.Cleanup(func() { quotes = old })
@@ -268,16 +345,17 @@ func TestSessionCloseCboeRequiresMatchingSession(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := stressFixture(t)
 			mockQuotes(t, &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "api.nasdaq.com" {
+					return dailyResponse("MSFT", "Nasdaq", "2025-12-17", 100, r)
+				}
+				if r.URL.Host == "query1.finance.yahoo.com" {
+					return dailyResponse("MSFT", "Yahoo Finance", "2025-12-17", 100, r)
+				}
 				if r.URL.Host != "cdn.cboe.com" || !strings.HasSuffix(r.URL.Path, "/MSFT.json") {
 					t.Fatal(r.URL)
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})})
-			// Both providers returned valid ranges but neither covers this session.
-			key := market.NewRange("MSFT", "2025-11-18", date)
-			for _, cache := range []*market.CandleCache{&quotes.Primary, &quotes.Yahoo} {
-				cache.Store(key, []spyCandle{{Date: "2025-12-17", Close: 100}}, time.Now())
-			}
 			price, source, err := s.marketStore().SessionClose(ctx, ctx, "MSFT", date)
 			if price != tc.want || (err == nil) != (tc.want > 0) || (tc.want > 0 && source != "Cboe") {
 				t.Fatal(price, source, err)
@@ -345,13 +423,13 @@ func TestChartCboeEquityFallback(t *testing.T) {
 	now := time.Date(2025, 12, 8, 15, 0, 0, 0, time.UTC)
 	key := market.NewRange("SPY", "2025-11-24", "2025-12-08")
 	for range 2 {
-		rows, source, stale, err := quotes.ChartCandles(context.Background(), key, now)
+		rows, source, stale, err := chartResult(key, now)
 		if err != nil || source != "Cboe" || stale || len(rows) != 1 || rows[0].Date != "2025-12-04" || rows[0].Close != 102 || calls != 1 {
 			t.Fatal(rows, source, stale, err, calls)
 		}
 	}
 	key.Symbol = "MSFT"
-	if _, _, _, err := quotes.ChartCandles(context.Background(), key, now); err == nil {
+	if _, _, _, err := chartResult(key, now); err == nil {
 		t.Fatal("accepted another symbol's candles")
 	}
 }

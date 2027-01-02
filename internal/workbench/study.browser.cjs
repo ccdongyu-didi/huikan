@@ -13,6 +13,14 @@ const assert = require("node:assert/strict");
     page.on("request", (r) => {
       if (r.url().includes("/api/risk/") && r.method() !== "GET") budgetWrites.push(r.url());
     });
+    // Simulate a single day supplied by the public fallback without
+    // connecting the guest fixture to any external feed.
+    await page.route("**/api/leaps/research", async (route) => {
+      const response = await route.fetch();
+      const report = await response.json();
+      report.series.find(p => p.date === "2026-12-17").source = "Cboe";
+      await route.fulfill({response, json: report});
+    });
     await page.goto(base + "/guest#leaps");
     await page.waitForSelector("#leaps-brief strong");
     for (const h of [20, 63, 252]) {
@@ -56,7 +64,10 @@ const assert = require("node:assert/strict");
         assert.equal(await page.getAttribute(graph, "aria-valuenow"), "1");
         await page.press(graph, "End");
         assert.equal(await page.getAttribute(graph, "aria-valuenow"), range);
-        assert.match(await page.innerText("#leaps-price-detail"), /2026-12-18.*收盘/);
+        assert.match(await page.innerText("#leaps-price-detail"), /2026-12-18.*收盘.*内置 SPY 日线/);
+        await page.press(graph, "ArrowLeft");
+        assert.match(await page.innerText("#leaps-price-detail"), /2026-12-17.*SPY Cboe/);
+        await page.press(graph, "End");
         const labels = await page.locator(graph + " .chart-date-month").evaluateAll((nodes) =>
           nodes.map((n) => {
             const { x, y, right, bottom } = n.getBoundingClientRect();
@@ -82,10 +93,17 @@ const assert = require("node:assert/strict");
       }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
+    await page.route("**/api/risk/stress?*", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.quoteStatus = {date: data.date, persistence: "failed"};
+      await route.fulfill({response, json: data});
+    }, {times: 1});
     await page.click("#leaps-go-risk");
     await page.waitForSelector("#risk-half");
     assert.equal(await page.locator("#risk-ruler [data-term]").count(), 3);
     await page.waitForSelector("#risk-grid [data-cell]");
+    assert.match(await page.innerText("#risk-stress-status"), /本次行情未保存/);
     await page.click("#risk-stress-panel > summary");
     assert.equal(await page.isVisible("#risk-grid"), false);
     const actual = await page.locator("#risk-ruler .leftnum").allTextContents();
@@ -151,6 +169,7 @@ const assert = require("node:assert/strict");
     await page.route("**/api/risk/budget?*", async (route) => {
       const res = await route.fetch(),
         j = await res.json();
+      if (state === "unsaved") j.stress.quoteStatus = {persistence: "failed"};
       if (state === "partial") j.stress.contracts.push({ quantity: 1, id: "missing", reason: "缺少日终报价" });
       if (state === "under") {
         j.floor = Math.round(j.nav * 100) + 500;
@@ -163,10 +182,10 @@ const assert = require("node:assert/strict");
       }
       await route.fulfill({ response: res, json: j });
     });
-    for (state of ["partial", "under", "older", "unset"]) {
+    for (state of ["partial", "under", "older", "unset", "unsaved"]) {
       await page.click("#risk-refresh");
       await page.waitForSelector("#risk-budget-content");
-      assert.equal(await page.isVisible("#risk-half"), false);
+      assert.equal(await page.isVisible("#risk-half"), state === "unsaved");
       const lead = await page.innerText("#risk-lead");
       if (state === "partial") {
         assert.match(lead, /数据不足/);
@@ -181,6 +200,10 @@ const assert = require("node:assert/strict");
           await page.innerText("#risk-budget-nav"),
           await page.textContent(".actualrow .totalnum"),
         );
+      } else if (state === "unsaved") {
+        assert.match(await page.innerText("#risk-budget-issues"), /本次行情未保存/);
+        assert.doesNotMatch(lead, /数据不足/);
+        assert.equal(await page.locator("#risk-ruler [data-term]").count(), 3);
       } else {
         assert.match(lead, /设置最低净值/);
         assert.equal(await page.isVisible("#risk-ruler"), false);

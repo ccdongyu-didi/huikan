@@ -13,6 +13,12 @@ import (
 type vixFeed struct{ calls int }
 
 func (f *vixFeed) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == "api.nasdaq.com" {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":{"symbol":"SPY","tradesTable":{"rows":[{"date":"12/11/2026","open":"600","low":"599","high":"601","close":"600"}]}}}`))}, nil
+	}
+	if r.URL.Host != "cdn-api.cboe.com" {
+		return nil, http.ErrNotSupported
+	}
 	f.calls++
 	if r.URL.Host != "cdn-api.cboe.com" || r.URL.Path != "/api/global/us_indices/daily_prices/VIX_History.csv" {
 		return nil, http.ErrNotSupported
@@ -28,9 +34,9 @@ func (f *vixFeed) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestSnapshotKeepsSPYAndVIXHistory(t *testing.T) {
 	feed := &vixFeed{}
 	c := NewClient(&http.Client{Transport: feed})
-	now := time.Now().UTC()
-	key := RecentSPY(now)
-	c.Primary.Store(key, []Candle{{Date: key.To, Close: 600}}, now)
+	t.Setenv("NO_PROXY", "*")
+	now := time.Date(2026, 12, 11, 22, 0, 0, 0, time.UTC)
+	c.Clock = func() time.Time { return now }
 	want := []VIXClose{{"2026-12-09", 22}, {"2026-12-10", 32}, {"2026-12-11", 30}}
 	for _, tc := range []struct {
 		name  string
@@ -38,9 +44,14 @@ func TestSnapshotKeepsSPYAndVIXHistory(t *testing.T) {
 		calls int
 	}{{"fresh", false, 1}, {"cached", false, 1}, {"refresh failed", true, 2}} {
 		if tc.stale {
-			c.snapshot.checked = time.Time{}
+			now = now.Add(11 * time.Minute)
 		}
-		history, stale, candles, priceStale := c.Snapshot(context.Background())
+		spy, vol := c.Research(context.Background(), now, nil, false)
+		var history []VIXClose
+		for _, row := range vol.Candles {
+			history = append(history, VIXClose{row.Date, row.Close})
+		}
+		stale, candles, priceStale := vol.Stale, spy.Candles, spy.Stale
 		if stale != tc.stale || !slices.Equal(history, want) || feed.calls != tc.calls {
 			t.Fatalf("%s: history=%v stale=%v calls=%d", tc.name, history, stale, feed.calls)
 		}
