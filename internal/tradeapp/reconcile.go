@@ -23,6 +23,7 @@ type changes struct {
 	marks    map[string]review.Marks
 	deleted  map[string]bool
 	dirty    map[string]bool
+	released []string
 }
 
 func (s Service) newChanges(ctx context.Context, tx *sql.Tx) *changes {
@@ -98,6 +99,19 @@ func (c *changes) finish() error {
 			c.affected[ref] = true
 		}
 	}
+	// An earlier date conflict may have released an automatic group entirely.
+	// Archive-only corrections have no row changes to rediscover that exit.
+	if b.CheckSaved || len(b.Archive) > 0 {
+		refs, err := c.service.Ungrouped(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			if b.CheckSaved || b.Archive[ref] {
+				c.affected[ref] = true
+			}
+		}
+	}
 	moved := map[string][]ledger.RowChange{}
 	sources := map[string]int{}
 	for _, r := range b.Rows {
@@ -154,6 +168,31 @@ func (c *changes) finish() error {
 		if err := c.reconcileDay(date, book, final, moved, sources); err != nil {
 			return err
 		}
+	}
+	// Creation runs after manual departures, including a surviving exit
+	// of a dissolved manual group which was not part of this import.
+	if len(c.released) > 0 {
+		left, err := c.service.Read(ctx, tx, "", c.released, nil, WithDates)
+		if err != nil {
+			return err
+		}
+		for k, i := range left {
+			final[k] = i
+		}
+	}
+	space, err := review.WorkspaceKey(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for ref, old := range c.before {
+		if strings.HasPrefix(ref, "close:") && (final[ref] == nil || old.Date != final[ref].Date || old.Account != final[ref].Account) {
+			if err := review.ForgetAutomatic(ctx, tx, space, ref, old.Account, old.Date); err != nil {
+				return err
+			}
+		}
+	}
+	if err := bindAutomatic(ctx, tx, space, final, c.dirty); err != nil {
+		return err
 	}
 	for _, day := range keys(c.dirty) {
 		if day != "" {
@@ -253,6 +292,15 @@ func (c *changes) reconcileDay(date string, b *review.Book, final map[string]*It
 	for _, ref := range keys(c.affected) {
 		i, old := final[ref], c.before[ref]
 		m, decided := b.Members[ref]
+		if g := b.Groups[m.GroupID]; g != nil && g.Automatic {
+			if autoEligible(i) && i.Account == m.Account && i.Date == m.Date {
+				continue
+			}
+			if err := c.releaseAutomatic(b, ref, m, g); err != nil {
+				return err
+			}
+			m, decided = b.Members[ref]
+		}
 		if i == nil && old != nil && old.Date == date && len(moved[ref]) > 0 && !c.deleted[ref] {
 			if err := c.remap(b, ref, old, final, moved[ref], sources); err != nil {
 				return err
@@ -314,6 +362,7 @@ func (c *changes) reconcileDay(date string, b *review.Book, final map[string]*It
 		if len(members) < 2 {
 			status = review.Dissolved
 			for _, ref := range members {
+				c.released = append(c.released, ref)
 				if err := review.KeepSingle(c.ctx, c.tx, ref); err != nil {
 					return err
 				}

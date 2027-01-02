@@ -147,3 +147,26 @@ func OriginalReviews(ctx context.Context, tx *sql.Tx, date string) (map[string]R
 	}
 	return out, rows.Err()
 }
+
+// UngroupedExits finds multi-lot candidates on upgrade and archive corrections.
+// Exclude existing owners so they do not trigger per-exit reads.
+func UngroupedExits(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT t.ibkr_close_id FROM trades t
+ JOIN ibkr_close_accounts a ON a.close_id=t.ibkr_close_id
+ LEFT JOIN review_group_members m ON m.is_closing=1 AND m.ref_id=t.ibkr_close_id
+ WHERE t.ibkr_close_id<>'' AND m.group_id IS NULL
+ GROUP BY t.ibkr_close_id HAVING COUNT(*)>1 ORDER BY t.ibkr_close_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var refs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		refs = append(refs, "close:"+id)
+	}
+	return refs, rows.Err()
+}

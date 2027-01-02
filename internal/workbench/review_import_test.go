@@ -94,7 +94,7 @@ func checkReviewLotUpgrade(t *testing.T, n int, moved bool) {
 			t.Fatal(d)
 		}
 		other := getReviewDay(t, s, "2026-03-03")
-		if len(other.Items) != 1 || len(other.Singles) != 1 || other.Items[0].Kept || len(other.Items[0].Rows) != 2 || len(other.Pending) != 0 {
+		if len(other.Items) != 1 || len(other.Singles) != 0 || len(other.Groups) != 1 || !other.Groups[0].Automatic || len(other.Groups[0].LotIDs) != 2 || other.Items[0].Kept || len(other.Items[0].Rows) != 2 || len(other.Pending) != 0 {
 			t.Fatal(other)
 		}
 	} else if len(d.Groups) != 1 || len(d.Groups[0].Members) != n || *d.Groups[0].Net != 100 || d.Groups[0].Note != "升级保留" || len(d.Pending) != 0 {

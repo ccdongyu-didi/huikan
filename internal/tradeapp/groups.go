@@ -67,6 +67,15 @@ func (s Service) Edit(ctx context.Context, req Edit) (*review.Group, error) {
 		if err := req.GroupPatch.Apply(&updated); err != nil {
 			return Invalid(err.Error())
 		}
+		if g.Automatic && (req.Note != nil || req.Rating != nil || req.Tags != nil) {
+			change, err := req.Patch.Normalize()
+			if err != nil {
+				return Invalid(err.Error())
+			}
+			if err = change.Apply(ctx, tx, review.Ref(g.Members[0])); err != nil {
+				return err
+			}
+		}
 		if !reflect.DeepEqual(*g, updated) {
 			if err := review.SaveGroup(ctx, tx, &updated); err != nil {
 				return err
@@ -135,14 +144,38 @@ func (s Service) Adjust(ctx context.Context, req Adjustment) (Receipt, error) {
 		if err != nil {
 			return err
 		}
+		// A day snapshot also holds evidence from other accounts and dates.
+		// Only a released exit from this adjustment may regain an auto group.
+		released := map[string]*Item{}
+		for _, g := range source {
+			for _, ref := range g.Members {
+				released[ref] = d.byRef[ref]
+			}
+		}
+		for _, refs := range [][]string{req.Keep, req.Restore} {
+			for _, ref := range refs {
+				released[ref] = d.byRef[ref]
+			}
+		}
+		if err = bindAutomatic(ctx, tx, key, released, nil); err != nil {
+			return err
+		}
 		latest, err := s.snapshot(ctx, tx, key, req.Scope, WithDates)
 		if err != nil {
 			return err
+		}
+		for ref := range released {
+			if m, ok := latest.book.Members[ref]; ok && m.GroupID != "" {
+				affected[m.GroupID] = true
+			}
 		}
 		res.Scope = latest.Scope
 		res.Groups = []Expected{}
 		for _, id := range keys(affected) {
 			g := latest.book.Groups[id]
+			if g == nil && source[id] != nil && source[id].Automatic {
+				continue
+			}
 			if g == nil {
 				return review.ErrStale
 			}
@@ -158,7 +191,12 @@ func (d *snapshot) adjust(ctx context.Context, tx *sql.Tx, r Adjustment, source 
 		return Invalid("请选择要调整的平仓")
 	}
 	if r.Suggestion != "" {
-		if len(source) != 0 || len(r.Groups) != 1 || r.Groups[0].ID != "" || len(r.Keep)+len(r.Restore)+len(r.Resolve) != 0 {
+		for _, g := range source {
+			if !g.Automatic {
+				return Invalid("接受建议时不能调整人工组")
+			}
+		}
+		if len(r.Groups) != 1 || r.Groups[0].ID != "" || len(r.Keep)+len(r.Restore)+len(r.Resolve) != 0 {
 			return Invalid("接受建议时不能夹带其他调整")
 		}
 		if !slices.ContainsFunc(d.Suggestions, func(s Suggestion) bool { return s.ID == r.Suggestion && sameSet(s.Members, r.Groups[0].Members) }) {
@@ -209,7 +247,7 @@ func (d *snapshot) adjust(ctx context.Context, tx *sql.Tx, r Adjustment, source 
 			return Invalid("每组至少两笔整笔平仓")
 		}
 		g := source[dest.ID]
-		if dest.ID != "" && (g == nil || retained[dest.ID]) {
+		if dest.ID != "" && (g == nil || g.Automatic || retained[dest.ID]) {
 			return Invalid("保留的组必须来自完整原组")
 		}
 		var account string

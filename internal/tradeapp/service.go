@@ -54,8 +54,9 @@ type Reader func(ctx context.Context, tx *sql.Tx, date string, refs, rows []stri
 // Service is bound to the authenticated workspace. Read uses the caller's
 // transaction and does not open a second connection or perform any remote work.
 type Service struct {
-	DB   *sql.DB
-	Read Reader
+	DB        *sql.DB
+	Read      Reader
+	Ungrouped func(context.Context, *sql.Tx) ([]string, error)
 }
 
 func keys[V any](m map[string]V) []string {

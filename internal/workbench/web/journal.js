@@ -169,7 +169,7 @@ function setupJournal({
           ),
         ].join("\n")
       : trade.note || "");
-  const contract = (t) => t.group ? t.members.length + " 次平仓" :
+  const contract = (t) => t.group?.automatic ? "自动分组 · " + t.lots.length + " 个批次" : t.group ? t.members.length + " 次平仓" :
     hasOptionDetails(t) ? `${t.strike} ${t.optionType === "put" ? "Put" : "Call"}` : "旧版记录";
   const pnlText = (value) =>
     value == null ? "—" : (value >= 0.005 ? "+" : "") + money(Math.abs(value) < 0.005 ? 0 : value);
@@ -400,6 +400,7 @@ function setupJournal({
     $("#log-fills").innerHTML = details(t);
   }
   function details(t) {
+    if (t.group?.automatic) return details(t.members[0]);
     if (t.group) return t.members.map(m => `
       <details class="unit-detail"><summary>${esc(m.asset)} ${esc(contract(m))} · ${m.side === "long" ? "买入" : "卖出"} ${m.quantity} 张
         ${revealed ? " · " + pnlText(calcPnl(m)) : ""}</summary>

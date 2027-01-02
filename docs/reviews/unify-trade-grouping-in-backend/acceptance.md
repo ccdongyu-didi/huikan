@@ -18,7 +18,7 @@
 
 | 场景 | 检查结果与主要用例 |
 | --- | --- |
-| G01 | 同一平仓的 2 张和 3 张批次共用一个引用，张数 5。`TestTransactionMetrics`、`TestProjection` |
+| G01 | 同一平仓的 2 张和 3 张批次共用一个引用，张数 5。自动组只有一次平仓和一个交易键。`TestTransactionMetrics`、`TestAutomaticGroup`、`TestAutomaticGroupUpgrade` |
 | G02 | 共享开仓的三次退出在确认前各自独立，重复读取与预览不创建组。`TestReviewReadOnly`、`TestReviewGroupFlow` |
 | G03 | 一组加 C4 共两笔，C1 的两批归属相同。每个批次恰好出现一次。`TestProjection`、`TestTradeProjectionBrowser` |
 | G04 | 以美东平仓日为边界。跨合约可手动确认，跨日、跨账户、来源冲突被拒绝。`TestReviewDateEvidence`、`TestReviewScopeAndDelete` |
@@ -26,7 +26,7 @@
 | G06 | 一次平仓和分两次平仓后合组的开仓均价均为 1.60，平仓均价 3.00，净额 +700。不同开仓日的持有天数为空。`TestSplitExitMetrics` |
 | G07 | +201 与 −101 汇成 +100，另一个券商零值保持 0。再加入一笔不完整平仓后组净额未知，小计 +100。`TestTransactionMetrics`、`TestSplitExitMetrics` |
 | G08 | 日志只翻到一组，日历两笔、一笔未评。整组搜成员、只看分组、跨页和返回位置均有浏览器回归。`TestReviewGroupsBrowser` |
-| G09 | 组与原平仓分别保存评级、标签和笔记。迟到写入和同名重建受原身份保护。`TestTradeRating`、`TestJournalBrowser`、`TestReviewIdentityBrowser` |
+| G09 | 人工组与原平仓分别保存评级、标签和笔记。自动组与原平仓共用复盘。迟到写入和同名重建受原身份保护。`TestTradeRating`、`TestJournalBrowser`、`TestReviewIdentityBrowser` |
 | G10 | 导入和回撤只保留命中平仓。预览回滚、归属不明及费用缺口单独检查。`TestTradeView`、`TestIBKRBatchImport`、`TestTradeStatisticsAndDrawdown` |
 | G11 | 对话的精确结果需本轮凭据，排序保持。局部交易在列表、卡片、切图和「这笔呢」中都不扩大。`TestAgentTradeReceipt`、`TestTradeProjectionBrowser` |
 | G12 | 全景两笔，买 2 卖 7 张。聚焦 G1 卖 5 张，展开三次平仓。共享开仓按实际匹配数量分配。`TestChartProjection`、`TestReviewGroupsBrowser` |
@@ -43,6 +43,19 @@
 - `workbench-agent` 与 `agent-tool-composition` 共用后端交易查询。亏损榜中 −30 排在 −200 与 +180 合成的 −20 之前。QQQ +100 与 SPY Short Put −50 合组后，全组盈利 +50，限定 SPY Short Put 后为 −50。本地、模型替身及离线适配都核对同一范围。模型通信使用替身，未向外部模型发送交易。
 - `agent-chat-trade-cards` 按原问题、会话和空间签发一次保存凭据。查询、页面动作、保存与重开分别验证。跨用户、改问题、错序、过期、改成员、篡改金额和重复保存被拒绝。只改组评仍可打开。成员变化或删除后同名重建，即使净额相同也要求重查。
 - `overview-account-performance` 的账户曲线独立于交易统计。按标的和方向统计时不把每个分类的笔数相加。不同开仓日不能推测唯一入场 VIX。
+
+## 同次平仓自动建组
+
+测试以同账户的两次开仓和两次平仓为例。第一次平仓匹配两批，第二次匹配一批。两笔先后贡献 +100 和 −150 美元，净额合计 −50 美元。
+
+| 操作 | 预期 | 回归用例 |
+| --- | --- | --- |
+| 导入、重导、升级已有库 | 一自动组、一单笔，重复执行保持原编号、笔记、评级和归属版本 | `TestAutomaticGroup`、`TestMySQLAutomaticGroup`、`TestAutomaticGroupUpgrade` |
+| 预览或中途写组失败 | 交易、成员、组、导入历史一起回滚 | `TestAutomaticGroupRollback`、`TestAutomaticGroup` |
+| 日期冲突后只修正归档，随后确认同日建议 | 提交时恢复自动组，无需重启。确认建议后一个人工组直接含三批 | `TestAutomaticGroupSuggestion` |
+| 人工合并、解散、关闭和重新启用分组 | 合并后仅一笔 −50 美元。解散后自动组及复盘恢复。关闭开关时按原平仓显示两笔 | `TestAutomaticGroup`、`TestTradeViewRestartAndRollback` |
+| 已平仓、日志、整理分组、默认 CSV | 「只看分组」只筛出自动组，展开两批。写笔记并评级，合并后解散，刷新后保留原键及复盘 | `TestAutomaticGroupBrowser` |
+| 自动组与独立平仓共用开仓 | 原开仓在选择器中出现一次，交易明细按匹配量分配，保留组键和原始链路 | `TestAutomaticGroupChartSharedOpening`、`TestChainBrowser` |
 
 ## 性能与回退
 

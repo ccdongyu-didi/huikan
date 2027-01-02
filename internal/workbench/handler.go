@@ -14,7 +14,11 @@ import (
 )
 
 func initializeReview(db *sql.DB) error {
-	return review.Initialize(context.Background(), db, ingestion.IndexReviewBatch)
+	ctx := context.Background()
+	if err := review.Initialize(ctx, db, ingestion.IndexReviewBatch); err != nil {
+		return err
+	}
+	return (&service{db: db}).trading().InitializeAutomatic(ctx)
 }
 
 func newAdminService(db *sql.DB) *service { return &service{db: db, intake: ingestion.NewAdmin(db)} }

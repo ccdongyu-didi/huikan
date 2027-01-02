@@ -26,7 +26,9 @@ func (s *service) groupedTradeSnapshot(ctx context.Context) ([]ratedTrade, []*re
 	}
 	if len(groups) > 0 {
 		dates := make(map[string]string, len(trades))
+		lotIDs := map[string][]string{}
 		for _, row := range trades {
+			lotIDs[row.ClosingKey] = append(lotIDs[row.ClosingKey], row.ID)
 			if old, ok := dates[row.ClosingKey]; ok && old != row.Date {
 				dates[row.ClosingKey] = ""
 			} else {
@@ -34,11 +36,12 @@ func (s *service) groupedTradeSnapshot(ctx context.Context) ([]ratedTrade, []*re
 			}
 		}
 		for _, g := range groups {
-			if len(g.Members) < 2 {
+			if !g.ValidSize() {
 				return nil, nil, review.ErrStale
 			}
 			for _, ref := range g.Members {
-				if dates[ref] != g.Date {
+				g.LotIDs = append(g.LotIDs, lotIDs[ref]...)
+				if dates[ref] != g.Date || g.Automatic && len(g.LotIDs) < 2 {
 					return nil, nil, review.ErrStale
 				}
 			}

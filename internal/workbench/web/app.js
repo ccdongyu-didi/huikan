@@ -73,6 +73,10 @@
           } else if (t.kind === "group" && (t.group || t.partial)) {
             const group = t.group || {members:t.closingRefs, date:t.date, note:"", tags:[]};
             const lots = members.flatMap(m => m.lots || [m]);
+            if (t.group && group.lotIds) {
+              const ids = new Set(group.lotIds);
+              if (ids.size !== lots.length || group.lotIds.length !== lots.length || !lots.every(l => ids.has(l.id))) invalid();
+            }
             row = {...metrics(t), group, id:t.key, closingKey:t.key, members, lots,
               reviewNote:group.note, note:group.note, tags:group.tags || [],
               tradeTarget:JSON.stringify([t.key,t.closingRefs,lots.map(l => l.tradeTarget)])};
@@ -405,6 +409,8 @@
         $("#trade-rows").innerHTML = page.map(t => {
           if (!t.group) return closing(t);
           const expanded = expandedGroups.has(t.closingKey);
+          if (t.group.automatic) return renderGroupRow(t, expanded) +
+            (expanded ? t.lots.map(lot => renderTradeRow(lot, true)).join("") : "");
           return renderGroupRow(t, expanded) + (expanded ? t.members.map(m => t.partial ? `<tr class="unit-member"><td colspan="9">${escapeHTML(m.asset)} · ${escapeHTML(m.expiration)} · ${m.quantity} 张</td><td>${m.netPnL==null?"—":signedCash(m.netPnL)}</td><td colspan="3"></td></tr>` : closing(m,true)).join("") : "");
         }).join("");
         groups?.showPicks();
@@ -560,11 +566,11 @@
         const chartable = t.members.some(m => hasOptionDetails(m) && spySymbolPattern.test(m.asset.toUpperCase()));
         return `<tr class="trade-summary unit-row" data-review-row="${key}" data-expand-group="${key}" tabindex="-1">
           <td><input type="checkbox" class="rg-check" data-pick-group="${escapeHTML(t.group.id)}" aria-label="选择整组 ${name}">
-            <span class="rg-symbol">组</span> <b class="unit-title">${name}</b>
+            <span class="rg-symbol">组</span> <b class="unit-title">${name}</b>${t.group.automatic ? ' <span class="asset-market">同次平仓 · 自动分组</span>' : ""}
             <button type="button" class="trade-log" data-log-key="${key}">日志</button>
             ${chartable ? '<button type="button" class="trade-chart" data-chart-key="'+key+'">买卖点 ↗</button>' : ""}
             <span class="asset-market">${escapeHTML(t.asset)} · ${escapeHTML(label)}</span>
-            <button type="button" class="trade-expand" data-unit-toggle aria-expanded="${expanded}">${expanded ? "收起" : "展开"} ${t.members.length} 次平仓</button>
+            <button type="button" class="trade-expand" data-unit-toggle aria-expanded="${expanded}">${expanded ? "收起" : "展开"} ${t.group.automatic ? t.lots.length + " 个批次" : t.members.length + " 次平仓"}</button>
             <button type="button" class="trade-log" data-manage-group="${key}">调整分组</button></td>
           <td>${renderRating(t, t.closingKey)}</td>
           <td>${renderTradeTags(t)}</td>
@@ -690,7 +696,7 @@
         const headers = ["标的", "记录类型", "期权类型", "行权价 USD", "到期日", "持仓方向", "开仓日期", "平仓日期", "持有天数", "入场权利金", "出场权利金", "合约张数", "合约乘数", "手续费", "净盈亏 USD", "复盘笔记", "执行评级", "需要改进", "值得重复", "原始批次备注"];
         if (!raw) headers.push("交易标识","组名","范围","平仓次数","合约数","未知平仓数","已知小计 USD");
         const rows = records.map((trade) => [
-          trade.asset, trade.group ? "分组交易" : hasOptionDetails(trade) ? "单腿美股期权" : "旧版记录（币种未知）",
+          trade.asset, trade.group?.automatic ? "自动分组" : trade.group ? "分组交易" : hasOptionDetails(trade) ? "单腿美股期权" : "旧版记录（币种未知）",
           trade.optionType === "put" ? "看跌 Put" : trade.optionType === "call" ? "看涨 Call" : "",
           trade.strike || "", trade.expiration || "",
           !trade.side ? "" : trade.side === "long" ? "买入期权" : "卖出期权",
@@ -2847,12 +2853,16 @@
       $("#spy-prev-step").onclick = () => stepSPYReview(-1);
       $("#spy-next-step").onclick = () => stepSPYReview(1);
 
+      function singleExitFocus() {
+        return !!agentFocus && (!agentFocus.group || agentFocus.group.group.automatic);
+      }
+
       function updateSPYReview() {
         const focus = chain.active;
         $("#spy-review").hidden = !focus && !spyTimeAxis;
         if ($("#spy-review").hidden) return;
         const steps = spySteps();
-        const labels = focus ? ["上一步","下一步"] : agentFocus && !agentFocus.group
+        const labels = focus ? ["上一步","下一步"] : singleExitFocus()
           ? ["上一个开平仓点","下一个开平仓点"] : ["上一成交日","下一成交日"];
         const buttons = [$("#spy-prev-step"),$("#spy-next-step")];
         buttons.forEach((button,i) => {
@@ -2879,7 +2889,7 @@
         } else {
           const day = spyDays.get(date);
           if (!day) note = "当日无符合条件的成交";
-          else if (agentFocus && !agentFocus.group) {
+          else if (singleExitFocus()) {
             const fills = day[selectedSPYSide];
             const fill = fills.values().next().value;
             const action = (selectedSPYSide === "buy" ? "买入" : "卖出") + (fill.isOpen ? "开仓" : "平仓");
@@ -2909,7 +2919,7 @@
         selectedSPYDay = date;
         selectedSPYSide = "";
         const day = spyDays.get(date);
-        if (agentFocus && !agentFocus.group && !chain.active && day) {
+        if (singleExitFocus() && !chain.active && day) {
           selectedSPYSide = day[side]?.length ? side : spyTimeAxis?.targets.find(t => t.date === date)?.side;
         }
         const dateSelect = $("#spy-trade-day");
@@ -2963,7 +2973,7 @@
           const row = document.createElement("li");
           if (first.unit) row.dataset.spyGroup = key;
           const title = first.unit
-            ? `<span class="rg-symbol">组</span> <b>${escapeHTML(first.unit.title)}</b> · ${first.unit.members.length} 次平仓`
+            ? `<span class="rg-symbol">组</span> <b>${escapeHTML(first.unit.title)}</b> · ${first.unit.group.automatic ? "自动分组 · " + first.unit.lots.length + " 个批次" : first.unit.members.length + " 次平仓"}`
             : `<b>${escapeHTML(first.asset)} ${first.strike} ${first.optionType === "put" ? "Put" : "Call"}</b> · ${escapeHTML(first.expiration)} 到期`;
           row.innerHTML = `<details><summary>${title} · 当日明细</summary><ul></ul></details>
             <button class="trade-log" type="button">查看日志</button>`;
@@ -3273,7 +3283,7 @@
           ${width > spyRenderedWidth ? `<rect x="0" y="${top - 8}" width="${layout.axis}" height="${bottom - top + 16}" fill="var(--paper)"/>` : ""}
           ${priceLabels}
         </g>`;
-        const targets = chain.active ? [] : spyTargets(tradeDates, spyDays, !!agentFocus && !agentFocus.group);
+        const targets = chain.active ? [] : spyTargets(tradeDates, spyDays, singleExitFocus());
         spyTimeAxis = { candles, layout, targets };
         // Replacing the SVG removes its focused child. Keep key input local to the chart.
         if (chart.contains(document.activeElement) && document.activeElement !== chart) {
@@ -3364,7 +3374,12 @@
         if (dot && !chain.active && !agentFocus) {
           const fills=spyDays.get(dot.dataset.spyDay)?.[dot.dataset.side];
           if (fills) {
-            const matching = (fills.markers[dot.dataset.position]?.targets || []).map(i=>fills[i]);
+            const matching = (fills.markers[dot.dataset.position]?.targets || []).map(i=>{
+              const fill = fills[i];
+              // Automatic groups have a single broker chain. Keep their group
+              // on the daily detail, and open that chain from the marker.
+              return fill.unit?.group.automatic ? {...fill,unit:undefined} : fill;
+            });
             if (matching.some(f => f.unit)) selectSPYDay(dot.dataset.spyDay, false);
             chain.choose(matching,dot);
           }
@@ -3662,6 +3677,7 @@
         }
         if (index < 0) throw Error("未找到交易");
         const parent = units?.byMember.get(key);
+        if (parent?.automatic) key = "group:" + parent.id;
         if (parent) expandedGroups.add("group:" + parent.id);
         tradePage = Math.floor(index / Number($("#trade-page-size").value)) + 1;
         renderTrades();
@@ -3683,7 +3699,7 @@
         if (!t) return;
         const amount = t.netPnL == null ? (t.knownNetPnL == null ? "盈亏未知" : "已知小计 " + signedCash(t.knownNetPnL)) : (t.partial ? "范围内净盈亏 " : "整组净盈亏 ") + signedCash(t.netPnL);
         header.innerHTML = `<strong><span class="rg-symbol">组</span>${escapeHTML(t.title)}</strong>
-          <span>1 笔交易 · ${t.members.length} 次平仓 · ${amount}</span>
+          <span>1 笔交易 · ${t.group.automatic ? "自动分组 · " + t.lots.length + " 个批次" : t.members.length + " 次平仓"} · ${amount}</span>
           ${symbols.length > 1 ? "按标的看图 " + symbols.map(s => `<button data-symbol="${s}" aria-pressed="${s===spySymbol}">${s}</button>`).join("") : ""}
           <button data-journal>查看日志 ↗</button>`;
         header.querySelector("[data-journal]").hidden = !!t.partial;
@@ -3715,7 +3731,7 @@
         const start = span > 366 ? shift(end,-366) : shift(first,-pad);
         const limited = currentView==="trades" && !!(ibkrBatchClosings || drawdownTradeRange && !drawdownTradeRange.keys);
         const focus = {key, group, reply, limited, clipped: span > 366, recheck:reply?.recheck};
-        $("#chain-expand").hidden = !!group || limited;
+        $("#chain-expand").hidden = (!!group && !group.group.automatic) || limited;
         agentFocus = focus;
         spySymbol = points[0].symbol;
         spySymbols.add(spySymbol);

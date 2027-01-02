@@ -15,7 +15,7 @@ import (
 )
 
 func (s *service) trading() tradeapp.Service {
-	return tradeapp.Service{DB: s.db, Read: s.reviewItems}
+	return tradeapp.Service{DB: s.db, Read: s.reviewItems, Ungrouped: query.UngroupedExits}
 }
 
 func (s *service) reviewItems(ctx context.Context, tx *sql.Tx, date string, refs, rows []string, mode tradeapp.ReadMode) (map[string]*tradeapp.Item, error) {

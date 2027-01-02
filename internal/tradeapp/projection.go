@@ -135,11 +135,14 @@ func NewBook(facts []Fact, groups []*review.Group) (*Book, error) {
 		b.Closings[ref] = row
 	}
 	ids := map[string]bool{}
-	for _, g := range groups {
+	for _, saved := range groups {
+		group := *saved
+		g := &group
+		g.LotIDs = nil
 		if g.Status != review.Active {
 			continue
 		}
-		if g.ID == "" || ids[g.ID] || len(g.Members) < 2 {
+		if g.ID == "" || ids[g.ID] || !g.ValidSize() {
 			return nil, review.ErrStale
 		}
 		ids[g.ID] = true
@@ -148,6 +151,10 @@ func NewBook(facts []Fact, groups []*review.Group) (*Book, error) {
 			if c == nil || b.groups[ref] != nil || c.Date != g.Date || g.Account != c.Account || strings.HasPrefix(ref, "close:") != (g.Account != "") {
 				return nil, review.ErrStale
 			}
+			if g.Automatic && len(c.LotIDs) < 2 {
+				return nil, review.ErrStale
+			}
+			g.LotIDs = append(g.LotIDs, c.LotIDs...)
 			b.groups[ref] = g
 		}
 	}
@@ -195,11 +202,7 @@ func (b *Book) Select(f Filter) []*Transaction {
 	result := out[:0]
 	for _, u := range out {
 		c := u.Members[0]
-		if len(u.Members) == 1 {
-			u.Metrics = b.Closings[c.Ref].Values
-		} else {
-			u.Metrics = ledger.TransactionMetrics(u.Members)
-		}
+		u.Metrics = ledger.TransactionMetrics(u.Members)
 		if f.Result != "" && (u.Net == nil || !(f.Result == "win" && *u.Net > 0 || f.Result == "loss" && *u.Net < 0 || f.Result == "flat" && *u.Net == 0)) {
 			continue
 		}

@@ -23,7 +23,14 @@ func (s Service) PatchReview(ctx context.Context, id, expected string, change re
 				return err
 			}
 		}
-		return change.Apply(ctx, tx, review.ReferenceFor(id, closeID))
+		ref := review.ReferenceFor(id, closeID)
+		if err := change.Apply(ctx, tx, ref); err != nil {
+			return err
+		}
+		if closeID != "" {
+			return review.RefreshAutomaticMarks(ctx, tx, ref.Key())
+		}
+		return nil
 	})
 }
 

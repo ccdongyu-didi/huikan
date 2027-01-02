@@ -55,8 +55,8 @@
 | `closing_notes` | ref_id | Review | review/store | query/closings。按券商平仓 ID 保存整笔笔记，保留原始批次备注。手工记录仍使用 trades.note |
 | `trade_ratings` | is_closing, ref_id | Review | review/store | query/closings。评级绑定整笔平仓或手工交易 |
 | `trade_tags` | is_closing, ref_id | Review | review/store | query/closings。标签与评级共用引用，删除最后一个批次才清理 |
-| `review_groups` | id | Review | review/groups | 组评和版本、暂停状态、解散后只读历史。账户为空表示手工范围 |
-| `review_group_members` | is_closing, ref_id | Review | review/groups | 按整笔唯一归属，空 group_id 表示明确保持单笔 |
+| `review_groups` | id | Review | review/groups | 自动组、人工组、组评和版本、暂停状态、解散后只读历史。账户为空表示手工范围 |
+| `review_group_members` | is_closing, ref_id | Review | review/groups | 按整笔唯一归属，自动组绑定一次多批次平仓，空 group_id 表示明确保持单笔 |
 | `review_group_pending` | id | Review | review/groups | 改日说明、换键和证据冲突。保留原单笔内容，隔离失效标记 |
 | `review_group_state` | scope_key | Review | review/state | 运行期固定锁、行身份、日期版本和归档补建进度。建表时不写数据 |
 | `review_preferences` | id=1 | Review | 未发现常规写入 | 旧复盘偏好，保留历史，不自动转入 Agent 记忆 |

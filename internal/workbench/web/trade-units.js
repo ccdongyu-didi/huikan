@@ -15,9 +15,9 @@ function createTradeUnits({ keyOf, request, live }) {
     byID.clear();
     byMember.clear();
     for (const g of groups) {
-      if (g.status !== "active" || g.members.length < 2) continue;
+      if (g.status !== "active" || (g.automatic ? g.members.length !== 1 || !(g.lotIds?.length >= 2) : g.members.length < 2)) throw stale();
       const old = previous.get(g.id);
-      const current = old && sameMembers(old.members,g.members) && old.reviewVersion===g.reviewVersion ? old : g;
+      const current = old && sameMembers(old.members,g.members) && sameMembers(old.lotIds || [],g.lotIds || []) && old.reviewVersion===g.reviewVersion ? old : g;
       byID.set(g.id, current);
       for (const ref of g.members) byMember.set(ref, current);
     }

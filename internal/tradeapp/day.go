@@ -115,7 +115,7 @@ func (s Service) snapshot(ctx context.Context, tx *sql.Tx, key string, scope Sco
 	}
 	for _, id := range keys(b.Groups) {
 		g := b.Groups[id]
-		if err = enc.Encode([]string{g.ID, g.Date, g.Account, g.Status}); err != nil {
+		if err = enc.Encode([]any{g.ID, g.Date, g.Account, g.Status, g.Automatic, g.Kept}); err != nil {
 			return nil, err
 		}
 		if !scope.accepts(g.Account) {
@@ -133,9 +133,12 @@ func (s Service) snapshot(ctx context.Context, tx *sql.Tx, key string, scope Sco
 				if item == nil || !item.eligible() || item.Account != g.Account || item.Date != g.Date {
 					return nil, review.ErrStale
 				}
+				for _, lot := range item.Lots {
+					g.LotIDs = append(g.LotIDs, lot.ID)
+				}
 				list = append(list, item.ReviewClosing)
 			}
-			if len(list) < 2 {
+			if !g.ValidSize() || len(g.LotIDs) < 2 {
 				return nil, review.ErrStale
 			}
 			snap.Groups = append(snap.Groups, Summary{g, ledger.TransactionMetrics(list).ReviewTotals})
@@ -188,6 +191,9 @@ func (s Service) snapshot(ctx context.Context, tx *sql.Tx, key string, scope Sco
 		}
 		m, ok := b.Members[ref]
 		i.GroupID, i.Kept = m.GroupID, ok && m.GroupID == ""
+		if g := b.Groups[m.GroupID]; g != nil && g.Automatic {
+			i.Kept = g.Kept
+		}
 		i.Blocked = !i.eligible() || i.Date != scope.Date
 		if waiting[ref] {
 			i.Reason = "待核对原复盘决定"
@@ -198,10 +204,11 @@ func (s Service) snapshot(ctx context.Context, tx *sql.Tx, key string, scope Sco
 	sort.SliceStable(snap.Items, func(a, b int) bool { return itemLess(snap.Items[a], snap.Items[b]) })
 	cycles := map[string][]string{}
 	for _, i := range snap.Items {
-		if i.GroupID != "" {
+		if i.GroupID == "" {
+			snap.Singles = append(snap.Singles, i.Ref)
+		} else if g := b.Groups[i.GroupID]; g == nil || !g.Automatic {
 			continue
 		}
-		snap.Singles = append(snap.Singles, i.Ref)
 		if i.Source == "broker_verified" && i.Cycle != "" && !i.Kept && !i.Blocked && !waiting[i.Ref] {
 			cycles[i.Cycle] = append(cycles[i.Cycle], i.Ref)
 		}

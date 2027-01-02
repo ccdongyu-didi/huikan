@@ -25,7 +25,7 @@ App 在启动前核对恢复状态。Identity 独占系统库调度索引与恢�
 | [Workspace](../internal/workspace/) | 成员库绑定、游客库、服务生命周期、demo_seed | 校验成员随机标识，按库缓存服务，在事务内初始化示例。仅游客库随交易日更新，调用 Risk 设置模拟底线 | member.go 分别维护游客和成员白名单，连接工厂由 app 注入 |
 | [交易账本](../internal/ledger/) | 成交、配对批次、平仓事实、已实现盈亏 | 交易校验与写入、FIFO、冲突处理、批次聚合、平仓引用与盈亏 | server.go 处理交易写入 |
 | [交易复盘](../internal/review/) | 券商整笔笔记、评级、标签、组评、成员决定和待核对记录 | 校验复盘、保存或清理决定、锁定空间、记录版本和索引进度 | server.go 与 review_groups.go 负责 HTTP 解码和错误映射 |
-| [交易操作](../internal/tradeapp/) | 逐笔修改、当日归属和导入前后的一致性 | 复核交易写入目标、整组调整及组评版本，协调 Ledger 和 Review 在同一事务写入 | review_facts.go 绑定当前库的整笔查询和券商证据，server.go 的 ingest 将导入回调接入同一事务 |
+| [交易操作](../internal/tradeapp/) | 逐笔修改、当日归属和导入前后的一致性 | 维护同次平仓自动组、复核交易写入目标、整组调整及组评版本，协调 Ledger 和 Review 在同一事务写入 | review_facts.go 绑定当前库的整笔查询和券商证据，server.go 的 ingest 将导入回调接入同一事务 |
 | [持仓](../internal/positions/) | 日终快照与合约事实，包括 pmcc_position_days | 按账户及报表日存取快照、合约事实合并、冲突与日终估值 | positions.go 处理 HTTP |
 | [账户表现](../internal/account/) | 分账户和币种的净值、资金流、调整后权益 | 账户币种列表、事务内单日净值、资金流存取、币种校验、资金调整序列 | ibkr_drawdown.go 关联回撤与交易 |
 | [风险](../internal/risk/) | 预算配置、回撤预警、压力情景、模拟调仓 | 预算底线写入、回撤预警、持仓组合、压力曲线、热力图、固定情景与日期回退 | risk.go、stress.go、risk_budget.go 处理 HTTP 与依赖装配，web/sizing.js 模拟调仓 |

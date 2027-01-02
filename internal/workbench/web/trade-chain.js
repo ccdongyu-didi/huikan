@@ -57,9 +57,11 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     notice();
   }
   const ordered = rows => [...rows].sort((a,b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const exitKey = focus => focus?.group?.group?.automatic ? focus.group.closingRefs[0] : focus?.key;
   function expand() {
     if (source()?.limited || source()?.group?.partial) return notice("请先清除范围限定，再查看完整链路。");
-    const row = ordered(trades().filter(t => keyOf(t) === source()?.key))[0];
+    const closingKey = exitKey(source());
+    const row = ordered(trades().filter(t => keyOf(t) === closingKey))[0];
     if (row) choose([{...row,isOpen:false}],$("#chain-expand"));
     else expire();
   }
@@ -92,9 +94,10 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     if (!expected.every(matches)) return false;
     if (original) {
       // The single-closing entry always expands from its own close.
-      const closing = closings.find(c => c.key === original.key);
-      if (!closing || readClosing(original.key)?.netPnL == null || fill.isOpen || anchor.closingKey!==original.key ||
-          Math.abs(closing.netRealizedUSD - readClosing(original.key)?.netPnL) >= .005) return false;
+      const key = exitKey(original);
+      const closing = closings.find(c => c.key === key);
+      if (!closing || readClosing(key)?.netPnL == null || fill.isOpen || anchor.closingKey!==key ||
+          Math.abs(closing.netRealizedUSD - readClosing(key)?.netPnL) >= .005) return false;
     }
     return true;
   }
@@ -156,7 +159,7 @@ function createTradeChain({ $, request, esc, money, signed, keyOf, openKeyOf, pn
     $("#chain-title").textContent = option(c);
     const metric = (label,value,style="") => '<div><span>'+label+'</span><strong class="'+style+'">'+esc(value)+'</strong></div>';
     const metrics = [metric(full && s.knownClosings===s.closingCount ? "已实现净盈亏" : s.scope==="record" ? "仅本笔净盈亏" : "已核实小计",cash(s.netRealizedUSD),s.netRealizedUSD>0?"positive":s.netRealizedUSD<0?"negative":"")];
-    if (original) metrics.push(metric("原单笔平仓",cash(data.closings.find(x=>x.key===original.key).netRealizedUSD)));
+    if (original) metrics.push(metric("原单笔平仓",cash(data.closings.find(x=>x.key===exitKey(original)).netRealizedUSD)));
     metrics.push(metric("持有时间",s.days==null?"—":s.days+" 天"),metric("累计开仓 / 平仓",full?s.openedQty+" / "+s.closedQty+" 张":"—"),
       metric("最大 / 剩余持仓",full?s.peakQty+" / "+s.remainingQty+" 张":"—"),metric("操作次数",s.eventCount+" 次"));
     $("#chain-metrics").innerHTML = metrics.join("");

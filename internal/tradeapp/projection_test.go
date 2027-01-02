@@ -150,3 +150,25 @@ func TestChartProjection(t *testing.T) {
 		t.Fatal("stale focus")
 	}
 }
+
+func TestAutomaticGroupChartSharedOpening(t *testing.T) {
+	f, g := sampleBook()
+	g.Automatic, g.Members = true, []string{"close:1"}
+	b, err := NewBook(f, []*review.Group{g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	days, ok := Chart(b.Select(Filter{}), "SPY", "all", "", "", "")
+	if !ok || len(days) != 2 || len(days[0].Items) != 4 || len(days[1].Items) != 4 {
+		t.Fatal(days)
+	}
+	buy := days[0].Buy
+	targets := buy.Markers["long"].Targets
+	if len(targets) != 1 || buy.Fills[targets[0]].ChoiceQuantity != 5 || buy.Quantity != 5 || days[1].Sell.Markers["long"].Count != 4 {
+		t.Fatal("shared opening must be selectable only once", buy)
+	}
+	focused, ok := Chart(b.Select(Filter{}), "SPY", "all", "group:G1", "", "")
+	if !ok || len(focused) != 2 || focused[0].Buy.Quantity != 2 || focused[1].Sell.Quantity != 2 || focused[1].Items[0].Key != "group:G1" {
+		t.Fatal("lost automatic group focus", focused)
+	}
+}

@@ -18,17 +18,29 @@ const (
 )
 
 type Group struct {
-	ID       string   `json:"id"`
-	Date     string   `json:"date"`
-	Account  string   `json:"account"`
-	Status   string   `json:"status"`
-	Name     string   `json:"name"`
-	Note     string   `json:"note"`
-	Rating   string   `json:"rating"`
-	Tags     []Tag    `json:"tags"`
-	Version  int64    `json:"reviewVersion"`
-	Members  []string `json:"members"`
-	ClosedAt string   `json:"closedAt,omitempty"`
+	Automatic bool     `json:"automatic,omitempty"`
+	Kept      bool     `json:"keepSingle,omitempty"`
+	LotIDs    []string `json:"lotIds,omitempty"`
+	ID        string   `json:"id"`
+	Date      string   `json:"date"`
+	Account   string   `json:"account"`
+	Status    string   `json:"status"`
+	Name      string   `json:"name"`
+	Note      string   `json:"note"`
+	Rating    string   `json:"rating"`
+	Tags      []Tag    `json:"tags"`
+	Version   int64    `json:"reviewVersion"`
+	Members   []string `json:"members"`
+	ClosedAt  string   `json:"closedAt,omitempty"`
+}
+
+// Members identify indivisible exits. LotIDs enumerate the flat membership
+// of the transaction, never another group or a computed subtotal.
+func (g *Group) ValidSize() bool {
+	if g.Automatic {
+		return len(g.Members) == 1 && strings.HasPrefix(g.Members[0], "close:") && g.Account != ""
+	}
+	return len(g.Members) >= 2
 }
 
 type Member struct{ GroupID, Date, Account string }
@@ -51,11 +63,11 @@ func (r Reference) Key() string {
 	return "trade:" + r.id
 }
 
-// ActiveGroups reads only confirmed groups for the transaction list. Keep the
+// ActiveGroups reads active automatic and confirmed groups for the transaction list. Keep the
 // full texts out of the member query, including for large multi-lot groups.
 func ActiveGroups(ctx context.Context, tx *sql.Tx) ([]*Group, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id,trade_date,account,name,note,rating,tags_json,review_version
- FROM review_groups WHERE status='active' ORDER BY trade_date DESC,id`)
+	rows, err := tx.QueryContext(ctx, `SELECT id,trade_date,account,name,note,rating,tags_json,review_version,status
+ FROM review_groups WHERE status IN ('active','auto','auto_kept') ORDER BY trade_date DESC,id`)
 	if err != nil {
 		return nil, err
 	}
@@ -63,11 +75,12 @@ func ActiveGroups(ctx context.Context, tx *sql.Tx) ([]*Group, error) {
 	groups := []*Group{}
 	byID := make(map[string]*Group)
 	for rows.Next() {
-		g := &Group{Status: Active}
+		g := &Group{}
 		var tags []byte
-		if err := rows.Scan(&g.ID, &g.Date, &g.Account, &g.Name, &g.Note, &g.Rating, &tags, &g.Version); err != nil {
+		if err := rows.Scan(&g.ID, &g.Date, &g.Account, &g.Name, &g.Note, &g.Rating, &tags, &g.Version, &g.Status); err != nil {
 			return nil, err
 		}
+		g.decodeStatus()
 		if err := json.Unmarshal(tags, &g.Tags); err != nil {
 			return nil, err
 		}
@@ -104,7 +117,7 @@ func ActiveGroups(ctx context.Context, tx *sql.Tx) ([]*Group, error) {
 func ReadBook(ctx context.Context, tx *sql.Tx, date string) (*Book, error) {
 	b := &Book{map[string]*Group{}, map[string]Member{}, map[string]*Pending{}}
 	rows, err := tx.QueryContext(ctx, `SELECT id,account,status,name,note,rating,tags_json,review_version,closed_at
- FROM review_groups WHERE trade_date=? ORDER BY id`, date)
+ FROM review_groups WHERE trade_date=? AND status<>'covered' ORDER BY id`, date)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +128,7 @@ func ReadBook(ctx context.Context, tx *sql.Tx, date string) (*Book, error) {
 		if err := rows.Scan(&g.ID, &g.Account, &g.Status, &g.Name, &g.Note, &g.Rating, &tags, &g.Version, &g.ClosedAt); err != nil {
 			return nil, err
 		}
+		g.decodeStatus()
 		if err := json.Unmarshal(tags, &g.Tags); err != nil {
 			return nil, err
 		}
@@ -166,12 +180,18 @@ func SetStatus(ctx context.Context, tx *sql.Tx, g *Group, status string) error {
 	if g.Status == Dissolved {
 		return ErrStale
 	}
+	if g.Automatic {
+		if status != Dissolved {
+			return ErrStale
+		}
+		status = covered
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	closed := ""
 	if status == Dissolved {
 		closed = now
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE review_groups SET status=?,updated_at=?,closed_at=? WHERE id=? AND status=? AND review_version=?`, status, now, closed, g.ID, g.Status, g.Version)
+	res, err := tx.ExecContext(ctx, `UPDATE review_groups SET status=?,updated_at=?,closed_at=? WHERE id=? AND status=? AND review_version=?`, status, now, closed, g.ID, g.storedStatus(), g.Version)
 	if err != nil {
 		return err
 	}
@@ -244,7 +264,7 @@ func SaveGroup(ctx context.Context, tx *sql.Tx, g *Group) error {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE review_groups SET name=?,note=?,rating=?,tags_json=?,updated_at=?,review_version=review_version+1
- WHERE id=? AND review_version=? AND status='active'`, g.Name, g.Note, g.Rating, string(tags), time.Now().UTC().Format(time.RFC3339Nano), g.ID, g.Version)
+ WHERE id=? AND review_version=? AND status=?`, g.Name, g.Note, g.Rating, string(tags), time.Now().UTC().Format(time.RFC3339Nano), g.ID, g.Version, g.storedStatus())
 	if err != nil {
 		return err
 	}

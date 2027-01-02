@@ -31,7 +31,7 @@ function planReviewChange(day, { kind, refs = [], into, suggestion, pending = []
     if (kind === "group" && i.account !== account) throw Error("仅能合并相同账户的交易。手工记录须单独成组。");
     if (kind === "restore" && !i.keepSingle) throw Error("只能对已保持单笔的交易恢复建议。");
   }
-  if (kind === "group") body.groups.push({ ...(into ? { id: into } : {}), members: [...chosen] });
+  if (kind === "group") body.groups.push({ ...(into && !target.automatic ? { id: into } : {}), members: [...chosen] });
   if (kind === "keep") body.keepSingle = [...chosen];
   if (kind === "restore") body.restoreSuggestions = [...chosen];
   for (const g of sources) {
@@ -478,7 +478,7 @@ function setupReviewGroups({
   }
   function row({ key, g, entry, refs }) {
     const name = g ? title(g) : contract(entry);
-    const text = g ? `${entry.members.length} 笔 · ${account(entry)}`
+    const text = g?.automatic ? `自动分组 · ${g.lotIds.length} 个批次 · ${account(entry)}` : g ? `${entry.members.length} 笔 · ${account(entry)}`
       : `${entry.time?.slice(0, 5) || "时间缺失"} · ${direction(entry)}${mixedAccounts ? " · " + account(entry) : ""}`;
     return `<div class="rg-row" data-active="${focus === key}">
       ${picker(refs, name)}
@@ -539,7 +539,7 @@ function setupReviewGroups({
       <div class="rg-inline rg-actions">
         ${button("review", "单笔回放", i.ref)}
         ${chartable(i) ? button("chart", "买卖点 ↗", i.ref) : hint("缺少行情依据")}
-        ${g ? button("detach", "移出组", i.ref) : !i.blocked ? i.keepSingle ? button("restore", "恢复建议", i.ref) : button("keep", "保持单笔", i.ref) : ""}
+        ${g?.automatic ? i.keepSingle ? button("restore", "恢复建议", i.ref) : button("keep", "停止合并建议", i.ref) : g ? button("detach", "移出组", i.ref) : !i.blocked ? i.keepSingle ? button("restore", "恢复建议", i.ref) : button("keep", "保持单笔", i.ref) : ""}
       </div>
     </section>`;
   }
@@ -560,7 +560,7 @@ function setupReviewGroups({
     const d = g && drafts.find(g.id);
     const fields = { ...entry, ...(!d?.stale && d?.changes) };
     el.innerHTML = `<div class="rg-spread rg-item-head">
-      <span>${g ? "组评" : "单笔"} · ${esc(account(entry))}</span>
+      <span>${g?.automatic ? "自动分组 · 同次平仓" : g ? "组评" : "单笔"} · ${esc(account(entry))}</span>
       <div class="rg-inline">
         ${button("prev", icon("prev"), "", "rg-link", 'aria-label="上一项" ' + (!pos ? "disabled" : ""))}
         <span class="num">${pos + 1} / ${list.length}</span>
@@ -569,15 +569,15 @@ function setupReviewGroups({
       ${g ? editor(g, fields, d) : `<h2>${esc(contract(entry))}</h2>
         <div class="rg-single">${marks({ ...entry, note: displayNote(entry) })}
           ${button("review", icon("edit") + "写单笔复盘", entry.ref)}</div>`}
-      <div class="rg-spread rg-subhead"><h3>${g ? "组内平仓 · " + refs.length : "成交明细"}</h3>
+      <div class="rg-spread rg-subhead"><h3>${g?.automatic ? "配对批次 · " + g.lotIds.length : g ? "组内平仓 · " + refs.length : "成交明细"}</h3>
         <div class="rg-inline">
-          ${g ? button("group-chart", "买卖点 ↗", g.id) + button("dissolve", "解散组", g.id) : ""}
+          ${g ? button("group-chart", "买卖点 ↗", g.id) + (g.automatic ? "" : button("dissolve", "解散组", g.id)) : ""}
           ${button("reveal", icon(revealed ? "hide" : "eye") + (revealed ? "隐藏结果" : "看结果"), key, "rg-result-toggle", `aria-pressed="${revealed}"`)}
         </div>
       </div>
       ${revealed && g ? `<div class="rg-sum"><div class="rg-spread"><span>整组净盈亏 · 美元</span>${amount(g.netPnLUSD)}</div>
         ${g.missingCount ? `<p>${g.missingCount} 笔金额未知 · 已知小计 ${quote(g.knownNetPnLUSD)}</p>` : ""}</div>` : ""}
-      ${g ? hint("勾选成员可拆分或移入其他组。组评与单笔复盘分别保存。") : ""}
+      ${g?.automatic ? hint("这几个批次来自同一次平仓，共用一份复盘。勾选后可和其他平仓合并。") : g ? hint("勾选成员可拆分或移入其他组。组评与单笔复盘分别保存。") : ""}
       ${sorted(refs).map(i => member(i, g)).join("")}`;
     syncSelection();
     if (moveFocus) {
@@ -779,10 +779,10 @@ function setupReviewGroups({
         <p>${esc(date)} · 美东平仓日</p>
         ${originals.map(g => `<section><h3>原组 · ${esc(title(g))} · ${esc(account(g))}</h3>
           ${marks(g)}<ul>${listMembers(g.members)}</ul>
-          <strong>${targets.some(t => t.id === g.id) ? paused ? "原组评保留，仍有冲突，继续暂停" : "保留原组评" : "原组评转入只读历史"}</strong></section>`).join("")}
+          <strong>${g.automatic ? "保留同次平仓的复盘和批次归属" : targets.some(t => t.id === g.id) ? paused ? "原组评保留，仍有冲突，继续暂停" : "保留原组评" : "原组评转入只读历史"}</strong></section>`).join("")}
         ${targets.map(t => `<section><h3>${t.id ? "沿用 · " + esc(title(originals.find(g => g.id === t.id))) : "新组 · 空白组评"} · ${t.members.length} 笔</h3>
           ${hint(account(items.get(t.members[0])))}<ul>${listMembers(t.members)}</ul></section>`).join("")}
-        ${kept.length ? `<section><h3>保持单笔 · ${kept.length} 笔</h3><p>保留单笔复盘，停止自动建议。</p>
+        ${kept.length ? `<section><h3>保持单笔 · ${kept.length} 笔</h3><p>保留原复盘，停止跨平仓合并建议。同一次平仓的多个批次仍自动成组。</p>
           <ul>${listMembers(kept)}</ul></section>` : ""}
         ${p.restoreSuggestions?.length ? `<section><h3>重新参与建议</h3><ul>${listMembers(p.restoreSuggestions)}</ul></section>` : ""}
         ${affected.map(m => `<section><h3>${esc(m.reason)}</h3>${c ? hint(conflictDates(m)) : hint("原内容留在复盘历史，不写入当前交易。")}

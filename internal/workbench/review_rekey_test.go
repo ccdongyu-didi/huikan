@@ -8,6 +8,7 @@ import (
 
 	"huikan/internal/ledger"
 	"huikan/internal/review"
+	"huikan/internal/tradeapp"
 )
 
 // A synthetic broker correction supplies the proof explicitly. A matching row
@@ -115,11 +116,12 @@ func TestReviewRekeyDecisions(t *testing.T) {
 			}
 			switch mode {
 			case "many to one":
-				if len(next.Pending) != 2 || len(next.Singles) != 1 || len(next.History) != 1 || !now.Empty() {
+				if len(next.Pending) != 2 || len(next.Singles) != 0 || len(next.Groups) != 1 || !next.Groups[0].Automatic || len(next.History) != 1 || !now.Empty() {
 					t.Fatal(now, next)
 				}
 				dismiss := adjustment(next)
-				dismiss.Keep = next.Singles
+				dismiss.Keep = next.Groups[0].Members
+				dismiss.Source = []tradeapp.Expected{expected(next.Groups[0].Group)}
 				groupCall(t, s, "PUT", dismiss, 400)
 				for _, p := range next.Pending {
 					if p.Previous == nil || p.Ref != "close:new" {
@@ -137,7 +139,7 @@ func TestReviewRekeyDecisions(t *testing.T) {
 					t.Fatal(now, next)
 				}
 			case "occupied":
-				if len(next.Groups) != 0 || len(next.History) != 1 || len(next.Pending) != 1 || len(next.Singles) != 2 || !next.Items[0].Kept || !next.Items[1].Kept {
+				if len(next.Groups) != 1 || !next.Groups[0].Automatic || !next.Groups[0].Kept || len(next.History) != 1 || len(next.Pending) != 1 || len(next.Singles) != 1 || !next.Items[0].Kept || !next.Items[1].Kept {
 					t.Fatal(now, next)
 				}
 			default:

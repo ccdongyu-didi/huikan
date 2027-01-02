@@ -31,12 +31,15 @@
 
 ### 同日分组复盘
 
+- 绑定真实空间时，在归档索引就绪后通过 [UngroupedExits](../internal/query/review.go) 发现尚无归属的多批次平仓。[TradeApp](../internal/tradeapp/automatic.go) 核对账户、日期和完整批次，调用 [Review](../internal/review/automatic.go) 在空间锁内建组。导入或回填按事务最终结果处理，预览回滚。读取页面不补写分组。旧库、迁移后的新库和新导入使用相同规则。
+- 自动组与人工组共用 `review_groups` 和 `review_group_members`。成员是整笔引用，完整组的 `lotIds` 列出原始批次。自动组状态 `auto`、`auto_kept` 对外统一为 `active`，后者暂停跨平仓建议。自动组编号绑定空间、券商平仓键、账户和日期。人工合并或只剩一批时，原自动组转为 `covered`，不占成员位置。解除人工归属且仍符合条件时恢复组名和当前原平仓复盘。删除整笔或改变范围会清理失效的自动组，避免旧组名串入同名新记录。
+
 - 工作台读取 `GET /api/trades` 时，可带 `X-Review-Groups: 1` 和当前空间标识。仅启用分组的本人可写空间能读取未过滤的完整快照。服务在同一可重复读事务中读取批次、有效组和成员引用，检查成员日期。响应的 `trades` 保留原始行，`groups` 不含建议、暂停组、历史或归档证据。不带该请求头时仍返回原数组。
 - [交易视图](../internal/workbench/trade_view.go) 通过 `GET /api/trade-view` 返回同一事务的 `transactions`、`closings`、`lots`、`summary`、`overview` 和 `calendar`。`transactions[0].closingRefs` 引用完整平仓，再由 `lotIds` 找原批次。交易日为美东 YYYY-MM-DD，金额为美元，胜率是小数。TradeApp 负责范围与统计，Ledger 负责金额。
 - 当前会话须携带唯一 `X-Workspace`。后续查询携带 `X-Trade-Snapshot`，图表用 `?part=chart&symbol=SPY`，回撤用 `?part=drawdown&account=A&from=2026-03-01&to=2026-03-04`。本人可写空间可同源 POST 只读条件 `{"mode":"subset","closingRefs":[]}`，空集合返回零笔。参数无效 400，未授权 401/403，快照或成员失效 409，超限 413，未就绪 503。新客户端不回退到原始接口聚合。
 - [分组接口](../internal/workbench/review_groups.go) 只允许管理员原库和成员本人的个人库。会话选库，空间头用于检查旧页面。[当日查询](../internal/tradeapp/day.go) 使用一个只读、可重复读事务，取当日关系与整笔引用，再按券商平仓标识跨日取齐批次。应用账户范围前先核对完整性。缺行权价的旧交易也能保留在原组。页面筛选只影响定位。
 - [证据装配](../internal/workbench/review_facts.go) 通过归档反查索引核对当前配置下的券商交易日，按账户、合约、方向复用持仓链和日终快照。Ledger 按完整周期重放，再选当日可建议成员。无法核实时返回原因，未清仓返回核实截止日。GET 没有下载、行情请求或修复写入。分组接口超时为 12 秒，超时或资料未就绪返回 503。
-- `membershipVersion` 绑定当前库、范围和归属事实，`reviewVersion` 只随对应组变化。确认建议还校验 `suggestionId` 对应的成员和周期证据。等价重导不会使预览失效。更改单笔复盘也不会改写组评。详见[接口示例](../README.md#分组复盘接口)。
+- `membershipVersion` 绑定当前库、范围和归属事实，`reviewVersion` 只随对应组变化。确认建议还校验 `suggestionId` 对应的成员和周期证据。等价重导不会使预览失效。自动组和原平仓同步笔记、评级、标签及组评版本。人工组与成员的复盘分别保存。详见[接口示例](../README.md#分组复盘接口)。
 - [交易与成员写入](../internal/tradeapp/commands.go) 和[导入回调](../internal/tradeapp/reconcile.go) 在业务事务开始后先锁当前库的固定行，在同一个 `tx` 读取前像、写入、核对最终结果。只有证据充分且唯一、范围一致、目标空闲时才允许沿用决定。日期修正解除旧归属，冲突时暂停原组，剩余不足两笔时解散并保存只读历史。批次失败或预览回滚也撤销归属、索引和版本变化。
 - 既有库按列序检查 `trades_review_date`、`trades_review_closing` 两个查询索引。仅当创建这两个索引遇到 MySQL 1142 权限错误时，记录警告并继续启动。下次打开再查。索引定义冲突、必需表或归档引用补建失败仍阻止发布该空间。旧 SQLite 迁移先复制到空表，运行期绑定服务才创建固定行并按归档主键每 256 行补建索引。同一事务记录进度，覆盖校验通过后才发布服务。管理员在恢复任务前完成，授权调度仅通过 `ExistingWorkspace` 打开已存在的个人库，与登录共用初始化和缓存。故障后重开原库续做。[回退核对](reviews/add-trade-review-groups/acceptance.md) 说明如何单独关闭分组入口。
 

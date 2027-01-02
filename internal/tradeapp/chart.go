@@ -55,7 +55,7 @@ func Chart(rows []*Transaction, symbol, position, focus, from, to string, omit .
 		hidden[id] = true
 	}
 	found := focus == ""
-	add := func(key string, t ledger.Trade, open bool) {
+	add := func(key string, t ledger.Trade, open, manualGroup bool) {
 		date, event, price := t.Date, t.ClosingLot().Key(), t.Exit
 		if open {
 			date, event, price = t.OpenDate, t.OpeningKey(), t.Entry
@@ -99,7 +99,9 @@ func Chart(rows []*Transaction, symbol, position, focus, from, to string, omit .
 		marker := side.Markers[t.Side]
 		marker.Quantity += t.Quantity
 		target := event
-		if strings.HasPrefix(key, "group:") {
+		// The single-exit chain is anchored to an execution. An opening
+		// shared by an automatic group and another exit is one choice.
+		if manualGroup {
 			target = key
 		}
 		choice := [2]string{target, t.Side}
@@ -123,12 +125,13 @@ func Chart(rows []*Transaction, symbol, position, focus, from, to string, omit .
 			if !strings.EqualFold(c.Asset, symbol) || position != "" && position != "all" && position != c.Side {
 				continue
 			}
+			manualGroup := key == u.Key && u.Group != nil && !u.Group.Automatic
 			for _, t := range c.Lots {
 				if t.ReviewNet() == nil || t.Side != "long" && t.Side != "short" {
 					continue
 				}
-				add(key, t, true)
-				add(key, t, false)
+				add(key, t, true, manualGroup)
+				add(key, t, false, manualGroup)
 			}
 		}
 	}

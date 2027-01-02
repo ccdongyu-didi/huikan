@@ -187,7 +187,9 @@ func TestMySQLReviewConcurrency(t *testing.T) {
 				t.Fatal(now)
 			}
 			if tc.moved {
-				if other := getReviewDay(t, s, "2026-03-03"); len(other.Singles) != 1 || len(other.Groups) != 0 {
+				other := getReviewDay(t, s, "2026-03-03")
+				if len(other.Singles) != 0 || len(other.Groups) != 1 || !other.Groups[0].Automatic ||
+					len(other.Groups[0].LotIDs) != 2 || !slices.Equal(other.Groups[0].Members, []string{"close:" + ledger.CloseKey("A", "early")}) {
 					t.Fatal(other)
 				}
 			}
