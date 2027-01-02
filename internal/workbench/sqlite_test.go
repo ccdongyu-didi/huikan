@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS trade_ratings (
 		db.Close()
 		return nil, fmt.Errorf("create IBKR activity table: %w", err)
 	}
-	if _, err := db.ExecContext(ctx, ibkrRefreshSchema+";"+ibkrSyncRunsSchema); err != nil {
+	if _, err := db.ExecContext(ctx, ibkrFlexSchema+";"+ibkrRefreshSchema+";"+ibkrSyncRunsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create IBKR increment table: %w", err)
 	}
@@ -304,6 +304,18 @@ func openIdentity(path, tradePath string) (*sql.DB, error) {
 	}
 	return db, nil
 }
+
+const ibkrFlexSchema = `CREATE TABLE IF NOT EXISTS ibkr_flex_config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    state VARCHAR(20) NOT NULL,
+    format_version INT NOT NULL,
+    key_id VARCHAR(64),
+    nonce BLOB,
+    ciphertext BLOB,
+    verified INT NOT NULL DEFAULT 0,
+    updated_at VARCHAR(40) NOT NULL
+)`
 
 const ibkrSyncRunsSchema = `CREATE TABLE IF NOT EXISTS ibkr_sync_attempts (
 	run_id TEXT NOT NULL,

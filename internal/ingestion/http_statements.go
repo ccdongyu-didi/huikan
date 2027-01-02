@@ -11,8 +11,9 @@ import (
 )
 
 func (s *Service) SyncIBKRNAV(w http.ResponseWriter, r *http.Request) {
-	config, currency := loadNAVConfig()
-	s.withFlexReport(w, r, config, "请在本机配置 IBKR NAV Query ID，见 README", func(w http.ResponseWriter, r *http.Request, report []byte, dates calendar.Range) {
+	snap := directFlex(r)
+	currency := snap.Currency
+	s.withFlexReport(w, r, snap.credentials("nav"), func(w http.ResponseWriter, r *http.Request, report []byte, dates calendar.Range) {
 		points, outsideRange, err := ParseIBKRNAV(report, dates, currency)
 		if err != nil {
 			httpx.WriteError(w, http.StatusBadGateway, err.Error())
@@ -66,8 +67,9 @@ func (s *Service) GetIBKRNAV(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) SyncIBKRCashFlow(w http.ResponseWriter, r *http.Request) {
-	config, currency := loadCashFlowConfig()
-	s.withFlexReport(w, r, config, "请先配置 IBKR cashFlowQueryId，见 README", func(w http.ResponseWriter, r *http.Request, report []byte, dates calendar.Range) {
+	snap := directFlex(r)
+	currency := snap.Currency
+	s.withFlexReport(w, r, snap.credentials("cash"), func(w http.ResponseWriter, r *http.Request, report []byte, dates calendar.Range) {
 		periods, err := ParseIBKRCashFlow(report, dates, currency)
 		if err != nil {
 			httpx.WriteError(w, http.StatusBadGateway, err.Error())

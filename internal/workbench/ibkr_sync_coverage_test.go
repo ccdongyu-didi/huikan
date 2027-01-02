@@ -23,7 +23,7 @@ func TestIBKRCoverageSeparatesScopeAndEvidence(t *testing.T) {
 	}
 	defer db.Close()
 	ctx := context.Background()
-	s := &service{db: db}
+	s := newAdminService(db)
 	_, err = db.Exec(`INSERT INTO ibkr_daily_nav VALUES
 		('A','2025-09-01','USD',100,'now'),('A','2025-09-10','USD',110,'now'),
 		('A','2025-09-06','EUR',90,'now'),('B','2025-09-08','USD',500,'now');
@@ -94,9 +94,9 @@ func checkRefreshHistory(t *testing.T, db *sql.DB) {
 	t.Setenv("IBKR_FLEX_NAV_QUERY_ID", "2")
 	t.Setenv("IBKR_FLEX_NAV_CURRENCY", "USD")
 	t.Setenv("IBKR_FLEX_CASH_FLOW_QUERY_ID", "3")
-	t.Setenv("IBKR_FLEX_POSITIONS_QUERY_ID", "invalid")
+	t.Setenv("IBKR_FLEX_POSITIONS_QUERY_ID", "")
 	ctx := context.Background()
-	s := &service{db: db}
+	s := newAdminService(db)
 	s.ingest().RecordIBKRActivity(ctx, "nav-history", "partial", "已有活动")
 	legacy := httptest.NewRecorder()
 	s.handleAPI(legacy, httptest.NewRequest(http.MethodGet, "/api/ibkr/import-activity", nil))
@@ -136,17 +136,16 @@ func checkRefreshHistory(t *testing.T, db *sql.DB) {
 		}
 		return nil, errors.New("unexpected query ID")
 	}
-	job := &ingestion.Refresh{Status: "running", Target: target, Stages: []ingestion.RefreshStage{
-		{Kind: "trades", Status: "pending"}, {Kind: "nav", Status: "pending"},
-		{Kind: "cash", Status: "pending"}, {Kind: "positions", Status: "pending"},
-	}}
-	job.Begin()
+	job, err := s.ingest().PlanIBKRRefresh(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.ingest().SaveIBKRRefresh(ctx, job); err != nil {
 		t.Fatal(err)
 	}
 
 	// A new service instance resumes the persisted run with the original target.
-	s = &service{db: db}
+	s = newAdminService(db)
 	loadJob := func() *ingestion.Refresh {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
@@ -173,7 +172,7 @@ func checkRefreshHistory(t *testing.T, db *sql.DB) {
 			t.Fatalf("independent source did not complete: %+v", stage)
 		}
 	}
-	if run.Status != "partial" || run.Stages[3].Status != "skipped" || len(calls) != 3 {
+	if run.Status != "completed" || len(run.ConfiguredKinds) != 3 || run.Stages[3].Status != "skipped" || len(calls) != 3 {
 		t.Fatalf("expected positions to wait for config: %+v", run)
 	}
 	if _, err := s.ingest().StartIBKRRefreshSelection(ctx, false, true, job.ID, "positions", fetch); !errors.Is(err, ingestion.ErrIBKRRunNoRetry) {

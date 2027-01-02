@@ -26,6 +26,7 @@ type TradeBackfillBatch struct {
 }
 
 type TradeBackfill struct {
+	PauseReason string `json:"pauseReason,omitempty"`
 	RunRef
 	Status      string               `json:"status"`
 	Batches     []TradeBackfillBatch `json:"batches"`
@@ -52,6 +53,14 @@ func ParseTradeBackfillBatch(data []byte, dates calendar.Range) ([]Fill, []strin
 		if statement.Account == "" || statement.Trades == nil {
 			return nil, nil, 0, errors.New("报表缺少账户编号或 Trades 成交区块")
 		}
+		for _, row := range statement.Trades.Rows {
+			if row.Level == "" || row.Category == "" || row.Currency == "" || row.Account != "" && row.Account != statement.Account {
+				return nil, nil, 0, errors.New("成交缺少明细层级、资产类别、币种或账户不一致，请核对 Trades 字段")
+			}
+			if row.Category == "OPT" && row.Currency == "USD" && row.Level != "EXECUTION" {
+				return nil, nil, 0, errors.New("请在 Trades 中选择 Executions 成交明细")
+			}
+		}
 		if !slices.Contains(accounts, statement.Account) {
 			accounts = append(accounts, statement.Account)
 		}
@@ -59,7 +68,9 @@ func ParseTradeBackfillBatch(data []byte, dates calendar.Range) ([]Fill, []strin
 	seen := make(map[[2]string]Execution)
 	fills, skipped, err := parseIBKRExecutions(report, seen)
 	if err != nil {
-		return nil, nil, 0, err
+		// The manual importer can point to a line in a file supplied by the user.
+		// Online diagnostics must not reflect arbitrary values sent by a broker.
+		return nil, nil, 0, errors.New("成交明细字段缺失、冲突或不支持，请核对 Trades 的 Executions 设置")
 	}
 	for i := range fills {
 		fill := &fills[i]
@@ -119,7 +130,7 @@ func (s *Service) SaveTradeBackfillBatch(ctx context.Context, job *TradeBackfill
 	}
 	defer tx.Rollback()
 	if batch != nil && batch.Status == "done" {
-		if err := writeTradeArchive(ctx, tx, job.ConfigKey, batch.Range, fills); err != nil {
+		if err := writeTradeArchive(ctx, tx, job.ConfigKey, batch.Range, batch.Accounts, fills); err != nil {
 			return err
 		}
 	}
@@ -129,10 +140,12 @@ func (s *Service) SaveTradeBackfillBatch(ctx context.Context, job *TradeBackfill
 	return tx.Commit()
 }
 
-func writeTradeArchive(ctx context.Context, tx *sql.Tx, key string, dates calendar.Range, fills []Fill) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM ibkr_trade_executions
-		WHERE config_key=? AND trade_date BETWEEN ? AND ?`, key, dates.From, dates.To); err != nil {
-		return err
+func writeTradeArchive(ctx context.Context, tx *sql.Tx, key string, dates calendar.Range, accounts []string, fills []Fill) error {
+	for _, account := range accounts {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ibkr_trade_executions
+ WHERE config_key=? AND account=? AND trade_date BETWEEN ? AND ?`, key, account, dates.From, dates.To); err != nil {
+			return err
+		}
 	}
 	for _, fill := range fills {
 		payload, err := json.Marshal(fill.Source)
@@ -168,30 +181,53 @@ func (s *Service) resumeTradeBackfill() {
 }
 
 func (s *Service) startTradeBackfill(ctx context.Context, resumeOnly bool) (*TradeBackfill, error) {
+	if s.flex.binding != adminBinding {
+		return nil, errFlexDenied
+	}
 	s.tradeBackfillMu.Lock()
 	defer s.tradeBackfillMu.Unlock()
 	job, err := s.ReadTradeBackfill(ctx)
 	if err != nil {
 		return nil, errors.New("无法读取历史成交同步进度")
 	}
-	if s.tradeRefreshRunning {
-		return nil, errors.New("正在更新增量成交，请完成后再回填")
-	}
 	if s.tradeBackfillRunning || (resumeOnly && (job == nil || job.Status != "running")) {
 		return job, nil
 	}
-	config := loadFlexCredentials()
+	unlock, err := s.lockIBKRReport("trades")
+	if err != nil {
+		return nil, err
+	}
+	snap, release, configErr := s.beginFlex(ctx)
+	started := false
+	defer func() {
+		if !started {
+			unlock()
+			if release != nil {
+				release()
+			}
+		}
+	}()
+	config := snap.credentials("trades")
+
 	key := flexTradeKey(config)
-	if !flexDigits.MatchString(config.Token) || !flexDigits.MatchString(config.QueryID) || (resumeOnly && job.ConfigKey != key) {
+	if configErr != nil || !flexConfigured(config) {
+		if configErr == nil {
+			configErr = errFlexUnconfigured
+		}
 		if resumeOnly {
-			job.Status, job.Error = "paused", "Flex 配置已变更，请核对后重新开始"
+			job.Status, job.PauseReason, job.Error = "paused", "connection", configErr.Error()
 			return job, s.SaveTradeBackfillBatch(ctx, job, nil, nil)
 		}
-		return nil, errors.New("请先配置 IBKR 成交 Flex Token 和 Query ID")
+		return nil, configErr
 	}
-	if job == nil || job.Status == "completed" || key != job.ConfigKey {
+	restart := job != nil && job.Status == "paused" && job.PauseReason == "scope"
+	if job != nil && job.Status != "completed" && job.ConfigKey != key && !restart {
+		job.Status, job.PauseReason, job.Error = "paused", "scope", errFlexScope.Error()
+		return job, s.SaveTradeBackfillBatch(ctx, job, nil, nil)
+	}
+	if job == nil || job.Status == "completed" || restart {
 		var incremental []TradeBackfillBatch
-		if job != nil && job.ConfigKey == key {
+		if job != nil && !restart && job.ConfigKey == key {
 			incremental = job.Incremental
 		}
 		job = &TradeBackfill{ConfigKey: key, Incremental: incremental}
@@ -205,7 +241,7 @@ func (s *Service) startTradeBackfill(ctx context.Context, resumeOnly bool) (*Tra
 			}
 		}
 	}
-	job.Status, job.Error = "running", ""
+	job.Status, job.PauseReason, job.Error = "running", "", ""
 	if !resumeOnly || job.ID == "" {
 		job.Begin()
 	}
@@ -214,16 +250,25 @@ func (s *Service) startTradeBackfill(ctx context.Context, resumeOnly bool) (*Tra
 	}
 	reply := publicTradeBackfill(job)
 	s.tradeBackfillRunning = true
-	go s.RunTradeBackfill(job, config, downloadFlexReport)
+	started = true
+	go func() {
+		defer func() {
+			s.tradeBackfillMu.Lock()
+			defer s.tradeBackfillMu.Unlock()
+			unlock()
+			release()
+			s.tradeBackfillRunning = false
+		}()
+		if s.RunTradeBackfill(job, config, nil) {
+			s.markVerified(context.Background(), snap, "trades")
+		}
+	}()
 	return reply, nil
 }
 
-func (s *Service) RunTradeBackfill(job *TradeBackfill, config FlexCredentials, fetch FlexReportFetcher) {
-	defer func() {
-		s.tradeBackfillMu.Lock()
-		s.tradeBackfillRunning = false
-		s.tradeBackfillMu.Unlock()
-	}()
+// RunTradeBackfill reports whether this attempt committed a new valid batch.
+func (s *Service) RunTradeBackfill(job *TradeBackfill, config FlexCredentials, fetch FlexReportFetcher) (committed bool) {
+	fetch = s.fetcher(fetch, false)
 	ctx := context.Background()
 	for i := range job.Batches {
 		batch := &job.Batches[i]
@@ -234,6 +279,28 @@ func (s *Service) RunTradeBackfill(job *TradeBackfill, config FlexCredentials, f
 		var fills []Fill
 		if err == nil {
 			fills, batch.Accounts, batch.Skipped, err = ParseTradeBackfillBatch(data, batch.Range)
+		}
+		if err == nil {
+			for _, prev := range job.Batches {
+				if prev.Status != "done" || len(prev.Accounts) == 0 {
+					continue
+				}
+				different := len(prev.Accounts) != len(batch.Accounts)
+				for _, account := range prev.Accounts {
+					if !slices.Contains(batch.Accounts, account) {
+						different = true
+					}
+				}
+				if different {
+					job.Status, job.PauseReason, job.Error = "paused", "scope", errFlexScope.Error()
+					batch.Accounts = nil
+					if e := s.SaveTradeBackfillBatch(ctx, job, nil, nil); e != nil {
+						log.Printf("pause trade backfill: %v", e)
+					}
+					return
+				}
+				break
+			}
 		}
 		if err != nil {
 			batch.Status, batch.Error = "failed", err.Error()
@@ -247,6 +314,7 @@ func (s *Service) RunTradeBackfill(job *TradeBackfill, config FlexCredentials, f
 			s.pauseTradeBackfill(ctx, err)
 			return
 		}
+		committed = committed || batch.Status == "done"
 	}
 	if err := s.ApplyTradeBackfill(ctx, job); err != nil {
 		s.pauseTradeBackfill(ctx, err)
@@ -255,6 +323,7 @@ func (s *Service) RunTradeBackfill(job *TradeBackfill, config FlexCredentials, f
 	if job.Status == "partial" {
 		s.RecordIBKRActivity(ctx, "trade-history", job.Status, "")
 	}
+	return committed
 }
 
 func (s *Service) pauseTradeBackfill(ctx context.Context, cause error) {
@@ -398,8 +467,6 @@ func readArchivedExecutions(ctx context.Context, tx *sql.Tx, key, account string
 	}
 	return fills, rows.Err()
 }
-
-func TradeArchiveKey() string { return flexTradeKey(loadFlexCredentials()) }
 
 // CoversTrades requires a single archived window covering the full review period.
 func (s *Service) CoversTrades(ctx context.Context, account string, dates calendar.Range) (bool, error) {

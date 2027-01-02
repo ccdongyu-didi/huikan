@@ -89,6 +89,18 @@ CREATE TABLE IF NOT EXISTS ibkr_daily_nav (
     PRIMARY KEY (account, currency, report_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+CREATE TABLE IF NOT EXISTS ibkr_flex_config (
+    id BIGINT PRIMARY KEY CHECK (id = 1),
+    revision BIGINT NOT NULL CHECK (revision > 0),
+    state VARCHAR(20) NOT NULL,
+    format_version INT NOT NULL,
+    key_id VARCHAR(64),
+    nonce VARBINARY(32),
+    ciphertext BLOB,
+    verified INT NOT NULL DEFAULT 0,
+    updated_at VARCHAR(40) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
 CREATE TABLE IF NOT EXISTS ibkr_nav_backfill (
     id BIGINT PRIMARY KEY CHECK (id = 1),
     payload LONGTEXT NOT NULL,

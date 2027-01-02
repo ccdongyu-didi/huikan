@@ -1,16 +1,15 @@
 package ingestion
 
 import (
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"math"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	accounts "huikan/internal/account"
+
 	"huikan/internal/calendar"
 )
 
@@ -62,7 +61,7 @@ func ParseIBKRCashFlow(report []byte, requested calendar.Range, fallbackCurrency
 	var doc struct {
 		XMLName    xml.Name `xml:"FlexQueryResponse"`
 		Statements []struct {
-			Account string `xml:"accountId,attr"`
+			reportAccount
 			Start   string `xml:"fromDate,attr"`
 			End     string `xml:"toDate,attr"`
 			Summary []struct {
@@ -87,9 +86,34 @@ func ParseIBKRCashFlow(report []byte, requested calendar.Range, fallbackCurrency
 	if err := xml.Unmarshal(report, &doc); err != nil {
 		return nil, errors.New("无法读取 IBKR 资金流水 XML")
 	}
+	currencies := baseCurrencies{}
+	missingSummary := errors.New("资金报表缺少 Change in NAV（净资产值变动）。请编辑资金 Flex Query，添加该区块并勾选 Deposits/Withdrawals")
+	if len(doc.Statements) == 0 {
+		return nil, missingSummary
+	}
+	for _, statement := range doc.Statements {
+		if len(statement.Summary) == 0 {
+			return nil, missingSummary
+		}
+		hasAccountSummary := false
+		for _, row := range statement.Summary {
+			if row.Model != "" {
+				continue
+			}
+			hasAccountSummary = true
+			if err := currencies.collect(statement.reportAccount, row.Account, row.Currency); err != nil {
+				return nil, err
+			}
+		}
+		if !hasAccountSummary {
+			return nil, errors.New("Change in NAV 只有投资模型数据，请在 Flex Query 中选择账户级汇总")
+		}
+	}
+	if err := currencies.resolve(fallbackCurrency); err != nil {
+		return nil, err
+	}
 	periods := make([]CashFlowPeriod, 0)
 	seenAccounts := make(map[AccountCurrency]bool)
-	hasSummary, hasAccountSummary := false, false
 	for _, statement := range doc.Statements {
 		for _, transfer := range statement.Transfers {
 			if transfer.Asset != "CASH" {
@@ -97,19 +121,14 @@ func ParseIBKRCashFlow(report []byte, requested calendar.Range, fallbackCurrency
 			}
 		}
 		for _, summary := range statement.Summary {
-			hasSummary = true
 			if summary.Model != "" {
 				continue
 			}
-			hasAccountSummary = true
 			account := summary.Account
 			if account == "" {
 				account = statement.Account
 			}
-			currency := summary.Currency
-			if currency == "" {
-				currency = fallbackCurrency
-			}
+			currency := currencies[account]
 			key := AccountCurrency{Account: account, Currency: currency}
 			if account == "" || !accounts.ValidCurrency(currency) || seenAccounts[key] {
 				return nil, errors.New("资金报表的账户或基础币种缺失或重复，请使用账户级报表")
@@ -167,14 +186,11 @@ func ParseIBKRCashFlow(report []byte, requested calendar.Range, fallbackCurrency
 			periods = append(periods, period)
 		}
 	}
-	if !hasSummary {
-		return nil, errors.New("资金报表缺少 Change in NAV（净资产值变动）。请编辑 cashFlowQueryId 对应的 Flex Query，添加该区块并勾选 Deposits/Withdrawals")
-	}
-	if !hasAccountSummary {
-		return nil, errors.New("Change in NAV 只有投资模型数据，请在 Flex Query 中选择账户级汇总")
-	}
 	if len(periods) == 0 {
 		return nil, errors.New("Change in NAV 的报表日期与所选区间不重叠，请核对 Flex Query 日期设置")
+	}
+	if len(seenAccounts) != len(currencies) {
+		return nil, errors.New("部分账户的资金报表与所选区间不重叠，请核对报表账户和日期")
 	}
 	return periods, nil
 }
@@ -240,19 +256,4 @@ func reconcileIBKRCashFlow(rows []ibkrCashFlowXML, key AccountCurrency, period c
 		return nil, errors.New("资金流水与 Change in NAV 净额不一致，请检查是否遗漏出入金、划转或币种换算")
 	}
 	return days, nil
-}
-
-func loadCashFlowConfig() (FlexCredentials, string) {
-	var settings struct {
-		QueryID string `json:"cashFlowQueryId"`
-	}
-	if data, err := os.ReadFile("data/ibkr-flex.json"); err == nil {
-		_ = json.Unmarshal(data, &settings)
-	}
-	if query := os.Getenv("IBKR_FLEX_CASH_FLOW_QUERY_ID"); query != "" {
-		settings.QueryID = query
-	}
-	config, currency := loadNAVConfig()
-	config.QueryID = strings.TrimSpace(settings.QueryID)
-	return config, currency
 }

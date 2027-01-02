@@ -24,7 +24,7 @@ func TestPMCCSyncExplainsMissingQueryWithoutContactingBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	app := &service{db: db}
+	app := newAdminService(db)
 
 	w := serveAPI(t, app, http.MethodGet, "/api/pmcc", "")
 	var status struct {
@@ -32,7 +32,7 @@ func TestPMCCSyncExplainsMissingQueryWithoutContactingBroker(t *testing.T) {
 		PositionSyncIssue      string `json:"positionSyncIssue"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &status); err != nil || w.Code != http.StatusOK ||
-		status.PositionSyncConfigured || !strings.Contains(status.PositionSyncIssue, "示例文字") {
+		status.PositionSyncConfigured || !strings.Contains(status.PositionSyncIssue, "旧连接格式无效") {
 		t.Fatalf("wrong PMCC configuration diagnostic: %+v", status)
 	}
 
@@ -57,7 +57,7 @@ func TestPMCCSyncPreservesActualSnapshotDateWhenLatestIsUnavailable(t *testing.T
 		t.Fatal(err)
 	}
 	defer db.Close()
-	app := &service{db: db}
+	app := newAdminService(db)
 	target := "2026-12-14"
 	var requests []string
 	fetch := func(_ context.Context, _ ingestion.FlexCredentials, from, to time.Time) ([]byte, error) {
@@ -103,7 +103,7 @@ func TestPMCCPositionStageRunsWithLatestTradingDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	app := &service{db: db}
+	app := newAdminService(db)
 	job := &ingestion.Refresh{Status: "running", Target: "2026-11-29", Stages: []ingestion.RefreshStage{
 		{Kind: "trades", Status: "done"},
 		{Kind: "positions", Status: "pending"},

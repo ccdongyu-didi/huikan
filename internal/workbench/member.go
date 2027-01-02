@@ -6,13 +6,28 @@ import (
 	"net/http"
 	"strings"
 
+	"huikan/internal/ingestion"
 	"huikan/internal/workspace"
 )
 
 type memberStore = workspace.Store[service]
 
 func newMemberStore(connect func(string) (*sql.DB, error)) *memberStore {
-	return workspace.New(connect, func(db *sql.DB, demo bool) *service { return &service{db: db, member: true, demo: demo} })
+	return memberServices(connect, nil)
+}
+
+func memberServices(connect func(string) (*sql.DB, error), fetch ingestion.FlexReportFetcher) *memberStore {
+	return workspace.New(connect, func(db *sql.DB, demo bool, folder string) (*service, error) {
+		s := &service{db: db, member: true, demo: demo}
+		if !demo {
+			s.intake = ingestion.NewPersonal(db, folder)
+			s.intake.FetchReport = fetch
+			if err := s.intake.CloseInterruptedMemberRuns(); err != nil {
+				return nil, err
+			}
+		}
+		return s, nil
+	})
 }
 
 // Guest ledger access stays read-only. The single Agent POST uses per-page
@@ -71,6 +86,16 @@ func guestRequest(r *http.Request) bool {
 // New handlers stay private until their use of credentials and storage is reviewed.
 func memberAllowed(path string, method string, demo bool) bool {
 	switch path {
+	case "/api/ibkr/flex-config":
+		return !demo && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
+	case "/api/import/ibkr/sync", "/api/ibkr/nav/sync", "/api/ibkr/cash-flow/sync", "/api/pmcc/positions/sync":
+		return !demo && method == http.MethodPost
+	case "/api/ibkr/refresh":
+		return !demo && (method == http.MethodGet || method == http.MethodPost)
+	case "/api/ibkr/coverage", "/api/ibkr/sources":
+		return !demo && method == http.MethodGet
+	case "/api/ibkr/runs", "/api/ibkr/import-activity", "/api/import/ibkr/history", "/api/import/ibkr/sync/status":
+		return method == http.MethodGet
 	case "/api/trade-chain":
 		return method == http.MethodGet
 	case "/api/trades":
@@ -79,8 +104,7 @@ func memberAllowed(path string, method string, demo bool) bool {
 		return method == http.MethodPost
 	case "/api/positions", "/api/risk", "/api/risk/budget", "/api/risk/stress",
 		"/api/market/candles", "/api/market/spy", "/api/leaps/research",
-		"/api/ibkr/nav", "/api/ibkr/nav/adjusted", "/api/ibkr/drawdown/trades",
-		"/api/ibkr/runs", "/api/ibkr/import-activity", "/api/import/ibkr/history", "/api/import/ibkr/sync/status":
+		"/api/ibkr/nav", "/api/ibkr/nav/adjusted", "/api/ibkr/drawdown/trades":
 		return true
 	case "/api/import/ibkr", "/api/pmcc/positions/import", "/api/ibkr/nav/import", "/api/ibkr/cash-flow/import", "/api/leaps/import":
 		return !demo

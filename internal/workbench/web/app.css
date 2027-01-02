@@ -95,7 +95,7 @@
     .spy-day-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .spy-day-controls button:disabled { opacity: .45; cursor: default; }
     #new-trade[hidden], #ibkr-upload-confirm[hidden] { display: none; }
-    .ibkr-import-page { max-width: 1060px; }
+    .ibkr-import-page { max-width: 1060px; padding-bottom: 52px; }
     .import-back { margin-bottom: 12px; }
     .import-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; padding-block: 20px; }
     .import-hero .panel-title { font-size: 19px; }
@@ -121,6 +121,46 @@
     .import-job-list li { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 3fr); gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--quiet); overflow-wrap: anywhere; }
     .import-job-list strong { color: var(--ink); }
     .import-config { margin-top: 12px; font-size: 12px; color: var(--quiet); }
+    .flex-overview, .flex-migration, .flex-actions { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; }
+    .flex-overview, .flex-migration { justify-content: space-between; font-size: 14px; }
+    .flex-overview { padding-block: 16px; }
+    .flex-settings, .flex-report, .flex-secrets > div { min-width: 0; }
+    .flex-settings .panel-heading { gap: 12px; flex-wrap: wrap; }
+    .flex-settings .panel-heading > div, .flex-migration > div, .flex-overview > div:first-child { flex: 1 1 260px; min-width: 0; }
+    .flex-settings p { max-width: 75ch; overflow-wrap: anywhere; line-height: 1.65; }
+    .flex-migration, .flex-warning { margin-top: 16px; border-radius: 9px; padding: 14px 16px; }
+    .flex-migration { background: var(--green-soft); color: var(--green); }
+    .flex-warning { font-size: 13px; background: #fff6e5; color: #704716; }
+    .flex-settings [hidden] { display: none !important; }
+    .flex-settings .import-config { color: var(--green); font-size: 13px; }
+    .flex-settings a { color: inherit; }
+    #flex-fields { padding: 0; margin: 20px 0 14px; border: 0; min-width: 0; }
+    .flex-label { font-size: 13px; padding: 0; font-weight: 600; }
+    .flex-secrets { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px 24px; margin: 12px 0 16px; padding: 16px; background: var(--canvas); border-radius: 10px; }
+    .flex-settings label { font-size: 13px; font-weight: 600; }
+    .flex-settings .period-select { display: block; width: 100%; height: 39px; padding-inline: 11px; min-width: 0; text-align: start; font-size: 14px; }
+    .flex-secrets .period-select { margin-top: 6px; }
+    .flex-settings .period-select:disabled { background: var(--canvas); color: var(--muted); }
+    .flex-report { display: grid; grid-template-columns: minmax(0,1fr) minmax(160px,31%) 90px; align-items: center; gap: 8px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+    .flex-report-state { display: inline-block; margin-left: 8px; padding: 3px 7px; border-radius: 6px; background: var(--canvas); font-size: 11px; color: var(--quiet); }
+    .flex-report-state[data-status="verified"] { background: var(--green-soft); color: var(--green); }
+    .flex-report-state[data-status="pending"] { background: #fff6e5; color: #82511c; }
+    .flex-settings label.flex-remove { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; font-weight: 400; min-height: 32px; }
+    .flex-remove input { margin: 0; accent-color: var(--accent); }
+    .flex-actions { margin-top: 17px; }
+    #flex-delete { margin-inline-start: auto; color: var(--red); }
+    #flex-feedback { margin-block: 12px 0; }
+    @media (max-width: 760px) {
+      .flex-secrets { grid-template-columns: minmax(0,1fr); padding: 12px; }
+      .flex-report { grid-template-columns: minmax(0,1fr) auto; gap: 9px; }
+      .flex-report > div { grid-column: 1 / -1; }
+      .flex-settings .period-select { font-size: 16px; }
+      .import-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .import-tabs button { padding-inline: 6px; }
+      .flex-actions button { flex: 1 0 auto; scroll-margin-block-end: 145px; }
+      #flex-delete { flex-basis: 100%; margin: 0; }
+      .ibkr-import-page { padding-bottom: 74px; }
+    }
     .import-config summary, .ibkr-history summary { cursor: pointer; }
     .import-config code { overflow-wrap: anywhere; }
     .ibkr-import-panel .review-form { align-items: flex-end; }
@@ -762,9 +802,7 @@
 .guest-login { text-decoration: none; white-space: nowrap; }
 html[data-guest="true"] :is(#nav-open-import, #risk-budget-edit, #risk-sync-gaps button,
   #risk-positions, #risk-history, #leaps-open-import, #leaps-refresh),
-html[data-member="true"] :is(.ibkr-status-bar, .import-hero .ibkr-import-actions,
-  [data-import-pane="status"], [aria-labelledby="import-range-title"],
-  [aria-labelledby="trade-backfill-title"], [aria-labelledby="nav-backfill-title"]),
+html[data-demo="true"] :is(.ibkr-status-bar, .import-hero .ibkr-import-actions, #import-pane-status, #import-pane-history),
 html[data-demo="true"] :is([data-edit], [data-delete], #ibkr-import-tabs,
   #import-pane-history-sync, #leaps-import-settings, #pos-sync, #open-ibkr-sync, #risk-import) {
   display: none !important;

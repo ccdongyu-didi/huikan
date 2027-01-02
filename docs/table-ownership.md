@@ -2,7 +2,7 @@
 
 2026-12-26 · 第二轮后端改造第 7 批（第 4 批暂缓） · 对应 [实施路线](backend-modularization-v2.md)
 
-本地图覆盖 **40 个 MySQL 表定义**。系统库 5 张，工作空间业务库 35 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
+本地图覆盖 **41 个 MySQL 表定义**。系统库 5 张，工作空间业务库 36 张。每个业务库复用同一份结构，按表定义计数，不累加用户和示例空间的物理副本。依据为当前工作树的 [身份库 DDL](../internal/mysqlstore/mysql_system.sql)、[业务库 DDL](../internal/mysqlstore/mysql_trades.sql) 和 Go 源码。未连接运行库核实线上存量结构。
 
 **当前写入**记录直接执行 SQL 的代码位置，包含新增、修改、删除和冲突更新。**目标责任方**是自动化写入检查使用的责任登记，负责表结构演进、业务约束、写入 API 和兼容测试。调用方仍可发起用例和协调事务。表中读取仅列关键消费者，离线代码与注册路由分开标注。路径省略 `internal/` 和 `.go`，`wb` 代表 [workbench](../internal/workbench/)。
 
@@ -12,7 +12,7 @@
 
 | 当前状态 | 表数 | 范围 |
 | --- | ---: | --- |
-| 已由目标领域直接写入 | 32 | Identity 4、Workspace 1、Agent 5、Market 2、Review 3、Ingestion 9、Ledger 3、Account 3、Positions 1、Risk 1 |
+| 已由目标领域直接写入 | 33 | Identity 4、Workspace 1、Agent 5、Market 2、Review 3、Ingestion 10、Ledger 3、Account 3、Positions 1、Risk 1 |
 | 活跃或按开关启用的写入仍在 workbench | 2 | Strategy/PMCC 2 |
 | 仅发现结构定义与通用迁移路径 | 5 | review_preferences、review_rules、review_sessions、leaps_rebound_records、leaps_rebound_vetoes |
 
@@ -60,6 +60,7 @@
 
 | 表 | 主键 | 目标责任方 | 当前写入 | 主要读取与不变量 |
 | --- | --- | --- | --- | --- |
+| `ibkr_flex_config` | id=1 | Ingestion | ingestion/flex_config | 空间绑定密文、编辑版本与验证状态。断开保留版本，禁止恢复旧凭据 |
 | `ibkr_sync_status` | id=1 | Ingestion | ingestion/trades | Flex、来源状态及覆盖证据。同步状态与实际数据分开判断 |
 | `ibkr_import_history` | id | Ingestion | ingestion/trades | 成交导入历史。与成交结果共用导入事务 |
 | `ibkr_nav_backfill` | id=1 | Ingestion | ingestion/nav_backfill | 净值回填检查点。保留配置标识和旧任务格式 |

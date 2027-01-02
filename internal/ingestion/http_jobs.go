@@ -4,13 +4,57 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"huikan/internal/calendar"
 	"huikan/internal/httpx"
 )
 
+func (s *Service) allowFlexJob(w http.ResponseWriter, r *http.Request, adminOnly bool) bool {
+	if s.flex.binding == "" || adminOnly && s.flex.binding != adminBinding {
+		httpx.WriteError(w, http.StatusForbidden, errFlexDenied.Error())
+		return false
+	}
+	if r.ContentLength != 0 || len(r.TransferEncoding) != 0 || (adminOnly || r.Method != http.MethodPost) && r.URL.RawQuery != "" {
+		httpx.WriteError(w, http.StatusBadRequest, "请勿指定额外的同步参数")
+		return false
+	}
+	return true
+}
+
+func validRetry(query url.Values) bool {
+	if len(query) == 0 {
+		return true
+	}
+	if query.Get("retry") != "failed" {
+		return false
+	}
+	for name, values := range query {
+		if len(values) != 1 || values[0] == "" {
+			return false
+		}
+		switch name {
+		case "kind":
+			if flexBit(values[0]) == 0 {
+				return false
+			}
+		case "run":
+			if len(values[0]) > 64 {
+				return false
+			}
+		case "retry":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Service) HandleNAVBackfill(w http.ResponseWriter, r *http.Request) {
+	if !s.allowFlexJob(w, r, true) {
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
@@ -37,6 +81,9 @@ func (s *Service) HandleNAVBackfill(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) HandleTradeBackfill(w http.ResponseWriter, r *http.Request) {
+	if !s.allowFlexJob(w, r, true) {
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
@@ -63,6 +110,9 @@ func (s *Service) HandleTradeBackfill(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) HandleIBKRRefresh(w http.ResponseWriter, r *http.Request) {
+	if !s.allowFlexJob(w, r, false) {
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
@@ -77,10 +127,18 @@ func (s *Service) HandleIBKRRefresh(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadRequest, "请通过回看页面启动增量更新")
 			return
 		}
-		query := r.URL.Query()
-		job, err := s.StartIBKRRefreshSelection(r.Context(), false, query.Get("retry") == "failed", query.Get("run"), query.Get("kind"), downloadIncrementalFlexReport)
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil || !validRetry(query) {
+			httpx.WriteError(w, 400, "无效的重试参数")
+			return
+		}
+		job, err := s.StartIBKRRefreshSelection(r.Context(), false, query.Get("retry") == "failed", query.Get("run"), query.Get("kind"), nil)
 		if errors.Is(err, errIBKRRunNotFound) || errors.Is(err, errIBKRRunBusy) || errors.Is(err, ErrIBKRRunNoRetry) {
 			httpx.WriteError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if err == errFlexUnconfigured || err == errFlexKey || err == errFlexLocked || err == errLegacyFlex {
+			httpx.WriteError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}
 		if err != nil {
@@ -132,7 +190,31 @@ func (s *Service) GetIBKRSyncRuns(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusInternalServerError, "暂时无法读取同步运行记录")
 			return
 		}
-		item.Result = json.RawMessage(payload)
+		switch item.Kind {
+		case "refresh":
+			var job *Refresh
+			job, err = decodeRefresh(payload)
+			if err == nil {
+				item.Result, err = json.Marshal(job)
+			}
+		case "trade-history":
+			var job TradeBackfill
+			if err = json.Unmarshal([]byte(payload), &job); err == nil {
+				item.Result, err = json.Marshal(publicTradeBackfill(&job))
+			}
+		default:
+			var run any = &ibkrDirectRun{}
+			if item.Kind == "nav-history" {
+				run = &NAVBackfill{}
+			}
+			if err = json.Unmarshal([]byte(payload), run); err == nil {
+				item.Result, err = json.Marshal(run)
+			}
+		}
+		if err != nil {
+			httpx.WriteError(w, 500, "无法读取运行详情")
+			return
+		}
 		runs = append(runs, item)
 	}
 	if rows.Err() != nil {

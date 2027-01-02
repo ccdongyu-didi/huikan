@@ -63,8 +63,10 @@ func (s *Service) ImportIBKR(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) FinishIBKRImport(w http.ResponseWriter, r *http.Request, fills []Fill, seen map[[2]string]Execution, result ImportResult, syncRange *calendar.Range) {
-	for i := range fills {
-		fills[i].Source = seen[[2]string{fills[i].Source.Account, fills[i].ID}]
+	if seen != nil {
+		for i := range fills {
+			fills[i].Source = seen[[2]string{fills[i].Source.Account, fills[i].ID}]
+		}
 	}
 	items, open, pending, err := matchIBKR(fills)
 	if err != nil {

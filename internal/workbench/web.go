@@ -67,6 +67,9 @@ var positionsJS []byte
 //go:embed web/trade-chain.js
 var tradeChainJS []byte
 
+//go:embed web/flex.js
+var flexJS []byte
+
 //go:embed web/rewind.css
 var rewindCSS []byte
 
@@ -157,6 +160,12 @@ func serveApp(w http.ResponseWriter, r *http.Request) {
 		name, contentType, content = "positions.js", "text/javascript; charset=utf-8", positionsJS
 	case "/assets/trade-chain.js":
 		name, contentType, content = "trade-chain.js", "text/javascript; charset=utf-8", tradeChainJS
+	case "/assets/flex.js":
+		if u, ok := r.Context().Value(workspaceIdentity{}).(identity); ok && (u.Demo || u.Guest) {
+			http.NotFound(w, r)
+			return
+		}
+		name, contentType, content = "flex.js", "text/javascript; charset=utf-8", flexJS
 	case "/assets/rewind.css":
 		name, contentType, content = "rewind.css", "text/css; charset=utf-8", rewindCSS
 	case "/assets/replay.js":

@@ -31,7 +31,7 @@ func checkRefreshRecovery(t *testing.T, db *sql.DB) {
 	t.Setenv("IBKR_FLEX_NAV_QUERY_ID", "2")
 	t.Setenv("IBKR_FLEX_NAV_CURRENCY", "USD")
 	t.Setenv("IBKR_FLEX_CASH_FLOW_QUERY_ID", "3")
-	app := &service{db: db}
+	app := newAdminService(db)
 	ctx := context.Background()
 
 	const fields = ` currency="USD" levelOfDetail="EXECUTION" assetCategory="OPT" conid="4321" underlyingSymbol="AAPL" expiry="20260116" strike="100" multiplier="100" putCall="C" ibCommissionCurrency="USD"`
@@ -46,7 +46,7 @@ func checkRefreshRecovery(t *testing.T, db *sql.DB) {
 		t.Fatal(err)
 	}
 	history.Accounts, history.Executions, history.Skipped = accounts, len(fills), skipped
-	archive := &ingestion.TradeBackfill{Status: "completed", ConfigKey: ingestion.TradeArchiveKey(), Batches: []ingestion.TradeBackfillBatch{history}}
+	archive := &ingestion.TradeBackfill{Status: "completed", ConfigKey: app.ingest().TradeArchiveKey(ctx), Batches: []ingestion.TradeBackfillBatch{history}}
 	if err := app.ingest().SaveTradeBackfillBatch(ctx, archive, &history, fills); err != nil {
 		t.Fatal(err)
 	}
@@ -91,12 +91,25 @@ func TestRetryKeepsCompletedIBKRStages(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	app := &service{db: db}
+	app := newAdminService(db)
 	ctx := context.Background()
-	previous := &ingestion.Refresh{Status: "partial", Target: "2026-01-12", Stages: []ingestion.RefreshStage{
-		{Kind: "nav", Status: "done", Through: "2026-01-12", Count: 5},
-		{Kind: "invalid-for-test", Status: "failed", Error: "old failure"},
-	}}
+	t.Setenv("IBKR_FLEX_TOKEN", "5")
+	t.Setenv("IBKR_FLEX_NAV_QUERY_ID", "1")
+	t.Setenv("IBKR_FLEX_CASH_FLOW_QUERY_ID", "2")
+	previous, err := app.ingest().PlanIBKRRefresh(ctx, "2026-01-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous.Status = "partial"
+	previous.Stages = previous.Stages[1:3]
+	previous.Stages[0].Status, previous.Stages[0].Through, previous.Stages[0].Count = "done", previous.Target, 5
+	previous.Stages[1].Status, previous.Stages[1].Error = "failed", "old failure"
+	app.ingest().FetchReport = func(_ context.Context, c ingestion.FlexCredentials, _, _ time.Time) ([]byte, error) {
+		if c.QueryID != "2" {
+			t.Error("retried completed stage")
+		}
+		return nil, errors.New("new failure")
+	}
 	if err := app.ingest().SaveIBKRRefresh(ctx, previous); err != nil {
 		t.Fatal(err)
 	}

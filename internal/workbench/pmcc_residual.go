@@ -72,13 +72,14 @@ func (s *service) handlePMCCResidual(w http.ResponseWriter, r *http.Request) {
 	}
 	target := latestCompletedSession()
 	ctx := r.Context()
+	archiveKey := s.ingest().TradeArchiveKey(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "无法读取 PMCC 残值")
 		return
 	}
 	defer tx.Rollback()
-	position, err := readPMCCScenarioPosition(ctx, tx, id, target)
+	position, err := readPMCCScenarioPosition(ctx, tx, archiveKey, id, target)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "找不到该 PMCC 策略")
 		return

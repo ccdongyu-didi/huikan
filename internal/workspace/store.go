@@ -35,12 +35,12 @@ type entry[T any] struct {
 // Store keeps one service (including its ingestion state) per database.
 type Store[T any] struct {
 	connect func(string) (*sql.DB, error)
-	bind    func(*sql.DB, bool) *T
+	bind    func(*sql.DB, bool, string) (*T, error)
 	mu      sync.Mutex
 	opened  map[string]entry[T]
 }
 
-func New[T any](connect func(string) (*sql.DB, error), bind func(*sql.DB, bool) *T) *Store[T] {
+func New[T any](connect func(string) (*sql.DB, error), bind func(*sql.DB, bool, string) (*T, error)) *Store[T] {
 	return &Store[T]{connect: connect, bind: bind, opened: make(map[string]entry[T])}
 }
 
@@ -58,15 +58,15 @@ func (m *Store[T]) Open(u identity.Session) (*T, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.open(name, u.Demo, "")
+	return m.open(name, u.Demo, u.MemberFolder(), "")
 }
 
 // OpenGuest uses one dedicated database, disjoint from all member folders.
 func (m *Store[T]) OpenGuest() (*T, error) {
-	return m.open("guest", true, calendar.CompletedSession(time.Now()))
+	return m.open("guest", true, "", calendar.CompletedSession(time.Now()))
 }
 
-func (m *Store[T]) open(name string, demo bool, guestDate string) (*T, error) {
+func (m *Store[T]) open(name string, demo bool, folder, guestDate string) (*T, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s, ok := m.opened[name]; ok {
@@ -93,7 +93,11 @@ func (m *Store[T]) open(name string, demo bool, guestDate string) (*T, error) {
 		db.Close()
 		return nil, err
 	}
-	s := m.bind(db, demo)
+	s, err := m.bind(db, demo, folder)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	m.opened[name] = entry[T]{db, s, guestDate}
 	return s, nil
 }

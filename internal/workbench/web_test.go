@@ -26,6 +26,7 @@ func TestEmbeddedPageAndAssets(t *testing.T) {
 		{"/assets/rewind.css", "text/css"},
 		{"/assets/journal.js", "text/javascript"},
 		{"/assets/replay.js", "text/javascript"},
+		{"/assets/flex.js", "text/javascript"},
 		{"/assets/markdown-it.min.js", "text/javascript"},
 		{"/assets/agent.js", "text/javascript"},
 		{"/assets/leaps.js", "text/javascript"},

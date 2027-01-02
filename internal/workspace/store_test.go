@@ -23,7 +23,7 @@ func TestDatabaseName(t *testing.T) {
 }
 
 func TestUnboundSessionCannotOpen(t *testing.T) {
-	store := New(func(string) (*sql.DB, error) { t.Fatal("unexpected database access"); return nil, nil }, func(db *sql.DB, _ bool) *sql.DB { return db })
+	store := New(func(string) (*sql.DB, error) { t.Fatal("unexpected database access"); return nil, nil }, func(db *sql.DB, _ bool, _ string) (*sql.DB, error) { return db, nil })
 	for _, u := range []identity.Session{{}, {ID: 1, Admin: true, Available: true}, {ID: 2, Demo: true, Available: true}} {
 		if _, err := store.Open(u); err == nil {
 			t.Error("accepted session without a server-side folder")

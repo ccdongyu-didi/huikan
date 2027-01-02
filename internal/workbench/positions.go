@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"huikan/internal/calendar"
-	"huikan/internal/ingestion"
 	"huikan/internal/positions"
 )
 
@@ -16,9 +15,7 @@ type positionReport = positions.Report
 
 func (s *service) positions(ctx context.Context, account, target string) (positionReport, error) {
 	report, err := s.queries().Positions(ctx, account, target)
-	if !s.member {
-		report.Configured = ingestion.ValidatePositionConfig() == nil
-	}
+	report.Configured = s.ingest().PositionSyncIssue(ctx) == nil
 	return report, err
 }
 

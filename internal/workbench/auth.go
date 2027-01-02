@@ -236,6 +236,10 @@ func (a *authServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if !get && flexEndpoint(p) && (len(r.Header.Values("X-Workspace")) != 1 || r.Header.Get("X-Workspace") == "") {
+		writeError(w, 403, "请刷新工作台后重新操作")
+		return
+	}
 	ctx := context.WithValue(r.Context(), sessionUserKey{}, u.ID)
 	r = r.WithContext(context.WithValue(ctx, workspaceIdentity{}, u))
 	if !u.Admin {

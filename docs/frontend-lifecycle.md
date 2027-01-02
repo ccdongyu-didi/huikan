@@ -27,7 +27,7 @@ PMCC 是首个按访问周期挂载的页面。入口在 [index.html](../interna
 - `/#overview` 在所有工作台空间加载 [overview.js](../internal/workbench/web/overview.js)，位于 charts.js 之后、app.js 之前。web.go 嵌入并提供脚本，游客沿用 `/guest/assets/` 前缀。发布脚本和 .dockerignore 已覆盖 `internal/workbench/web/*.js`。
 - app.js 以会话身份读取净值及指定账户、币种的资金调整结果。切换账户时清除旧选日、下钻与回撤详情，用请求序号丢弃过期结果及错误。同步后重新读取。会话结束使在途请求失效。补齐入口仅在管理员原空间与个人空间启用。
 - overview.js 先按报表日对齐金额、计算历史回撤和区间参照，再为两张图选择同一批日期。切图、缩放、选日与周月下钻使用内存数据。主图和回撤图共用日期刻度和选日，资金不可比时保留净值。交易统计继续由 app.js 按当前空间的已平仓期权单独计算。
-- 修改或下线前核对风险工作台跳转、回撤详情、平仓筛选及返回、同步页的账户范围。运行 `node --test internal/workbench/overview.test.cjs` 和 `TestEmbeddedPageAndAssets`。设置 `HUIKAN_AGENT_TEST_NODE`、`NODE_PATH` 后运行 `TestOverviewBrowser`、`TestGuestBrowser` 和 `TestMemberBrowser`。
+- 修改或下线前核对风险工作台跳转、回撤详情、平仓筛选及返回、同步页的账户范围。运行 `node --test internal/workbench/overview.test.cjs` 和 `TestEmbeddedPageAndAssets`。设置 `HUIKAN_AGENT_TEST_NODE`、`NODE_PATH` 后运行 `TestOverviewBrowser`、`TestGuestBrowser`、`TestMemberBrowser` 和 `TestFlexBrowser`。
 
 ## Agent 页面与授权
 

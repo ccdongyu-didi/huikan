@@ -302,6 +302,10 @@ func checkTrade(item *trade) error { return ledger.Validate(item, time.Now()) }
 
 // ingest binds job state to the same workspace as the request or startup task.
 func (s *service) ingest() *ingestion.Service {
-	s.ingestOnce.Do(func() { s.intake = ingestion.New(s.db) })
+	s.ingestOnce.Do(func() {
+		if s.intake == nil {
+			s.intake = ingestion.New(s.db)
+		}
+	})
 	return s.intake
 }

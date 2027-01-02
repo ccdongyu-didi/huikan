@@ -20,10 +20,14 @@ type NAVBackfillBatch struct {
 	Snapshots int            `json:"snapshots"`
 	First     string         `json:"first,omitempty"`
 	Last      string         `json:"last,omitempty"`
+	Through   string         `json:"through,omitempty"`
 	Error     string         `json:"error,omitempty"`
 }
 
 type NAVBackfill struct {
+	PauseReason string            `json:"pauseReason,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Accounts    []AccountCurrency `json:"accounts,omitempty"`
 	RunRef
 	Status    string             `json:"status"`
 	Batches   []NAVBackfillBatch `json:"batches"`
@@ -84,33 +88,76 @@ func (s *Service) resumeNAVBackfill() {
 	}
 }
 
+func flexNAVKey(config FlexCredentials, currency string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(config.QueryID+"\x00"+currency)))
+}
+
+// Last is the newest row observed in any account. Only Through proves the
+// common date for all accounts in a validated batch.
+func (s *Service) backfillNAVThrough(ctx context.Context, snap flexSnapshot) (string, error) {
+	job, err := s.ReadNAVBackfill(ctx)
+	if err != nil || job == nil || job.PauseReason == "scope" || job.ConfigKey != flexNAVKey(snap.credentials("nav"), snap.Currency) {
+		return "", err
+	}
+	var through string
+	for _, batch := range job.Batches {
+		if batch.Status == "done" {
+			through = max(through, batch.Through)
+		}
+	}
+	return through, nil
+}
+
 func (s *Service) startNAVBackfill(ctx context.Context, resumeOnly bool) (*NAVBackfill, error) {
+	if s.flex.binding != adminBinding {
+		return nil, errFlexDenied
+	}
 	s.navBackfillMu.Lock()
 	defer s.navBackfillMu.Unlock()
 	job, err := s.ReadNAVBackfill(ctx)
 	if err != nil {
 		return nil, errors.New("无法读取 NAV 回填进度")
 	}
-	if s.navRefreshRunning {
-		return nil, errors.New("正在更新增量净值，请完成后再回填")
-	}
 	if s.navBackfillRunning || (resumeOnly && (job == nil || job.Status != "running")) {
 		return job, nil
 	}
-	config, currency := loadNAVConfig()
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(config.QueryID+"\x00"+currency)))
-	if !flexDigits.MatchString(config.Token) || !flexDigits.MatchString(config.QueryID) || (resumeOnly && job.ConfigKey != key) {
+	unlock, err := s.lockIBKRReport("nav")
+	if err != nil {
+		return nil, err
+	}
+	snap, release, configErr := s.beginFlex(ctx)
+	started := false
+	defer func() {
+		if !started {
+			unlock()
+			if release != nil {
+				release()
+			}
+		}
+	}()
+	config := snap.credentials("nav")
+	currency := snap.Currency
+	key := flexNAVKey(config, currency)
+	if configErr != nil || !flexConfigured(config) {
+		if configErr == nil {
+			configErr = errFlexUnconfigured
+		}
 		if resumeOnly {
-			job.Status = "paused"
+			job.Status, job.PauseReason, job.Error = "paused", "connection", configErr.Error()
 			return job, s.saveNAVBackfill(ctx, job, nil)
 		}
-		return nil, errors.New("请在本机配置有效的 IBKR NAV Query ID 和 Flex Token")
+		return nil, configErr
 	}
-	if job == nil || job.Status == "completed" || job.ConfigKey != key {
+	restart := job != nil && job.Status == "paused" && job.PauseReason == "scope"
+	if job != nil && job.Status != "completed" && job.ConfigKey != key && !restart {
+		job.Status, job.PauseReason, job.Error = "paused", "scope", errFlexScope.Error()
+		return job, s.saveNAVBackfill(ctx, job, nil)
+	}
+	if job == nil || job.Status == "completed" || restart {
 		job = NewNAVBackfill(time.Now())
 		job.ConfigKey = key
 	}
-	job.Status = "running"
+	job.Status, job.PauseReason, job.Error = "running", "", ""
 	if !resumeOnly {
 		for i := range job.Batches {
 			if job.Batches[i].Status == "failed" {
@@ -126,17 +173,27 @@ func (s *Service) startNAVBackfill(ctx context.Context, resumeOnly bool) (*NAVBa
 	}
 	result := *job
 	result.Batches = append([]NAVBackfillBatch(nil), job.Batches...)
+	result.Accounts = append([]AccountCurrency(nil), job.Accounts...)
 	s.navBackfillRunning = true
-	go s.RunNAVBackfill(job, config, currency, downloadFlexReport)
+	started = true
+	go func() {
+		defer func() {
+			s.navBackfillMu.Lock()
+			defer s.navBackfillMu.Unlock()
+			unlock()
+			release()
+			s.navBackfillRunning = false
+		}()
+		if s.RunNAVBackfill(job, config, currency, nil) {
+			s.markVerified(context.Background(), snap, "nav")
+		}
+	}()
 	return &result, nil
 }
 
-func (s *Service) RunNAVBackfill(job *NAVBackfill, config FlexCredentials, currency string, fetch FlexReportFetcher) {
-	defer func() {
-		s.navBackfillMu.Lock()
-		s.navBackfillRunning = false
-		s.navBackfillMu.Unlock()
-	}()
+// RunNAVBackfill reports whether this attempt committed a new valid batch.
+func (s *Service) RunNAVBackfill(job *NAVBackfill, config FlexCredentials, currency string, fetch FlexReportFetcher) (committed bool) {
+	fetch = s.fetcher(fetch, false)
 	ctx := context.Background()
 	for i := range job.Batches {
 		batch := &job.Batches[i]
@@ -147,6 +204,36 @@ func (s *Service) RunNAVBackfill(job *NAVBackfill, config FlexCredentials, curre
 		var points []NAVPoint
 		if err == nil {
 			points, _, err = ParseIBKRNAV(report, batch.Range, currency)
+		}
+		if err == nil {
+			received := map[AccountCurrency]string{}
+			for _, point := range points {
+				key := AccountCurrency{Account: point.Account, Currency: point.Currency}
+				received[key] = max(received[key], point.Date)
+			}
+			if len(job.Accounts) == 0 {
+				for key := range received {
+					job.Accounts = append(job.Accounts, key)
+				}
+			} else {
+				changed := len(job.Accounts) != len(received)
+				for _, key := range job.Accounts {
+					if _, ok := received[key]; !ok {
+						changed = true
+					}
+				}
+				if changed {
+					job.Status, job.PauseReason, job.Error = "paused", "scope", errFlexScope.Error()
+					if e := s.saveNAVBackfill(ctx, job, nil); e != nil {
+						log.Printf("pause NAV backfill: %v", e)
+					}
+					return
+				}
+			}
+			batch.Through = batch.Range.To
+			for _, day := range received {
+				batch.Through = min(batch.Through, day)
+			}
 		}
 		if err != nil {
 			batch.Status, batch.Error = "failed", err.Error()
@@ -172,6 +259,7 @@ func (s *Service) RunNAVBackfill(job *NAVBackfill, config FlexCredentials, curre
 			}
 			return
 		}
+		committed = committed || batch.Status == "done"
 	}
 	job.Status = "completed"
 	for _, batch := range job.Batches {
@@ -185,4 +273,5 @@ func (s *Service) RunNAVBackfill(job *NAVBackfill, config FlexCredentials, curre
 		return
 	}
 	s.RecordIBKRActivity(ctx, "nav-history", job.Status, "")
+	return committed
 }

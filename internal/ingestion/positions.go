@@ -2,13 +2,13 @@ package ingestion
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"log"
 	"math"
-	"os"
 	"strings"
 	"time"
 
@@ -161,6 +161,12 @@ func (s *Service) SavePositionReport(ctx context.Context, snapshots []positions.
 		return err
 	}
 	defer tx.Rollback()
+	if err := writePositionReport(ctx, tx, snapshots, events); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func writePositionReport(ctx context.Context, tx *sql.Tx, snapshots []positions.Snapshot, events []Settlement) error {
 	if err := positions.SaveSnapshots(ctx, tx, snapshots); err != nil {
 		return err
 	}
@@ -174,7 +180,7 @@ func (s *Service) SavePositionReport(ctx context.Context, snapshots []positions.
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func ParsePositionQueryID(raw json.RawMessage) (string, error) {
@@ -201,32 +207,6 @@ func ParsePositionQueryID(raw json.RawMessage) (string, error) {
 	return id, nil
 }
 
-func loadPositionConfig() (FlexCredentials, error) {
-	var local struct {
-		QueryID json.RawMessage `json:"positionsQueryId"`
-	}
-	if content, err := os.ReadFile("data/ibkr-flex.json"); err == nil {
-		if err := json.Unmarshal(content, &local); err != nil {
-			return FlexCredentials{}, errors.New("无法读取本地 ibkr-flex.json，请检查 JSON 格式")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return FlexCredentials{}, errors.New("无法读取本地 ibkr-flex.json，请检查文件权限")
-	}
-	if override := os.Getenv("IBKR_FLEX_POSITIONS_QUERY_ID"); override != "" {
-		local.QueryID, _ = json.Marshal(override)
-	}
-	id, err := ParsePositionQueryID(local.QueryID)
-	if err != nil {
-		return FlexCredentials{}, err
-	}
-	config := loadFlexCredentials()
-	if !flexDigits.MatchString(config.Token) {
-		return FlexCredentials{}, errors.New("缺少有效的 IBKR Flex Token，请检查本地配置")
-	}
-	config.QueryID = id
-	return config, nil
-}
-
 type PositionSyncResult struct {
 	Snapshots   int            `json:"snapshots"`
 	Settlements int            `json:"settlements"`
@@ -236,6 +216,25 @@ type PositionSyncResult struct {
 }
 
 func (s *Service) FetchPositions(ctx context.Context, config FlexCredentials, dates calendar.Range, previousIfUnavailable bool, fetch FlexReportFetcher) (PositionSyncResult, error) {
+	fetch = s.fetcher(fetch, true)
+	batch, err := downloadPositions(ctx, config, dates, previousIfUnavailable, fetch)
+	if err != nil {
+		return PositionSyncResult{}, err
+	}
+	if err = s.SavePositionReport(ctx, batch.snapshots, batch.events); err != nil {
+		log.Printf("save PMCC positions: %v", err)
+		return PositionSyncResult{}, errPositionSave
+	}
+	return batch.result, nil
+}
+
+type positionBatch struct {
+	snapshots []positions.Snapshot
+	events    []Settlement
+	result    PositionSyncResult
+}
+
+func downloadPositions(ctx context.Context, config FlexCredentials, dates calendar.Range, previousIfUnavailable bool, fetch FlexReportFetcher) (positionBatch, error) {
 	from, _ := time.Parse(time.DateOnly, dates.From)
 	to, _ := time.Parse(time.DateOnly, dates.To)
 	target := dates.To
@@ -247,20 +246,16 @@ func (s *Service) FetchPositions(ctx context.Context, config FlexCredentials, da
 	}
 	if err != nil {
 		if errors.Is(err, ErrFlexUnavailable) {
-			return PositionSyncResult{}, errors.New("IBKR 尚未提供请求交易日的持仓报表（错误码 1003），可稍后重试或上传 XML")
+			return positionBatch{}, errors.New("IBKR 尚未提供请求交易日的持仓报表（错误码 1003），可稍后重试或上传 XML")
 		}
-		return PositionSyncResult{}, err
+		return positionBatch{}, err
 	}
 	snapshots, events, err := ParsePositionReport(report, dates, target)
 	if err != nil {
-		return PositionSyncResult{}, err
+		return positionBatch{}, err
 	}
 	if len(snapshots) == 0 {
-		return PositionSyncResult{}, errors.New("同步报表缺少 Open Positions，请在 IBKR 报表中勾选持仓汇总 Summary")
-	}
-	if err := s.SavePositionReport(ctx, snapshots, events); err != nil {
-		log.Printf("save PMCC positions: %v", err)
-		return PositionSyncResult{}, errPositionSave
+		return positionBatch{}, errors.New("同步报表缺少 Open Positions，请在 IBKR 报表中勾选持仓汇总 Summary")
 	}
 	date := snapshots[0].Date
 	receipts := make([]ScopeReceipt, 0, len(snapshots))
@@ -268,26 +263,42 @@ func (s *Service) FetchPositions(ctx context.Context, config FlexCredentials, da
 		date = min(date, snapshot.Date)
 		receipts = append(receipts, ScopeReceipt{AccountCurrency{Account: snapshot.Account}, snapshot.Date})
 	}
-	return PositionSyncResult{Snapshots: len(snapshots), Settlements: len(events), Date: date, Target: target, Receipts: receipts}, nil
+	result := PositionSyncResult{Snapshots: len(snapshots), Settlements: len(events), Date: date, Target: target, Receipts: receipts}
+	return positionBatch{snapshots, events, result}, nil
 }
 
 var errPositionSave = errors.New("持仓或结算保存失败")
 
-func (s *Service) refreshPositionStage(ctx context.Context, target string, stage *RefreshStage, fetch FlexReportFetcher) error {
-	config, err := loadPositionConfig()
-	if err != nil {
-		return err
-	}
-	if stage.From == "" {
-		stage.From = target
+func (s *Service) refreshPositionStage(ctx context.Context, job *Refresh, stage *RefreshStage, config FlexCredentials, fetch FlexReportFetcher) error {
+	if stage.BatchThrough == stage.RequestTo && stage.BatchThrough != "" {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
-	result, err := s.FetchPositions(ctx, config, calendar.Range{From: stage.From, To: stage.From}, true, fetch)
+	batch, err := downloadPositions(ctx, config, calendar.Range{From: stage.From, To: stage.From}, true, fetch)
 	if err != nil {
 		return err
 	}
-	stage.Count, stage.Through, stage.Receipts = result.Snapshots, result.Date, result.Receipts
+	result := batch.result
+	scope := make(map[AccountCurrency]string)
+	for _, receipt := range result.Receipts {
+		scope[receipt.AccountCurrency] = receipt.Through
+	}
+	if !sameAccounts(stage.Receipts, scope) {
+		return errFlexScope
+	}
+	if err = s.commitRefreshBatch(ctx, job, stage, func(tx *sql.Tx) error {
+		if err := writePositionReport(ctx, tx, batch.snapshots, batch.events); err != nil {
+			return err
+		}
+		stage.Count, stage.Through, stage.Receipts = result.Snapshots, result.Date, result.Receipts
+		if result.Date == result.Target {
+			stage.BatchThrough = result.Target
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	if result.Date < result.Target {
 		return fmt.Errorf("IBKR 尚未发布 %s 的快照，已保存 %s 的持仓", result.Target, result.Date)
 	}
@@ -322,9 +333,4 @@ func (f PositionFields) details() PositionDetails {
 	}
 	d.Cost, _ = optionalPositionPrice(f.Cost)
 	return d
-}
-
-func ValidatePositionConfig() error {
-	_, err := loadPositionConfig()
-	return err
 }

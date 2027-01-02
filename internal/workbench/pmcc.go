@@ -310,13 +310,14 @@ func (s *service) handlePMCC(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	archiveKey := s.ingest().TradeArchiveKey(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "无法读取 PMCC 档案")
 		return
 	}
 	defer tx.Rollback()
-	legs, err := readPMCCLegs(ctx, tx, ingestion.TradeArchiveKey())
+	legs, err := readPMCCLegs(ctx, tx, archiveKey)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "无法读取 IBKR 开仓归档")
 		return
@@ -338,7 +339,7 @@ func (s *service) handlePMCC(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "无法读取 PMCC 档案")
 			return
 		}
-		syncErr := ingestion.ValidatePositionConfig()
+		syncErr := s.ingest().PositionSyncIssue(ctx)
 		issue := ""
 		if syncErr != nil {
 			issue = syncErr.Error()

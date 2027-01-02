@@ -61,10 +61,10 @@ func (s *Service) GetIBKRSyncStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) SyncIBKR(w http.ResponseWriter, r *http.Request) {
-	s.withFlexReport(w, r, loadFlexCredentials(), "请先在本机配置 IBKR Flex Token 和 Query ID，见 README", s.importFlexTrades)
+	s.withFlexReport(w, r, directFlex(r).credentials("trades"), s.importFlexTrades)
 }
 
-func (s *Service) withFlexReport(w http.ResponseWriter, r *http.Request, config FlexCredentials, configError string, consume func(http.ResponseWriter, *http.Request, []byte, calendar.Range)) {
+func (s *Service) withFlexReport(w http.ResponseWriter, r *http.Request, config FlexCredentials, consume func(http.ResponseWriter, *http.Request, []byte, calendar.Range)) {
 	if r.Method != http.MethodPost {
 		httpx.MethodNotAllowed(w, http.MethodPost)
 		return
@@ -81,7 +81,7 @@ func (s *Service) withFlexReport(w http.ResponseWriter, r *http.Request, config 
 	from, _ := time.Parse(time.DateOnly, dates.From)
 	to, _ := time.Parse(time.DateOnly, dates.To)
 	if !flexDigits.MatchString(config.Token) || !flexDigits.MatchString(config.QueryID) {
-		httpx.WriteError(w, http.StatusServiceUnavailable, configError)
+		httpx.WriteError(w, http.StatusServiceUnavailable, errFlexUnconfigured.Error())
 		return
 	}
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(60 * time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
@@ -90,7 +90,7 @@ func (s *Service) withFlexReport(w http.ResponseWriter, r *http.Request, config 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
-	report, err := downloadFlexReport(ctx, config, from, to)
+	report, err := s.fetcher(nil, false)(ctx, config, from, to)
 	if err != nil {
 		status := http.StatusBadGateway
 		if ctx.Err() == context.DeadlineExceeded {
@@ -128,17 +128,10 @@ func decodeFlexSyncRange(w http.ResponseWriter, r *http.Request, fallback calend
 }
 
 func (s *Service) importFlexTrades(w http.ResponseWriter, r *http.Request, report []byte, dates calendar.Range) {
-	seen := make(map[[2]string]Execution)
-	fills, skipped, err := ParseIBKR(report, seen)
+	fills, _, skipped, err := ParseTradeBackfillBatch(report, dates)
 	if err != nil {
-		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+		httpx.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	for _, fill := range fills {
-		if fill.Item.Date < dates.From || fill.Item.Date > dates.To {
-			httpx.WriteError(w, http.StatusBadGateway, "IBKR 报表包含请求区间外的成交，请核对 Flex Query 日期设置")
-			return
-		}
-	}
-	s.FinishIBKRImport(w, r, fills, seen, ImportResult{Skipped: skipped}, &dates)
+	s.FinishIBKRImport(w, r, fills, nil, ImportResult{Skipped: skipped}, &dates)
 }

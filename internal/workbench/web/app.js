@@ -49,7 +49,7 @@
             headers: { Accept: "application/json", ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }), ...options.headers }
           });
         } catch (error) {
-          throw new Error("无法连接 Go 服务端。请先在项目目录运行 go run .，然后刷新页面。", { cause: error });
+          throw new Error("连接中断，请刷新后核对当前状态。", { cause: error });
         }
         const payload = response.status === 204 ? null : await response.json().catch(() => null);
         if (!response.ok) throw Object.assign(new Error(payload?.error || `服务端请求失败（${response.status}）`), {status: response.status});
@@ -828,9 +828,11 @@
       }
 
       function prepareImportPage() {
-        if (member) {
-          showImportPane("history-sync");
-          return;
+        if (!flexEnabled) return;
+        flex.load();
+        if (coverageReport) {
+          selectCoverageScope();
+          showIBKRCoverage();
         }
         if (!$("#ibkr-sync-from").value) {
           const end = ibkrReportEndDate();
@@ -868,6 +870,8 @@
       const scopeLabel = (account, currency) => [`账户 · ${account.slice(-4)}`, currency].filter(Boolean).join(" · ");
 
       function showImportPane(pane) {
+        if (!flexEnabled) return;
+        if (activeImportPane === "connection" && pane !== "connection") flex.clearFields();
         const upload = pane === "upload";
         activeImportPane = upload ? "history-sync" : pane;
         for (const button of importPanes) {
@@ -876,8 +880,12 @@
           $("#" + button.getAttribute("aria-controls")).hidden = !selected;
         }
         if (activeImportPane === "status") loadIBKRSourceStatus();
+        if (activeImportPane === "connection") {
+          flex.load();
+          $("#flex-title").scrollIntoView({block: "nearest"});
+        }
         if (activeImportPane === "history") {
-          if (!member) loadIBKRCoverage();
+          loadIBKRCoverage();
           loadIBKRImportHistory();
         }
         if (upload) $("#import-xml-title").scrollIntoView({block: "start"});
@@ -921,7 +929,9 @@
           const sources = visibleIBKRCoverage(kind);
           const configuration = document.createElement("p");
           configuration.className = "import-subtitle";
-          configuration.textContent = `目标 ${sources[0].target} · ${sources[0].configured ? "已配置" : "待配置报表"}`;
+          const configured = flex.ready() ? flex.configured(kind) : sources[0].configured;
+          const reportState = flex.ready() ? flex.label(kind) : configured ? "已配置" : "未配置";
+          configuration.textContent = `目标 ${sources[0].target} · ${reportState}`;
           card.append(label, configuration);
           for (const source of sources) {
             const detail = document.createElement("div");
@@ -975,13 +985,25 @@
           const action = document.createElement("button");
           action.type = "button";
           action.className = "button-secondary";
-          action.textContent = "按日期补齐";
-          action.addEventListener("click", () => openScopedImport(kind, sources[0].gaps?.[0] ||
+          action.textContent = configured ? "按日期补齐" : "管理连接";
+          action.addEventListener("click", () => !configured ? manageFlex() : openScopedImport(kind, sources[0].gaps?.[0] ||
             (kind === "positions" ? {from: sources[0].target, to: sources[0].target} : undefined)));
           card.append(action);
           return card;
         });
         grid.replaceChildren(...cards);
+      }
+
+      function selectCoverageScope() {
+        const params = viewScope();
+        const account = params.get("account");
+        if (account) {
+          coverageAccount.value = scopeKey(account, params.get("currency"));
+          if (coverageAccount.selectedIndex < 0) coverageAccount.value = scopeKey(account, "");
+        }
+        if (coverageAccount.selectedIndex < 0) coverageAccount.value = "";
+        const link = params.get("kind");
+        scopedSource = Object.hasOwn(ibkrSourceNames, link) ? link : "";
       }
 
       async function loadIBKRCoverage() {
@@ -991,18 +1013,11 @@
           const report = await apiRequest("/api/ibkr/coverage");
           if (request !== coverageRequest) return;
           coverageReport = report;
-          const params = viewScope();
           const previous = coverageAccount.value;
-          const desired = params.get("account") ? scopeKey(params.get("account"), params.get("currency")) : previous;
           coverageAccount.replaceChildren(new Option("全部账户", ""), ...report.accounts.map(({account, currency}) =>
             new Option(scopeLabel(account, currency), scopeKey(account, currency))));
-          coverageAccount.value = desired;
-          if (coverageAccount.selectedIndex < 0 && params.get("account")) {
-            coverageAccount.value = scopeKey(params.get("account"), "");
-          }
-          if (coverageAccount.selectedIndex < 0) coverageAccount.value = "";
-          const link = params.get("kind");
-          scopedSource = Object.hasOwn(ibkrSourceNames, link) ? link : "";
+          coverageAccount.value = previous;
+          selectCoverageScope();
           showIBKRCoverage();
           if (lastIBKRRefresh && !refreshSubmitting) renderIBKRRefresh(lastIBKRRefresh);
           if (scopedSource && currentView === "import" && activeImportPane === "status" && focusSyncSource) {
@@ -1011,7 +1026,6 @@
             card?.scrollIntoView({block: "nearest"});
             card?.focus({preventScroll: true});
           }
-          if (report.sources.some(({configured}) => !configured)) $("#ibkr-config-help").open = true;
         } catch {
           if (request === coverageRequest) hint.textContent = "暂时无法读取数据覆盖。";
         }
@@ -1033,14 +1047,14 @@
       });
 
       async function loadIBKRSourceStatus() {
-        if (member) return;
+        if (!flexEnabled || sessionEnded) return;
         if (currentView === "import") loadIBKRCoverage();
         try {
           const sources = await apiRequest("/api/ibkr/sources");
           $("#ibkr-status").replaceChildren(...Object.entries(ibkrSourceNames).filter(([kind]) => sources[kind]).map(([kind, label]) => {
             const source = sources[kind];
             const item = document.createElement("span");
-            item.textContent = `${label} ${source.through ? (source.requested ? "最近请求至 " : "至 ") + source.through : "暂无记录"}`;
+            item.textContent = `${label} ${source.through ? (source.requested ? "最近请求至 " : "至 ") + source.through : "暂无记录"}${source.configured ? "" : " · 未配置"}`;
             return item;
           }));
         } catch {
@@ -1217,7 +1231,11 @@
 
       syncForm.addEventListener("submit", async (event) => {
         event.preventDefault();
-        if (syncButton.disabled) return;
+        if (syncButton.disabled || !flexEnabled || sessionEnded) return;
+        if (!flex.configured(importKind.value)) {
+          manageFlex();
+          return;
+        }
         lastSyncKind = importKind.value;
         const nav = lastSyncKind === "nav";
         const cashFlow = lastSyncKind === "cash";
@@ -1240,17 +1258,18 @@
             headers: { "X-IBKR-Import": "1" },
             body: JSON.stringify({ from, to })
           });
+          flex.load();
           if (positions) {
             loadIBKRSourceStatus();
-            setImportFeedback(`持仓已保存 · ${result.snapshots} 份快照 · 实际截至 ${result.date}`);
+            setImportFeedback(`持仓已保存 · ${result.snapshots} 份快照 · 实际截至 ${result.date}${result.date < result.target ? " · 目标日快照尚未发布" : ""}`);
           } else if (cashFlow) {
             loadIBKRSourceStatus();
-            setImportFeedback(`资金流水同步完成 · 核对 ${result.periods} 个账户区间 · ${result.days} 天有资金变动`);
+            setImportFeedback(`资金流水已保存 · 核对 ${result.periods} 个账户区间 · ${result.days} 天有资金变动 · 实际截至 ${result.through}`);
             await loadAdjustedNAV();
           } else if (nav) {
             loadIBKRSourceStatus();
             const skipped = result.outsideRange ? ` · 跳过 ${result.outsideRange} 条区间外记录` : "";
-            setImportFeedback(`净值同步完成 · 保存 ${result.snapshots} 条报表快照${skipped}`);
+            setImportFeedback(`净值已保存 · ${result.snapshots} 条报表快照 · 实际截至 ${result.through}${skipped}`);
             await loadNAV();
           } else {
             await showIBKRImportResult(result, true);
@@ -1377,7 +1396,7 @@
         for (const field of document.querySelectorAll(".nav-summary strong, #nav-metrics strong, #nav-value, #nav-funding-summary, #drawdown-selection")) {
           field.textContent = "—";
         }
-        $("#nav-open-import").textContent = member ? "上传账户净值" : "前往同步账户净值";
+        $("#nav-open-import").textContent = "前往同步账户净值";
         $("#nav-open-import").dataset.sync = "nav";
         $("#nav-open-import").hidden = !flexEnabled || !canSync;
       }
@@ -1706,7 +1725,7 @@
         $("#nav-status").hidden = !message;
         $("#nav-status").textContent = message || "";
         const sync = $("#nav-open-import");
-        sync.textContent = member ? "上传资金流水" : "同步资金流水";
+        sync.textContent = "同步资金流水";
         sync.dataset.sync = "funding";
         sync.hidden = !flexEnabled || !["ready", "unverified"].includes(history.status) ||
           (Number.isFinite(to.periodProfit) && !range.partial && latest?.date === last.date);
@@ -1852,7 +1871,7 @@
         const running = job?.status === "running";
         const resumable = job?.status === "partial" || job?.status === "paused";
         backfillButton.disabled = running;
-        backfillButton.textContent = running ? "同步中…" : resumable ? "继续未完成区间" : "回填净值历史";
+        backfillButton.textContent = running ? "同步中…" : job?.pauseReason === "scope" ? "开始新任务" : resumable ? "继续未完成区间" : "回填净值历史";
         const first = completed.map((batch) => batch.first).sort()[0];
         const last = completed.map((batch) => batch.last).sort().at(-1);
         const snapshots = completed.reduce((sum, batch) => sum + batch.snapshots, 0);
@@ -1861,7 +1880,7 @@
           state,
           `已保存 ${completed.length}/${batches.length} 批`,
           first && `${snapshots} 条快照（${first} 至 ${last}）`,
-          failures.length && `${failures.length} 批未获取`
+          failures.length && `${failures.length} 批未获取`, job.error
         ].filter(Boolean).join(" · ") : "";
         $("#nav-backfill-issues").hidden = failures.length === 0;
         $("#nav-backfill-issues-list").replaceChildren(...failures.map(({range, error}) => {
@@ -1873,6 +1892,7 @@
       }
 
       async function checkNAVBackfill() {
+        if (sessionEnded || member) return;
         clearTimeout(backfillPoll);
         let pollAgain = false;
         try {
@@ -1885,8 +1905,9 @@
         if (!sessionEnded && pollAgain && currentView === "import") backfillPoll = setTimeout(checkNAVBackfill, 2500);
       }
 
-      backfillButton.addEventListener("click", async () => {
+      backfillButton?.addEventListener("click", async () => {
         if (backfillButton.disabled) return;
+        if (!flex.configured("nav")) return manageFlex();
         backfillSubmitting = true;
         backfillButton.disabled = true;
         backfillStatus.textContent = "正在启动 NAV 回填…";
@@ -1917,7 +1938,7 @@
         const running = job?.status === "running";
         const retry = job?.status === "partial" || job?.status === "paused";
         tradeBackfillButton.disabled = running;
-        tradeBackfillButton.textContent = running ? "同步中…" : retry ? "继续未完成区间" : "回填成交历史";
+        tradeBackfillButton.textContent = running ? "同步中…" : job?.pauseReason === "scope" ? "开始新任务" : retry ? "继续未完成区间" : "回填成交历史";
         const state = { running: "正在回填成交", completed: "同步完成", partial: "部分区间未获取", paused: "任务已暂停" }[job?.status];
         tradeBackfillStatus.textContent = job ? [
           state,
@@ -1968,6 +1989,7 @@
       }
 
       async function checkTradeBackfill() {
+        if (sessionEnded || member) return;
         clearTimeout(tradeBackfillPoll);
         let pollAgain = false;
         try {
@@ -1980,8 +2002,9 @@
         if (!sessionEnded && pollAgain && (currentView === "import" || tradeBackfillWasRunning)) tradeBackfillPoll = setTimeout(checkTradeBackfill, 2500);
       }
 
-      tradeBackfillButton.addEventListener("click", async () => {
+      tradeBackfillButton?.addEventListener("click", async () => {
         if (tradeBackfillButton.disabled) return;
+        if (!flex.configured("trades")) return manageFlex();
         tradeBackfillSubmitting = true;
         tradeBackfillButton.disabled = true;
         tradeBackfillStatus.textContent = "正在启动历史成交同步…";
@@ -2004,6 +2027,32 @@
       const workbenchRefresh = $("#ibkr-refresh-workbench");
       const refreshRetry = $("#ibkr-refresh-retry");
       const workbenchSummary = $("#ibkr-workbench-summary");
+      let refreshTimer;
+      let refreshSubmitting = false;
+      let refreshWasRunning = false;
+
+      const refreshStates = {pending: "等待", running: "同步中", done: "已更新", failed: "未完成", skipped: "当时未配置，已跳过", paused: "已暂停"};
+      const runStates = {running: "同步中", completed: "已完成", failed: "失败", partial: "待补齐", paused: "已暂停"};
+      let lastIBKRRefresh;
+      const flex = flexEnabled ? window.createFlexConnection(apiRequest, () => {
+        if (sessionEnded) return;
+        if (!refreshSubmitting) renderIBKRRefresh(lastIBKRRefresh);
+        if (currentView === "import") {
+          showIBKRCoverage();
+          if (activeImportPane === "history") loadIBKRRunHistory();
+        }
+      }) : null;
+
+      function manageFlex() {
+        if (!flexEnabled) return;
+        if (currentView !== "import") navigateView("import", currentView);
+        showImportPane("connection");
+        $("#flex-reload").focus({preventScroll: true});
+      }
+      $("#flex-manage")?.addEventListener("click", manageFlex);
+      $("#flex-open-upload")?.addEventListener("click", () => showImportPane("upload"));
+      $("#flex-back")?.addEventListener("click", () => showImportPane("status"));
+
       function endWorkspace() {
         sessionEnded = true;
         navLoadVersion++;
@@ -2011,17 +2060,29 @@
         clearTimeout(refreshTimer);
         clearTimeout(backfillPoll);
         clearTimeout(tradeBackfillPoll);
+        flex?.stop();
       }
       window.addEventListener("huikan-session-ended", endWorkspace);
       window.addEventListener("pagehide", endWorkspace);
 
-      let refreshTimer;
-      let refreshSubmitting = false;
-      let refreshWasRunning = false;
-
-      const refreshStates = {pending: "等待", running: "同步中", done: "已更新", failed: "未完成", skipped: "待配置"};
-      const runStates = {running: "同步中", completed: "已完成", failed: "失败", partial: "待补齐", paused: "已中断"};
-      let lastIBKRRefresh;
+      // The stored set belongs to this attempt. A user's current settings
+      // determine which actions are available, never a historical count.
+      function refreshSummary(job) {
+        if (!job) return "暂无增量同步记录。";
+        const kinds = job.configuredKinds;
+        if (job.unknownScope || !kinds?.length) {
+          return [job.status === "paused" && "已暂停", "原报表范围待核实，请查看分项记录"].filter(Boolean).join(" · ");
+        }
+        const stages = job.stages.filter(stage => kinds.includes(stage.kind));
+        const done = stages.filter(stage => stage.status === "done").length;
+        const missing = Object.keys(ibkrSourceNames).length - kinds.length;
+        const counts = `已完成 ${done}/${kinds.length} 个已配置项` + (missing ? `，另 ${missing} 项未配置` : "");
+        const phase = job.status === "running" ? "同步中" :
+          job.status === "paused" || stages.some(s => s.status === "paused") ? "已暂停" :
+          done < kinds.length ? "待补齐" : "";
+        return [phase, counts].filter(Boolean).join(" · ");
+      }
+      const needsRetry = stage => stage.status === "failed" || (stage.status === "paused" && stage.pauseReason !== "scope");
 
       function renderIBKRAttempt(stage, job, canRetry) {
         const row = document.createElement("li");
@@ -2032,8 +2093,9 @@
         const requested = stage.from && target ? `请求 ${rangeText({from: stage.from, to: target})}` : target && `目标 ${target}`;
         const actual = stage.through ? `报表实际至 ${stage.through}` : "";
         const description = document.createElement("span");
-        description.textContent = [refreshStates[stage.status], requested, actual,
-          stage.result && ibkrBatchSummary(stage.result), stage.error].filter(Boolean).join(" · ");
+        const state = stage.status === "skipped" && job.unknownScope ? "已跳过，范围待核实" : refreshStates[stage.status];
+        description.textContent = [state, requested, actual,
+          stage.result && ibkrBatchSummary(stage.result), stage.status !== "skipped" && stage.error].filter(Boolean).join(" · ");
         body.append(description);
         if (stage.receipts?.length) {
           const scopes = document.createElement("p");
@@ -2042,30 +2104,37 @@
             `${scopeLabel(account, currency)} 至 ${through}`).join(" / ");
           body.append(scopes);
         }
-        if (canRetry && ["failed", "skipped"].includes(stage.status)) {
-          const configured = coverageReport?.sources.find(({kind}) => kind === stage.kind)?.configured;
+        if (canRetry && (needsRetry(stage) || stage.status === "skipped" || stage.pauseReason === "scope")) {
           const action = document.createElement("button");
           action.type = "button";
           action.className = "leaps-link";
           action.dataset.retrySync = "true";
-          const needsConfig = configured === false || (configured === undefined && stage.status === "skipped");
-          action.textContent = needsConfig ? "查看报表配置" : "重试此项";
-          action.disabled = refreshWasRunning || refreshSubmitting;
+          const needsConfig = !flex?.configured(stage.kind);
+          const newRun = stage.pauseReason === "scope" || (stage.status === "skipped" && job.unknownScope);
+          action.textContent = needsConfig ? "管理连接" : newRun ? "开始新任务" :
+            stage.status === "skipped" ? "按原目标补齐" : "重试此项";
+          action.disabled = refreshWasRunning;
           action.addEventListener("click", () => {
-            if (needsConfig) {
-              showImportPane("status");
-              const help = $("#ibkr-config-help");
-              help.open = true;
-              help.querySelector("summary").focus();
-              help.scrollIntoView({block: "nearest"});
-            } else {
-              submitIBKRRefresh(true, job.runId, stage.kind);
-            }
+            if (needsConfig) manageFlex();
+            else if (newRun) submitIBKRRefresh();
+            else submitIBKRRefresh(true, job.runId, stage.kind);
           });
           body.append(action);
         }
         row.append(name, body);
         return row;
+      }
+
+      function hasSyncIssue({kind, result}) {
+        if (result.result?.pending?.length || result.result?.conflicts?.length) return true;
+        if (kind === "refresh") {
+          if (result.unknownScope || !result.configuredKinds?.length) return true;
+          if (result.stages.some(stage => stage.result?.pending?.length || stage.result?.conflicts?.length)) return true;
+          // Older attempts were marked partial even when every configured report succeeded.
+          if (result.status === "partial") return result.stages.some(stage =>
+            result.configuredKinds.includes(stage.kind) && stage.status !== "done");
+        }
+        return ["failed", "partial", "paused"].includes(result.status);
       }
 
       async function loadIBKRRunHistory() {
@@ -2084,15 +2153,13 @@
           const entries = [];
           for (const attempts of groups.values()) {
             const latest = attempts[0];
-            if (issuesOnly && attempts.every(({result}) => !["failed", "partial", "paused"].includes(result.status) &&
-              !result.result?.pending?.length && !result.result?.conflicts?.length &&
-              !result.stages?.some((stage) => stage.result?.pending?.length || stage.result?.conflicts?.length))) continue;
+            if (issuesOnly && !attempts.some(hasSyncIssue)) continue;
             const entry = document.createElement("details");
             entry.className = "ibkr-history-entry";
             entry.open = entries.length === 0;
             const title = document.createElement("summary");
             title.textContent = [labels[latest.kind], dateTime.format(new Date(latest.startedAt)),
-              runStates[latest.result.status], attempts.length > 1 && `${attempts.length} 次尝试`].filter(Boolean).join(" · ");
+              latest.kind === "refresh" ? refreshSummary(latest.result) : runStates[latest.result.status], attempts.length > 1 && `${attempts.length} 次尝试`].filter(Boolean).join(" · ");
             entry.append(title);
             for (const [index, item] of attempts.entries()) {
               const attempt = document.createElement("section");
@@ -2101,7 +2168,7 @@
               const range = result.range ? rangeText(result.range) : result.target;
               const trigger = item.attempt === 1 ? "首次运行" : `重试 ${item.attempt - 1}`;
               header.textContent = [trigger, dateTime.format(new Date(item.startedAt)), range && `请求 ${range}`,
-                result.through && `实际至 ${result.through}`, runStates[result.status], result.error].filter(Boolean).join(" · ");
+                result.through && `实际至 ${result.through}`, item.kind === "refresh" ? refreshSummary(result) : runStates[result.status], result.error].filter(Boolean).join(" · ");
               attempt.append(header);
               const rows = document.createElement("ul");
               rows.className = "import-job-list";
@@ -2138,21 +2205,13 @@
         refreshWasRunning = running;
         for (const button of [refreshButton, workbenchRefresh]) {
           button.disabled = running;
-          button.textContent = running ? "正在同步…" : "同步最新数据";
+          button.textContent = running ? "正在同步…" : flex?.ready() && !flex.available() ? "配置连接" : "同步最新数据";
         }
         const stages = job?.stages || [];
-        const failed = stages.filter((stage) => stage.status === "failed");
-        const completed = stages.filter((stage) => stage.status === "done");
-        const skipped = stages.filter((stage) => stage.status === "skipped");
-        const configNow = (kind) => coverageReport?.sources.find((source) => source.kind === kind)?.configured;
-        refreshRetry.hidden = running || ![...failed, ...skipped].some((stage) =>
-          configNow(stage.kind) ?? stage.status === "failed");
+        refreshRetry.hidden = running || !stages.some(stage => needsRetry(stage) && flex?.configured(stage.kind));
         refreshRetry.disabled = running;
         refreshResults.hidden = !job;
-        const headline = !job ? "暂无增量同步记录。" : running ? `正在同步 · ${completed.length}/${stages.length} 项完成`
-          : failed.length || skipped.length
-            ? [`${completed.length} 项完成`, failed.length && `${failed.length} 项待补齐`, skipped.length && `${skipped.length} 项配置待核对`].filter(Boolean).join(" · ")
-            : "最新数据同步完成";
+        const headline = refreshSummary(job);
         workbenchSummary.textContent = headline + (job?.target ? ` · 本轮目标 ${job.target}` : "");
         refreshResults.textContent = headline;
         const list = $("#ibkr-workbench-results");
@@ -2162,6 +2221,7 @@
         const result = stages.find(({kind}) => kind === "trades")?.result;
         if (result) appendIBKRIssues(issues, result.pending || [], result.conflicts || [], true);
         if (finished) {
+          flex?.load();
           refreshTradeBackfillResults();
           loadNAV();
           if (currentView === "pmcc" && stages.some(({kind}) => kind === "positions")) pmccPage?.load();
@@ -2178,6 +2238,7 @@
       }
 
       async function checkIBKRRefresh() {
+        if (sessionEnded || !flexEnabled) return;
         clearTimeout(refreshTimer);
         try {
           const job = await apiRequest("/api/ibkr/refresh");
@@ -2189,7 +2250,8 @@
       }
 
       async function submitIBKRRefresh(retry = false, runId, kind) {
-        if (refreshSubmitting || refreshWasRunning) return;
+        if (sessionEnded || !flexEnabled || refreshSubmitting || refreshWasRunning) return;
+        if (!flex.available()) return manageFlex();
         refreshSubmitting = true;
         for (const button of [refreshButton, workbenchRefresh, refreshRetry]) button.disabled = true;
         showRefreshError("正在启动增量同步…");
@@ -3151,12 +3213,10 @@
             showToast(error.message);
           }
         };
-        $("#open-ibkr-sync").textContent = "导入报表";
-        $("#risk-import").textContent = "导入报表";
-        $("#ibkr-back-to-import").textContent = "返回报表导入";
-        $("#ibkr-import-title").textContent = demo ? "示例空间不接收个人报表" : "导入个人 IBKR 报表";
-        $(".import-hero .import-subtitle").textContent = demo ? "请在上方切换到个人空间后上传。" : "只写入你的个人空间。无需提供券商密码或 Flex Token。";
-        $('[data-import-pane="history-sync"]').textContent = "上传 XML";
+        if (demo) {
+          $("#ibkr-import-title").textContent = "示例空间不接收个人报表";
+          $(".import-hero .import-subtitle").textContent = "请先切换到个人空间，再管理连接或上传 XML。";
+        }
         for (const kind of ["nav","cash"]) {
           $("#member-"+kind).onchange = async event => {
             const input = event.target, file = input.files[0];
@@ -3169,6 +3229,7 @@
                 method:"POST", headers:{"Content-Type":"application/xml"}, body:file
               });
               status.textContent = kind==="nav" ? `已保存 ${result.snapshots} 条净值。` : `已保存 ${result.periods} 个资金流水区间。`;
+              loadIBKRSourceStatus();
               await loadNAV();
             } catch (error) { status.textContent = error.message; }
             finally { input.value = ""; input.disabled = false; }
@@ -3249,6 +3310,8 @@
           if (!member) { checkNAVBackfill(); checkTradeBackfill(); }
         }
         if (!importing) {
+          flex?.clearFields();
+          if (view === "overview" && flexEnabled) loadIBKRSourceStatus();
           clearTimeout(backfillPoll);
           clearTimeout(tradeBackfillPoll);
           if (tradeBackfillWasRunning) checkTradeBackfill();
@@ -3269,7 +3332,7 @@
           if (active) item.setAttribute("aria-current", "page");
           else item.removeAttribute("aria-current");
         });
-        const titles = { journal: "交易日志", overview: "复盘总览", trades: "交易记录", calendar: "复盘日历", spy: "买卖点", import: member ? "导入报表" : "数据同步", pmcc: "PMCC 策略", leaps: "交易信号", risk: "风险工作台" };
+        const titles = { journal: "交易日志", overview: "复盘总览", trades: "交易记录", calendar: "复盘日历", spy: "买卖点", import: "数据同步", pmcc: "PMCC 策略", leaps: "交易信号", risk: "风险工作台" };
         $("#page-title").textContent = titles[view];
         document.title = "回看 · " + titles[view] + (guest ? " · 游客模式" : "");
         if (view === "trades") renderTrades();
@@ -3480,6 +3543,9 @@
       const agent = window.mountWorkbenchAgent(apiRequest,agentContext,agentApply,agentLocate);
       initialize();
       loadNAV();
-      loadIBKRSourceStatus();
-      if (!member) checkIBKRRefresh();
+      if (flexEnabled) {
+        if (currentView === "overview") loadIBKRSourceStatus();
+        if (currentView !== "import") flex.load();
+        checkIBKRRefresh();
+      }
     })();

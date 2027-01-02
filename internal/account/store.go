@@ -50,6 +50,16 @@ func SaveCashFlow(ctx context.Context, db *sql.DB, periods []CashFlowPeriod) (in
 		return 0, err
 	}
 	defer tx.Rollback()
+	days, err := WriteCashFlow(ctx, tx, periods)
+	if err != nil {
+		return 0, err
+	}
+	return days, tx.Commit()
+}
+
+// WriteCashFlow lets incremental ingestion commit the verified periods and
+// their task receipts together, using the caller's transaction.
+func WriteCashFlow(ctx context.Context, tx *sql.Tx, periods []CashFlowPeriod) (int, error) {
 	days := 0
 	for _, period := range periods {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM ibkr_cash_flow_days
@@ -69,7 +79,7 @@ func SaveCashFlow(ctx context.Context, db *sql.DB, periods []CashFlowPeriod) (in
 			return 0, err
 		}
 	}
-	return days, tx.Commit()
+	return days, nil
 }
 
 func ReadAdjustedNAV(ctx context.Context, db *sql.DB, account, currency string) ([]AdjustedPoint, error) {

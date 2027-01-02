@@ -21,9 +21,9 @@ func (s *Service) SyncPositions(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "请通过 PMCC 工作台同步持仓")
 		return
 	}
-	config, configErr := loadPositionConfig()
-	if configErr != nil {
-		httpx.WriteError(w, http.StatusServiceUnavailable, configErr.Error())
+	config := directFlex(r).credentials("positions")
+	if !flexConfigured(config) {
+		httpx.WriteError(w, 503, errFlexUnconfigured.Error())
 		return
 	}
 	latest := latestCompletedSession()
@@ -39,7 +39,7 @@ func (s *Service) SyncPositions(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
-	result, err := s.FetchPositions(ctx, config, dates, dates == defaultRange, downloadIncrementalFlexReport)
+	result, err := s.FetchPositions(ctx, config, dates, dates == defaultRange, nil)
 	if err != nil {
 		status := http.StatusBadGateway
 		if errors.Is(err, errPositionSave) {

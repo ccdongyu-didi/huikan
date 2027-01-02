@@ -2,14 +2,12 @@ package ingestion
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -33,18 +31,6 @@ type SyncStatus struct {
 	Range    *calendar.Range `json:"range,omitempty"`
 	SyncedAt time.Time       `json:"syncedAt"`
 	Result   ImportResult    `json:"result"`
-}
-
-func loadFlexCredentials() FlexCredentials {
-	var config FlexCredentials
-	if content, err := os.ReadFile("data/ibkr-flex.json"); err == nil {
-		_ = json.Unmarshal(content, &config)
-	}
-	if token, id := os.Getenv("IBKR_FLEX_TOKEN"), os.Getenv("IBKR_FLEX_QUERY_ID"); token != "" || id != "" {
-		config = FlexCredentials{token, id}
-	}
-	config.Token, config.QueryID = strings.TrimSpace(config.Token), strings.TrimSpace(config.QueryID)
-	return config
 }
 
 type flexResponse struct {
@@ -80,8 +66,17 @@ func fetchFlexHistoryBatch(ctx context.Context, config FlexCredentials, dates ca
 	var report []byte
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if attempt > 0 {
-			time.Sleep(time.Duration(attempt) * 15 * time.Second)
+			pause := time.NewTimer(time.Duration(attempt) * 15 * time.Second)
+			select {
+			case <-ctx.Done():
+				pause.Stop()
+				return nil, ctx.Err()
+			case <-pause.C:
+			}
 		}
 		batchCtx, cancel := context.WithTimeout(ctx, 50*time.Second)
 		report, err = fetch(batchCtx, config, from, to)
@@ -96,9 +91,7 @@ func fetchFlexHistoryBatch(ctx context.Context, config FlexCredentials, dates ca
 func downloadFlexReport(ctx context.Context, config FlexCredentials, from, to time.Time) ([]byte, error) {
 	upstream, closeClient := httpx.WithSystemProxy(ctx, flexHTTP)
 	defer closeClient()
-	client := *upstream
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return FetchFlexReport(ctx, &client, ibkrFlexEndpoint, config, from, to, 3*time.Second)
+	return FetchFlexReport(ctx, upstream, ibkrFlexEndpoint, config, from, to, 3*time.Second)
 }
 
 var (
@@ -108,6 +101,9 @@ var (
 )
 
 func FetchFlexReport(ctx context.Context, client *http.Client, endpoint string, config FlexCredentials, from, to time.Time, poll time.Duration) ([]byte, error) {
+	// Never forward a token to an upstream-supplied URL (including redirects).
+	transport := *client
+	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	params := url.Values{"t": {config.Token}, "q": {config.QueryID}, "v": {"3"}, "fd": {from.Format("20060102")}, "td": {to.Format("20060102")}}
 	fetch := func(path string) ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+path+"?"+params.Encode(), nil)
@@ -115,7 +111,7 @@ func FetchFlexReport(ctx context.Context, client *http.Client, endpoint string, 
 			return nil, errors.New("无法构建 IBKR 请求")
 		}
 		req.Header.Set("User-Agent", "Go/1.23 (Huikan)")
-		res, err := client.Do(req)
+		res, err := transport.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("%w：连接失败或超时", errFlexTemporary)
 		}
@@ -190,10 +186,10 @@ func flexError(code int) error {
 	case 1003:
 		return fmt.Errorf("%w。若结束日期是今天，请改为昨天后重试", ErrFlexUnavailable)
 	case 1012, 1015:
-		return fmt.Errorf("IBKR Flex Token 已过期或无效（错误码 %d）", code)
+		return fmt.Errorf("IBKR Flex Token 已过期或无效（错误码 %d），请在「管理连接」中更换 Token", code)
 	case 1014:
-		return errors.New("IBKR Flex Query ID 无效（错误码 1014），请核对券商门户中的报表 ID")
+		return errors.New("IBKR Flex Query ID 无效（错误码 1014），请核对券商门户后在「管理连接」中修改报表 ID")
 	default:
-		return fmt.Errorf("IBKR 未能生成或提供报表（错误码 %d）", code)
+		return errors.New("IBKR 未能生成或提供报表，请检查连接和报表设置")
 	}
 }

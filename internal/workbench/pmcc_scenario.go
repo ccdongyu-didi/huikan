@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strings"
 
-	"huikan/internal/ingestion"
 	"huikan/internal/optionpricing"
 	"huikan/internal/positions"
 )
@@ -68,7 +67,7 @@ type pmccScenarioPosition struct {
 	Asset string
 }
 
-func readPMCCScenarioPosition(ctx context.Context, tx *sql.Tx, id int64, date string) (pmccScenarioPosition, error) {
+func readPMCCScenarioPosition(ctx context.Context, tx *sql.Tx, archiveKey string, id int64, date string) (pmccScenarioPosition, error) {
 	var payload string
 	if err := tx.QueryRowContext(ctx, "SELECT payload FROM pmcc_strategies WHERE id=?", id).Scan(&payload); err != nil {
 		return pmccScenarioPosition{}, err
@@ -78,7 +77,7 @@ func readPMCCScenarioPosition(ctx context.Context, tx *sql.Tx, id int64, date st
 		return pmccScenarioPosition{}, err
 	}
 	strategy.ID = id
-	legs, err := readPMCCLegs(ctx, tx, ingestion.TradeArchiveKey())
+	legs, err := readPMCCLegs(ctx, tx, archiveKey)
 	if err != nil {
 		return pmccScenarioPosition{}, err
 	}
@@ -148,13 +147,14 @@ func (s *service) handlePMCCScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	archiveKey := s.ingest().TradeArchiveKey(r.Context())
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "无法读取策略")
 		return
 	}
 	defer tx.Rollback()
-	position, err := readPMCCScenarioPosition(r.Context(), tx, args.StrategyID, target)
+	position, err := readPMCCScenarioPosition(r.Context(), tx, archiveKey, args.StrategyID, target)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "该策略档案不存在")
 		return

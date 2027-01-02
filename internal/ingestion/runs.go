@@ -63,14 +63,13 @@ func (s *Service) readIBKRRefreshRun(ctx context.Context, id string) (*Refresh, 
 	if err != nil {
 		return nil, err
 	}
-	var job Refresh
-	err = json.Unmarshal([]byte(payload), &job)
-	return &job, err
+	return decodeRefresh(payload)
 }
 
 type ibkrDirectRunKey struct{}
 
 type ibkrDirectRun struct {
+	scope   map[string]string
 	Range   *calendar.Range `json:"range,omitempty"`
 	Status  string          `json:"status"`
 	Error   string          `json:"error,omitempty"`
@@ -79,7 +78,10 @@ type ibkrDirectRun struct {
 }
 
 func (s *Service) recordIBKRDirectRun(ctx context.Context, ref RunRef, kind string, result *ibkrDirectRun) {
-	payload, err := json.Marshal(result)
+	payload, err := json.Marshal(struct {
+		*ibkrDirectRun
+		Keys map[string]string `json:"scopeKeys,omitempty"`
+	}{result, result.scope})
 	if err == nil {
 		err = saveIBKRRun(ctx, s.db, ref, kind, payload)
 	}
@@ -90,7 +92,10 @@ func (s *Service) recordIBKRDirectRun(ctx context.Context, ref RunRef, kind stri
 
 // Interactive requests cannot resume across a process restart. Background jobs use their own checkpoints.
 func (s *Service) CloseInterruptedIBKRDirectRuns() error {
-	_, err := s.db.Exec(`UPDATE ibkr_sync_attempts
+	return closeInterruptedDirect(context.Background(), s.db)
+}
+func closeInterruptedDirect(ctx context.Context, db ibkrRunWriter) error {
+	_, err := db.ExecContext(ctx, `UPDATE ibkr_sync_attempts
 		SET payload=json_set(payload, '$.status', 'paused', '$.error', '服务重启前请求未结束，请先核对实际覆盖再补齐')
 		WHERE kind NOT IN ('refresh','nav-history','trade-history') AND json_extract(payload, '$.status')='running'`)
 	return err

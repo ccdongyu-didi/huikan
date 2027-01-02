@@ -50,15 +50,16 @@ func ibkrPositionTarget(target, lastSession string) string {
 
 func (s *Service) ReadIBKRCoverage(ctx context.Context, target, positionTarget string) (CoverageReport, error) {
 	report := CoverageReport{Accounts: []AccountCurrency{}, Sources: []Coverage{}}
-	tradeConfig := loadFlexCredentials()
-	navConfig, _ := loadNAVConfig()
-	cashConfig, _ := loadCashFlowConfig()
-	_, positionErr := loadPositionConfig()
+	snap := s.currentFlex(ctx)
+	tradeConfig := snap.credentials("trades")
+	navConfig := snap.credentials("nav")
+	cashConfig := snap.credentials("cash")
+
 	defaults := []Coverage{
 		{Kind: "trades", Target: target, Configured: flexConfigured(tradeConfig)},
 		{Kind: "nav", Target: ibkrPositionTarget(target, target), Configured: flexConfigured(navConfig)},
 		{Kind: "cash", Target: target, Configured: flexConfigured(cashConfig)},
-		{Kind: "positions", Target: positionTarget, Configured: positionErr == nil},
+		{Kind: "positions", Target: positionTarget, Configured: flexConfigured(snap.credentials("positions"))},
 	}
 	entries := make(map[ibkrCoverageKey]Coverage)
 	navStarts := make(map[AccountCurrency]string)

@@ -90,14 +90,36 @@ func (s *Service) TrackIBKRImport(w http.ResponseWriter, r *http.Request, kind s
 	if kind == "positions-xml" {
 		authorized = r.Header.Get("X-PMCC") == "1"
 	}
-	if r.Method != http.MethodPost || !authorized || r.Header.Get("X-IBKR-Preview") == "1" {
+	if r.Method != http.MethodPost || !authorized || kind == "xml" && r.Header.Get("X-IBKR-Preview") == "1" {
 		run(w, r)
 		return
+	}
+	var snap flexSnapshot
+	if flexBit(kind) != 0 {
+		if r.Header.Get("X-IBKR-Preview") != "" {
+			httpx.WriteError(w, 400, "在线同步不支持预览")
+			return
+		}
+		current, release, err := s.beginFlex(r.Context())
+		if err != nil {
+			httpx.WriteError(w, 503, err.Error())
+			return
+		}
+		defer release()
+		if !flexConfigured(current.credentials(kind)) {
+			httpx.WriteError(w, 503, errFlexUnconfigured.Error())
+			return
+		}
+		snap = current
+		r = r.WithContext(context.WithValue(r.Context(), directFlexKey{}, snap))
 	}
 	response := &ibkrActivityResponse{ResponseWriter: w, status: http.StatusOK}
 	var ref RunRef
 	ref.Begin()
 	result := &ibkrDirectRun{Status: "running"}
+	if snap.Token != "" {
+		result.scope = map[string]string{kind: snap.scopeKey(kind)}
+	}
 	ctx := context.WithoutCancel(r.Context())
 	s.recordIBKRDirectRun(ctx, ref, kind, result)
 	lockKind := kind
@@ -117,6 +139,9 @@ func (s *Service) TrackIBKRImport(w http.ResponseWriter, r *http.Request, kind s
 			s.recordIBKRDirectRun(ctx, ref, kind, result)
 		}
 		run(response, r.WithContext(context.WithValue(r.Context(), ibkrDirectRunKey{}, setRange)))
+	}
+	if response.status < 400 && snap.Token != "" {
+		s.markVerified(ctx, snap, kind)
 	}
 	result.Status, result.Result = "completed", response.body
 	if response.status >= 400 {
@@ -143,4 +168,11 @@ func (s *Service) TrackIBKRImport(w http.ResponseWriter, r *http.Request, kind s
 	} else if trackSuccess {
 		s.RecordIBKRActivity(r.Context(), kind, "completed", "")
 	}
+}
+
+type directFlexKey struct{}
+
+func directFlex(r *http.Request) flexSnapshot {
+	snap, _ := r.Context().Value(directFlexKey{}).(flexSnapshot)
+	return snap
 }

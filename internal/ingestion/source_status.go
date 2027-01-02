@@ -23,15 +23,14 @@ func (s *Service) GetIBKRSourceStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
-	tradeConfig := loadFlexCredentials()
-	navConfig, _ := loadNAVConfig()
-	cashConfig, _ := loadCashFlowConfig()
-	configured := func(config FlexCredentials) bool {
-		return flexDigits.MatchString(config.Token) && flexDigits.MatchString(config.QueryID)
-	}
-	trades := ibkrSourceStatus{Configured: configured(tradeConfig)}
-	nav := ibkrSourceStatus{Configured: configured(navConfig)}
-	cash := ibkrSourceStatus{Configured: configured(cashConfig)}
+	snap := s.currentFlex(ctx)
+	tradeConfig := snap.credentials("trades")
+	navConfig := snap.credentials("nav")
+	cashConfig := snap.credentials("cash")
+	trades := ibkrSourceStatus{Configured: flexConfigured(tradeConfig)}
+	nav := ibkrSourceStatus{Configured: flexConfigured(navConfig)}
+	cash := ibkrSourceStatus{Configured: flexConfigured(cashConfig)}
+	positions := ibkrSourceStatus{Configured: flexConfigured(snap.credentials("positions"))}
 	job, err := s.ReadTradeBackfill(ctx)
 	if err == nil && job != nil && job.ConfigKey == flexTradeKey(tradeConfig) {
 		for _, windows := range tradeArchiveCoverage(job) {
@@ -62,12 +61,16 @@ func (s *Service) GetIBKRSourceStatus(w http.ResponseWriter, r *http.Request) {
 		err = s.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(latest), '') FROM (
 			SELECT MAX(last_day) AS latest FROM ibkr_cash_flow_periods GROUP BY account, currency) AS coverage`).Scan(&cash.Through)
 	}
+	if err == nil {
+		err = s.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(latest), '') FROM (
+ SELECT MAX(report_date) AS latest FROM pmcc_position_days GROUP BY account) AS coverage`).Scan(&positions.Through)
+	}
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "暂时无法读取 IBKR 数据覆盖范围")
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"target": historicalFlexRanges(time.Now())[0].To,
-		"trades": trades, "nav": nav, "cash": cash,
+		"trades": trades, "nav": nav, "cash": cash, "positions": positions,
 	})
 }

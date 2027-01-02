@@ -159,6 +159,12 @@ func TestMySQLMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.Exec("DROP TABLE ibkr_flex_config"); err != nil {
+		t.Fatal(err)
+	} // legacy SQLite predates Flex storage
+	if _, err = db.Exec("DROP TABLE closing_notes"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = db.Exec("INSERT INTO ibkr_import_history VALUES(0,'sync','{}'),(1,'upload','{}')"); err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +222,12 @@ func TestMySQLMigration(t *testing.T) {
 	}
 	defer dest.Close()
 	var n int
+	if err = dest.QueryRow("SELECT COUNT(*) FROM ibkr_flex_config").Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	if err = dest.QueryRow("SELECT COUNT(*) FROM closing_notes").Scan(&n); err != nil || n != 0 {
+		t.Fatal("unexpected migrated closing notes", n, err)
+	}
 	if err = dest.QueryRow("SELECT COUNT(*) FROM ibkr_import_history WHERE id IN (0,1)").Scan(&n); err != nil || n != 2 {
 		t.Fatalf("legacy history: %d %v", n, err)
 	}
@@ -262,4 +274,24 @@ func testIdentityDB(s *mysqlstore.Store) (*sql.DB, error) {
 		return nil, err
 	}
 	return db, nil
+}
+
+func TestMySQLFlexSchema(t *testing.T) {
+	s := disposableMySQL(t)
+	for i := 0; i < 3; i++ {
+		db, err := s.Workspace("trades")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		if err = db.QueryRow("SELECT COUNT(*) FROM ibkr_flex_config").Scan(&count); err != nil || count != 0 {
+			t.Fatal(count, err)
+		}
+		if i == 0 {
+			if _, err = db.Exec("DROP TABLE ibkr_flex_config"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db.Close()
+	}
 }

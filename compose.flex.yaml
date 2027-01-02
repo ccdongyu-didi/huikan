@@ -1,0 +1,12 @@
+# Add to the existing Compose files after provisioning the key on the host.
+services:
+  huikan:
+    environment:
+      HUIKAN_FLEX_KEY_FILE: /run/secrets/huikan-flex
+    volumes:
+      - type: bind
+        source: ./data/ibkr-flex.key
+        target: /run/secrets/huikan-flex
+        read_only: true
+        bind:
+          create_host_path: false

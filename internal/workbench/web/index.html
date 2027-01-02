@@ -308,7 +308,7 @@
         <section class="panel import-hero" aria-labelledby="ibkr-import-title">
           <div>
             <h2 class="panel-title" id="ibkr-import-title">IBKR 数据同步</h2>
-            <p class="import-subtitle">使用已配置的 Flex 报表更新成交、净值、资金流水和日终持仓。报表可能覆盖多个账户。</p>
+            <p class="import-subtitle">同步范围由 IBKR 报表决定，可能包含多个账户。工作台的账户筛选只影响查看。</p>
           </div>
           <div class="ibkr-import-actions">
             <button class="button-secondary" id="ibkr-refresh-retry" type="button" hidden>重试未完成项</button>
@@ -318,11 +318,21 @@
 
         <div class="import-tabs" id="ibkr-import-tabs" role="group" aria-label="同步工作台视图">
           <button class="button-secondary" type="button" data-import-pane="status" aria-pressed="true" aria-controls="import-pane-status">同步概览</button>
-          <button class="button-secondary" type="button" data-import-pane="history-sync" aria-pressed="false" aria-controls="import-pane-history-sync">历史补齐</button>
+          <button class="button-secondary" type="button" data-import-pane="history-sync" aria-pressed="false" aria-controls="import-pane-history-sync">按日期与上传</button>
           <button class="button-secondary" type="button" data-import-pane="history" aria-pressed="false" aria-controls="import-pane-history">运行记录</button>
+          {{if not .Demo}}<button class="button-secondary" type="button" data-import-pane="connection" aria-pressed="false" aria-controls="import-pane-connection">管理连接</button>{{end}}
         </div>
 
         <div class="import-pane" id="import-pane-status">
+          {{if not .Demo}}
+          <section class="panel flex-overview" aria-label="我的 Flex 连接">
+            <div><strong id="flex-overview-state">正在读取连接状态…</strong><p class="import-subtitle" id="flex-overview-note"></p></div>
+            <div class="ibkr-import-actions">
+              <button class="button-secondary" type="button" id="flex-open-upload">上传 XML</button>
+              <button class="button-secondary" type="button" id="flex-manage">管理连接</button>
+            </div>
+          </section>
+          {{end}}
           <section class="panel" aria-labelledby="import-coverage-title">
             <div class="panel-heading">
               <h2 class="panel-title" id="import-coverage-title">数据覆盖</h2>
@@ -330,17 +340,6 @@
             </div>
             <p class="import-subtitle" id="import-coverage-hint" role="status">正在读取本地数据状态…</p>
             <div class="import-source-grid" id="import-source-grid"></div>
-            <details class="import-config" id="ibkr-config-help">
-              <summary>IBKR 报表配置</summary>
-              <p>在 IBKR Client Portal 创建 XML Activity Flex Query，并将对应的 Query ID 填入本地 <code>data/ibkr-flex.json</code>。</p>
-              <ul>
-                <li>成交 · <code>queryId</code> · Trades 选择 Executions</li>
-                <li>账户净值 · <code>navQueryId</code> · NAV Summary in Base</li>
-                <li>资金流水 · <code>cashFlowQueryId</code> · Cash Transactions 与 Change in NAV</li>
-                <li>日终持仓 · <code>positionsQueryId</code> · Open Positions 选择 Summary</li>
-              </ul>
-              <p>四项共用 Flex Token。保存配置后可重新同步。<a href="https://www.ibkrguides.com/brokerportal/performanceandstatements/activityflex.htm" target="_blank" rel="noopener noreferrer">查看 IBKR 配置步骤</a></p>
-            </details>
           </section>
           <section class="panel" aria-labelledby="import-run-title">
             <div class="panel-heading">
@@ -353,10 +352,92 @@
           </section>
         </div>
 
+        {{if not .Demo}}
+        <div class="import-pane" id="import-pane-connection" hidden>
+          <section class="panel flex-settings" aria-labelledby="flex-title">
+            <div class="panel-heading">
+              <div><h2 class="panel-title" id="flex-title">我的 Flex 连接</h2>
+                <p id="flex-state" class="import-subtitle" role="status">正在读取连接状态…</p>
+              </div>
+              <button class="button-secondary" id="flex-reload" type="button">刷新状态</button>
+            </div>
+            {{if not .Member}}
+            <div class="flex-migration" id="flex-legacy" hidden>
+              <div><strong>可迁移现有连接</strong>
+                <p class="import-subtitle">迁移会将服务器上的有效设置加密保存到管理员自己的库。迁移后只使用这里的配置，原部署文件不会自动修改。</p>
+              </div>
+              <button class="button-secondary" type="button" id="flex-migrate">迁移现有连接</button>
+            </div>
+            {{end}}
+            <p class="flex-warning" role="status" id="flex-warning" hidden></p>
+            <details class="import-config" id="ibkr-config-help">
+              <summary>如何在 IBKR 准备报表？</summary>
+              <p>在 Client Portal 的 Flex Web Service 获取 Token，在 Activity Flex Query 中选择账户并创建所需的 XML 报表。每项填写对应的数字 Query ID，共用一个 Token。请勿填写券商登录密码。</p>
+              <p>净值和资金应逐户提供基础币种。请核对报表勾选的所有账户，下载时会一并导入。<a href="https://www.ibkrguides.com/brokerportal/performanceandstatements/activityflex.htm" target="_blank" rel="noopener noreferrer">查看 IBKR 配置步骤</a></p>
+            </details>
+            <form id="flex-form" method="post" autocomplete="off">
+              <fieldset id="flex-fields" disabled>
+                <legend class="flex-label" id="flex-instructions">填写 Token 和至少一项 Query ID</legend>
+                <div class="flex-secrets">
+                  <div>
+                    <label for="flex-token">Flex Token</label>
+                    <input type="password" inputmode="numeric" autocomplete="off" class="period-select" id="flex-token" data-flex-field="token" placeholder="填写数字 Token">
+                    <p class="import-subtitle">更换后，所有报表都需要重新同步验证。</p>
+                  </div>
+                  <div>
+                    <label for="flex-navCurrency">备用基础币种 <span class="field-hint">选填</span></label>
+                    <input type="text" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" class="period-select" id="flex-navCurrency" data-flex-field="navCurrency" placeholder="如 USD">
+                    <p class="import-subtitle">仅用于缺少基础币种的单账户净值与资金报表。</p>
+                    <label class="flex-remove" hidden><input type="checkbox" data-flex-clear="navCurrency">移除备用币种</label>
+                  </div>
+                </div>
+                <div class="flex-reports">
+                  <div class="flex-report" data-flex-kind="trades">
+                    <div><label for="flex-queryId">成交 Query ID</label><span class="flex-report-state">未配置</span>
+                      <p class="import-subtitle">Trades · Executions，含账户、日期、成交编号和期权字段</p>
+                    </div>
+                    <input type="password" inputmode="numeric" autocomplete="off" class="period-select" id="flex-queryId" data-flex-field="queryId" placeholder="选填数字 ID">
+                    <label class="flex-remove" hidden><input type="checkbox" data-flex-clear="queryId">移除此项</label>
+                  </div>
+                  <div class="flex-report" data-flex-kind="nav">
+                    <div><label for="flex-navQueryId">账户净值 Query ID</label><span class="flex-report-state">未配置</span>
+                      <p class="import-subtitle">NAV Summary in Base，含报表日、Total 和基础币种</p>
+                    </div>
+                    <input type="password" inputmode="numeric" autocomplete="off" class="period-select" id="flex-navQueryId" data-flex-field="navQueryId" placeholder="选填数字 ID">
+                    <label class="flex-remove" hidden><input type="checkbox" data-flex-clear="navQueryId">移除此项</label>
+                  </div>
+                  <div class="flex-report" data-flex-kind="cash">
+                    <div><label for="flex-cashFlowQueryId">资金流水 Query ID</label><span class="flex-report-state">未配置</span>
+                      <p class="import-subtitle">Cash Transactions 明细与 Change in NAV，含 Deposits/Withdrawals</p>
+                    </div>
+                    <input type="password" inputmode="numeric" autocomplete="off" class="period-select" id="flex-cashFlowQueryId" data-flex-field="cashFlowQueryId" placeholder="选填数字 ID">
+                    <label class="flex-remove" hidden><input type="checkbox" data-flex-clear="cashFlowQueryId">移除此项</label>
+                  </div>
+                  <div class="flex-report" data-flex-kind="positions">
+                    <div><label for="flex-positionsQueryId">日终持仓 Query ID</label><span class="flex-report-state">未配置</span>
+                      <p class="import-subtitle">Open Positions · Summary，含报表日、数量与收盘价</p>
+                    </div>
+                    <input type="password" inputmode="numeric" autocomplete="off" class="period-select" id="flex-positionsQueryId" data-flex-field="positionsQueryId" placeholder="选填数字 ID">
+                    <label class="flex-remove" hidden><input type="checkbox" data-flex-clear="positionsQueryId">移除此项</label>
+                  </div>
+                </div>
+              </fieldset>
+              <p class="import-subtitle">服务器加密保管连接，在同步时解密并向 IBKR 取数。公网请使用 HTTPS。更改查询或基础币种后，原范围无法核实的任务会暂停。</p>
+              <div class="flex-actions">
+                <button class="button-primary" id="flex-save" type="submit" disabled>保存连接</button>
+                <button class="button-secondary" id="flex-back" type="button">查看同步概览</button>
+                <button class="button-secondary" id="flex-delete" type="button" hidden>删除连接</button>
+              </div>
+              <p id="flex-feedback" class="review-feedback" role="status" hidden></p>
+            </form>
+          </section>
+        </div>
+        {{end}}
+
         <div class="import-pane" id="import-pane-history-sync" hidden>
           <section class="panel ibkr-import-panel" aria-labelledby="import-range-title">
             <h2 class="panel-title" id="import-range-title">按日期补同步</h2>
-            <p class="import-subtitle">适合补缺口、核对指定时段。单次最多 365 天。</p>
+            <p class="import-subtitle">含首尾最多 365 天。IBKR 可能返回多个账户，查看筛选不限制下载。持仓请选已收盘的日期。</p>
             <form class="review-form" id="ibkr-sync-form">
               <label>数据类型<select class="period-select" id="ibkr-sync-kind">
                 <option value="trades">成交</option><option value="nav">账户净值</option><option value="cash">资金流水</option><option value="positions">日终持仓</option>
@@ -368,6 +449,7 @@
             <p class="review-feedback" id="ibkr-feedback" role="status" hidden></p>
             <button class="button-secondary" id="ibkr-retry-yesterday" type="button" hidden>改为昨天并重试</button>
           </section>
+          {{if not .Member}}
           <section class="panel" aria-labelledby="trade-backfill-title">
             <div class="panel-heading">
               <div>
@@ -397,6 +479,7 @@
               <ul id="nav-backfill-issues-list"></ul>
             </details>
           </section>
+          {{end}}
           <section class="panel" aria-labelledby="import-xml-title">
             <h2 class="panel-title" id="import-xml-title">上传成交报表</h2>
             <p class="import-subtitle" id="ibkr-upload-note">使用 IBKR Activity Flex Query 的成交明细 XML。可多选，合计最多 20 MiB。</p>
@@ -852,6 +935,7 @@
   {{if .Guest}}<script src="/guest/assets/guest-usage.js"></script>{{end}}
   <script src="{{$base}}/assets/positions.js"></script>
   <script src="{{$base}}/assets/trade-chain.js"></script>
+  {{if not .Demo}}<script src="/assets/flex.js"></script>{{end}}
   <script src="{{$base}}/assets/app.js"></script>
 </body>
 </html>
